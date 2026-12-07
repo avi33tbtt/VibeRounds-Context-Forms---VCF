@@ -94,3 +94,24 @@ Do not review the demo relationships in the repo: they are meant to stay `propos
 | Date | Browser | By | Steps passed | Notes |
 | --- | --- | --- | --- | --- |
 | (not run yet) | | | | |
+
+## AI settings (T-100a)
+
+Needs your own OpenRouter key (use one with a low spending limit; a `:free` model slug is fine). The key stays in this browser.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 1 | `node src/server/app.js --demo`, open `http://127.0.0.1:8080/ui/llm.html` | Page with the prototype banner; "No key saved. No model saved." |
+| 2 | Type a key and a model slug (for example `vendor/model:free`), press **Save in this browser** | "Saved in this browser only..."; the key field is empty again; the summary shows the model and "ends in" the last 4 characters, never the whole key. |
+| 3 | Reload the page | Model is filled in; summary still shows the last 4 characters; key field empty. |
+| 4 | Press **Test connection** | "Connected. The model answered." (or a plain sentence such as "Unauthorized: OpenRouter rejected the API key"). |
+| 5 | Browser developer tools, Network tab, press **Test connection** again | One request, to `openrouter.ai` only; none to the VCF server. Nothing about the key in the VCF server's console. |
+| 6 | Developer tools, Console | No Content-Security-Policy errors. |
+| 7 | Open `/ui/fill.html` and look at its response headers | `connect-src 'self'` only: the Fill page cannot reach OpenRouter. |
+| 8 | Type a bad key (`short`) and press **Save** | An error; the saved key is unchanged. |
+| 9 | Press **Remove from this browser**, reload | "No key saved. No model saved." |
+| 10 | Narrow the window to about 390 px | No sideways scrolling. |
+
+| Date | Browser | By | Steps passed | Notes |
+| --- | --- | --- | --- | --- |
+| (not run yet) | | | | |

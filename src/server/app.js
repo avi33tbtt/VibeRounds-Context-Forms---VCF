@@ -48,8 +48,11 @@ const MAX_BODY = 1000000;            // bytes accepted for a request body (a Bun
 const MAX_DRAIN = 10 * MAX_BODY;     // beyond this an over-long upload is cut off instead of drained
 const MAX_URL = 2000;
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
-const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8', 'builder.html': 'text/html; charset=utf-8', 'builder.js': 'text/javascript; charset=utf-8', 'mapper.html': 'text/html; charset=utf-8', 'mapper.js': 'text/javascript; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
+const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8', 'builder.html': 'text/html; charset=utf-8', 'builder.js': 'text/javascript; charset=utf-8', 'mapper.html': 'text/html; charset=utf-8', 'mapper.js': 'text/javascript; charset=utf-8', 'llm.html': 'text/html; charset=utf-8', 'llm.js': 'text/javascript; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
 const UI_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
+// F-010 (T-100a): the AI page is the one page that may call out, and only to OpenRouter (the key and model live in that browser, never on this server).
+const LLM_CSP = UI_CSP.replace("connect-src 'self'", "connect-src 'self' https://openrouter.ai");
+const UI_CSP_FOR = { 'llm.html': LLM_CSP };   // a page not listed here gets UI_CSP
 const JSON_TYPE = /^application\/(?:fhir\+)?json\s*(?:;.*)?$/i;
 
 class ApiError extends Error {
@@ -120,10 +123,10 @@ function send(res, status, body, extraHeaders) {
   });
   res.end(text);
 }
-function sendRaw(res, status, buf, type) {       // a static file (the Fill page); same hardening headers as send(), but the UI's own CSP
+function sendRaw(res, status, buf, type, csp) {       // a static file (the Fill page); same hardening headers as send(), but the UI's own CSP
   res.writeHead(status, {
     'Content-Type': type, 'Content-Length': buf.length, 'Cache-Control': 'no-store',
-    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': UI_CSP, 'X-VCF-Notice': NOTICE
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': csp || UI_CSP, 'X-VCF-Notice': NOTICE
   });
   res.end(buf);
 }
@@ -256,7 +259,7 @@ function route(method, segs, ctx) {
     let buf;
     try { buf = fs.readFileSync(path.join(ctx.uiDir, b)); }
     catch (e) { throw new ApiError(404, 'not-found', 'no such file'); }
-    return { status: 200, raw: buf, type: UI_FILES[b] };
+    return { status: 200, raw: buf, type: UI_FILES[b], csp: Object.prototype.hasOwnProperty.call(UI_CSP_FOR, b) ? UI_CSP_FOR[b] : UI_CSP };
   } };
 
   if (!allowAuthoring) return null;                       // authoring routes do not exist without the flag: an ordinary 404
@@ -336,7 +339,7 @@ function createServer(options) {
         if (!['127.0.0.1', 'localhost', '[::1]'].some(h => req.headers.origin === `http://${h}:${port}`)) throw new ApiError(403, 'bad-origin', 'cross-origin request refused');
       }
       const out = await r.run(req, url);
-      if (out.raw) sendRaw(res, out.status, out.raw, out.type); else send(res, out.status, out.body, out.headers);
+      if (out.raw) sendRaw(res, out.status, out.raw, out.type, out.csp); else send(res, out.status, out.body, out.headers);
     } catch (e) {
       if (e instanceof ApiError) {
         send(res, e.status, { error: { code: e.code, message: e.message, ...(e.extra || {}) } }, e.status === 413 ? { Connection: 'close' } : undefined);
@@ -375,7 +378,7 @@ function parseArgs(argv) {
   return out;
 }
 
-module.exports = { createServer, start, parseArgs, MAX_BODY, UI_FILES, UI_CSP };
+module.exports = { createServer, start, parseArgs, MAX_BODY, UI_FILES, UI_CSP, LLM_CSP };
 
 // ---- self-test --------------------------------------------------------------------------------------------------------
 async function selftest() {
@@ -662,7 +665,7 @@ async function selftest() {
       for (const bad of ['', 5, null, {}]) assert.throws(() => createServer({ uiDir: bad }), TypeError, 'uiDir ' + JSON.stringify(bad));
       const code = src.replace(/\/\/.*$/gm, '');
       assert.ok(/script-src 'self'/.test(UI_CSP) && !/unsafe-eval|unsafe-inline'?\s*[;]?[^;]*script-src/.test(UI_CSP) && !/script-src[^;]*unsafe/.test(UI_CSP) && !/https?:|\*/.test(UI_CSP), 'the CSP allows only own scripts and no remote origin');
-      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['builder.html', 'builder.js', 'fill.html', 'fill.js', 'mapper.html', 'mapper.js', 'renderer.js'], 'the allowlist is exactly these seven names');
+      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['builder.html', 'builder.js', 'fill.html', 'fill.js', 'llm.html', 'llm.js', 'mapper.html', 'mapper.js', 'renderer.js'], 'the allowlist is exactly these nine names');
       assert.ok(!/readdirSync\([^)]*uiDir|createReadStream|readFileSync\([^)]*(?:req|url|segs)/.test(code), 'no directory listing and no file read from a request value');
       assert.deepStrictEqual(snapshot(uroot), ubefore, 'serving files changes nothing in the store'); assert.deepStrictEqual(snapshot(uiTmp), uisnap, 'serving files changes nothing in the ui folder');
     } finally { for (const x of [real, fake, none, withAuth]) await new Promise(rs => x.close(rs)); }

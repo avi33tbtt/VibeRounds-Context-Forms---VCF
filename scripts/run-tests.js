@@ -34,6 +34,7 @@ const MODULES = [
   'src/ui/ui-check.js',         // T-072d1 (static guard for ui/fill.html and ui/fill.js; later pieces add sections)
   'src/ui/builder-check.js',    // T-034 (form builder page and its two authoring routes)
   'src/ui/mapper-check.js',     // T-052a (relationship mapper page)
+  'src/ui/llm-check.js',        // T-100a (AI settings page: key and model kept in the browser; per-page CSP)
   'src/server/app.js',          // T-070 (HTTP API; starts temp servers on a loopback port chosen by the OS)
   'src/server/cds-hooks.js',    // T-074 (CDS Hooks patient-view -> link cards)
   'src/bridge/roundtrip.js',    // T-080a (extracted Observations -> the case app's real importer code, vendored unchanged)
