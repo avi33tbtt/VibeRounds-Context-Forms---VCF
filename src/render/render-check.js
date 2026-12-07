@@ -236,6 +236,58 @@ function selftest() {
   const m1 = build(gq, graw).response; m1.item[0].item[0].answer = [{ valueBoolean: 'scribble' }]; assert.deepStrictEqual(build(gq, graw).response, good, 'a response does not share objects with the questionnaire');
   const co = build(gq, graw).response; kid(co, 'pick').answer[0].valueCoding.code = 'CHANGED'; assert.strictEqual(gq.item[0].item.find(i => i.linkId === 'pick').answerOption[0].valueCoding.code, 'TEST-OPT-A', 'a coded answer is a copy of the option, not the option');
 
+  // 8b. initial values and notes (T-072b): prefilled values are shown and stay editable; notes are escaped; bad input is refused
+  const OLD = (() => { try { const m = { exports: {} }; new Function('module', 'self', require('child_process').execFileSync('git', ['show', 'HEAD:ui/renderer.js'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))(m, undefined); return m.exports; } catch (e) { return {}; } })(); // baseline = the committed renderer (only meaningful before this change is committed; the next two checks do not depend on it)
+  for (const qf of ALL) {
+    const f = deepFreeze(clone(qf)), base = OLD.renderHtml ? OLD.renderHtml(f) : null;
+    if (base !== null) { assert.strictEqual(R.renderHtml(f, { values: {}, notes: {} }), base, 'empty values and notes: byte-identical to the old output'); assert.strictEqual(R.renderHtml(f, {}), base, 'no values: byte-identical to the old output'); }
+    assert.strictEqual(R.renderHtml(f, { values: {}, notes: {} }), R.renderHtml(f), 'empty values equal none');
+  }
+  const tmpQ = starters[0].questionnaire, tmpHtml = R.renderHtml(tmpQ, { values: { 'body-temperature': '38.5' } });
+  assert.ok(/id="vcf-0"[^>]*value="38\.5"/.test(tmpHtml), 'initial value shown in the control');
+  assert.ok(!/ value=/.test(R.renderHtml(tmpQ)), 'no value attribute without a value');
+  assert.ok(!tmpHtml.includes('disabled') && !tmpHtml.includes('readonly'), 'a prefilled item is still editable');
+  const i_hostile = R.renderHtml(tmpQ, { values: { 'body-temperature': '"><script>alert(1)</script>' }, notes: { 'body-temperature': '<img src=x onerror=alert(1)> & "q"' } });
+  assert.ok(!i_hostile.includes('<script>') && !i_hostile.includes('<img'), 'i_hostile value and note are escaped');
+  assert.ok(i_hostile.includes('&lt;img src=x onerror=alert(1)&gt; &amp; &quot;q&quot;'), 'the note text is kept, as text');
+  const i_noteHtml = R.renderHtml(tmpQ, { notes: { 'body-temperature': 'Prefilled from Observation x, 2026-08-20, 109 days old: please check' } });
+  assert.ok(/<\/label><div class="vcf-note" id="vcf-0-note">Prefilled from Observation x, 2026-08-20, 109 days old: please check<\/div><input/.test(i_noteHtml), 'the note sits under the label, before the control');
+  assert.ok(!R.renderHtml(tmpQ, { notes: { 'body-temperature': '' } }).includes('vcf-note'), 'an empty note renders nothing');
+  // every item type takes an initial value (the all-types form), choice and boolean select the right option, text goes in the textarea
+  const i_typed = { boolean: 'false', decimal: '1.5', integer: '3', date: '2026-12-01', dateTime: '2026-12-01T09:30', string: 'abc', text: 'two <words>', quantity: '2.5' };
+  const i_vals = {}, i_firstOpt = {};
+  (function walk(items) { for (const it of items) { if (it.type === 'group') walk(it.item || []); else if (it.type === 'display') continue; else if (it.type === 'choice') { const c = it.answerOption[0].valueCoding; i_vals[it.linkId] = (c.system || '') + '|' + c.code; i_firstOpt[it.linkId] = c.code; } else i_vals[it.linkId] = i_typed[it.type]; } })(ALLTYPES.item);
+  const tmpHtml2 = R.renderHtml(ALLTYPES, { values: i_vals });
+  assert.ok(tmpHtml2.includes('value="2026-12-01T09:30"') && tmpHtml2.includes('value="2026-12-01"') && tmpHtml2.includes('>two &lt;words&gt;</textarea>'), 'date, dateTime and text values are placed');
+  assert.ok(/<option value="[^"]*" selected>/.test(tmpHtml2) && tmpHtml2.includes('<option value="false" selected>No</option>'), 'choice and boolean select the matching option');
+  // the initial values are exactly what the form reads back: building a response from them gives the answers (round trip through buildResponse)
+  const i_rt = build(ALLTYPES, i_vals); assert.strictEqual(i_rt.ok, true, 'initial values are in the raw format buildResponse accepts');
+  // refusals
+  const i_refusal = (o, code, why) => assert.throws(() => R.renderHtml(tmpQ, o), e => e.name === 'RendererError' && e.code === code, why);
+  i_refusal({ values: { nope: '1' } }, 'unknown-link-id', 'unknown linkId in values refused');
+  i_refusal({ notes: { nope: 'x' } }, 'unknown-link-id', 'unknown linkId in notes refused');
+  i_refusal({ values: { __proto__x: '1' } }, 'unknown-link-id', 'odd key refused');
+  i_refusal({ values: JSON.parse('{"__proto__":"1"}') }, 'unknown-link-id', '__proto__ as a key is just an unknown linkId');
+  i_refusal({ values: 'x' }, 'bad-values', 'values must be an object');
+  i_refusal({ values: [] }, 'bad-values', 'values must not be an array');
+  i_refusal({ values: null }, 'bad-values', 'values must not be null');
+  i_refusal({ notes: 5 }, 'bad-notes', 'notes must be an object');
+  i_refusal({ values: { 'body-temperature': 38.5 } }, 'bad-values', 'a value must be a string, not a number');
+  i_refusal({ notes: { 'body-temperature': { a: 1 } } }, 'bad-notes', 'a note must be a string');
+  const i_bp = starters[2].questionnaire, i_grp = i_bp.item[0].linkId;
+  assert.throws(() => R.renderHtml(i_bp, { values: { [i_grp]: '1' } }), e => e.code === 'not-a-question', 'a group takes no value');
+  assert.throws(() => R.renderHtml(i_bp, { notes: { [i_grp]: 'x' } }), e => e.code === 'not-a-question', 'a group takes no note');
+  const i_disp = ALLTYPES.item.flatMap(function w(i) { return i.type === 'group' ? (i.item || []).flatMap(w) : [i]; }).find(i => i.type === 'display');
+  if (i_disp) assert.throws(() => R.renderHtml(ALLTYPES, { values: { [i_disp.linkId]: 'x' } }), e => e.code === 'not-a-question', 'a display item takes no value');
+  const i_bi = Object.keys(i_vals).find(k => ALLTYPES.item.flatMap(function w(i) { return i.type === 'group' ? (i.item || []).flatMap(w) : [i]; }).find(i => i.linkId === k).type === 'boolean');
+  assert.throws(() => R.renderHtml(ALLTYPES, { values: { [i_bi]: 'yes' } }), e => e.code === 'bad-initial-value', 'a boolean value must be true or false');
+  const i_ci = Object.keys(i_firstOpt)[0];
+  assert.throws(() => R.renderHtml(ALLTYPES, { values: { [i_ci]: '|NOT-AN-OPTION' } }), e => e.code === 'bad-initial-value', 'a choice value must be a listed option');
+  assert.throws(() => R.renderHtml(ALLTYPES, { values: { [i_ci]: i_firstOpt[i_ci] } }), e => e.code === 'bad-initial-value', 'a choice value must be system|code, not a bare code');
+  // inputs are not mutated and the output shares nothing with them
+  const i_fv = deepFreeze({ 'body-temperature': '38.5' }), i_fn = deepFreeze({ 'body-temperature': 'n' }); R.renderHtml(deepFreeze(clone(tmpQ)), { values: i_fv, notes: i_fn });
+  assert.strictEqual(R.renderHtml(tmpQ, { values: i_fv, notes: i_fn }), R.renderHtml(tmpQ, { values: i_fv, notes: i_fn }), 'deterministic with values and notes');
+
   // 9. no network, and the preview page is current and sealed
   const src = fs.readFileSync(path.join(root, 'ui', 'renderer.js'), 'utf8');
   for (const bannedCall of ['fetch(', 'XMLHttpRequest', 'sendBeacon', 'WebSocket', 'EventSource', 'importScripts', 'eval(', 'new Function', 'localStorage', 'sessionStorage', 'document.cookie', 'window.open', 'location.']) assert.ok(!src.includes(bannedCall), `renderer has no ${bannedCall}`);
@@ -248,7 +300,7 @@ function selftest() {
   assert.strictEqual(JSON.parse(/<script type="application\/json" id="forms">([\s\S]*?)<\/script>/.exec(page)[1]).length, 3, 'the page carries the three starter forms');
   assert.deepStrictEqual(JSON.parse(/<script type="application\/json" id="forms">([\s\S]*?)<\/script>/.exec(page)[1]), [...starters].sort((a, b) => (a.id < b.id ? -1 : 1)).map(f => f.questionnaire), 'and they are the stored drafts, unchanged (in file-name order)');
 
-  console.log(`src/render/render-check.js selftest: ok (${ALL.length} forms rendered and filled, ${Object.keys(badQ).length} bad questionnaires and ${refused + 2} bad responses refused, enableWhen semantics, runtime hand-off, preview page current)`);
+  console.log(`src/render/render-check.js selftest: ok (${ALL.length} forms rendered and filled, ${Object.keys(badQ).length} bad questionnaires and ${refused + 2} bad responses refused, enableWhen semantics, initial values and notes, runtime hand-off, preview page current)`);
 }
 if (require.main === module && process.argv.includes('--selftest')) selftest();
 module.exports = {};

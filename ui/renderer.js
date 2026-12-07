@@ -6,6 +6,9 @@
  *
  *   renderHtml(q, opts?)                      -> HTML string (escaped, deterministic)
  *   mount(root, q, opts?)                     -> attaches the form to a DOM element: live enableWhen, submit -> QuestionnaireResponse (local only)
+ *     opts.values { [linkId]: string }        initial control values (T-072b, e.g. prefill); same raw format as below; items stay editable
+ *     opts.notes  { [linkId]: string }        a note shown under the label of an item (e.g. where a prefilled value came from); escaped text
+ *     Both are checked: an unknown linkId, a group/display item, a non-string, or a choice/boolean value that is not an option is refused.
  *   visibility(q, raw, opts?)                 -> { [linkId]: boolean }   which items are enabled for the given raw answers
  *   buildResponse(q, raw, { authored, status?, id?, subject?, utcOffset? }) -> { ok, errors, response }
  *   validateResponse(q, qr)                   -> { ok, errors: [{ code, path, message }] }   structural check of a QuestionnaireResponse
@@ -83,6 +86,29 @@
   function unitOf(it) {
     var e = (it.extension || []).filter(function (x) { return x && x.url === UNIT_EXT && isObj(x.valueCoding); })[0];
     return e ? e.valueCoding : null;
+  }
+
+  // initial values and notes (T-072b): checked before anything is rendered, never guessed
+  function initialOf(q, ix, opts) {
+    var out = { values: {}, notes: {} };
+    ['values', 'notes'].forEach(function (kind) {
+      var m = opts[kind];
+      if (m === undefined) return;
+      if (!isObj(m)) throw RendererError('bad-' + kind, 'opts.' + kind + ' must be an object of linkId -> string');
+      Object.keys(m).forEach(function (k) {
+        var e = has(ix.byId, k) ? ix.byId[k] : null;
+        if (!e) throw RendererError('unknown-link-id', 'opts.' + kind + ': linkId \"' + k + '\" is not in the questionnaire');
+        if (e.item.type === 'group' || e.item.type === 'display') throw RendererError('not-a-question', 'opts.' + kind + ': \"' + k + '\" is a ' + e.item.type + ' item');
+        if (typeof m[k] !== 'string') throw RendererError('bad-' + kind, 'opts.' + kind + ': the value for \"' + k + '\" must be a string');
+        if (kind === 'values' && m[k] !== '') {
+          var it = e.item;
+          if (it.type === 'boolean' && m[k] !== 'true' && m[k] !== 'false') throw RendererError('bad-initial-value', 'opts.values: \"' + k + '\" must be \"true\" or \"false\"');
+          if (it.type === 'choice' && !it.answerOption.some(function (o) { return (o.valueCoding.system || '') + '|' + o.valueCoding.code === m[k]; })) throw RendererError('bad-initial-value', 'opts.values: \"' + k + '\" is not one of the listed options');
+        }
+        out[kind][k] = m[k];
+      });
+    });
+    return out;
   }
 
   // ---- values --------------------------------------------------------------------------------------------------------
@@ -289,27 +315,28 @@
   function renderHtml(q, opts) {
     checkSubset(q);
     opts = opts || {};
-    var ix = indexOf(q), en = enabledMap(q, {}), out = [];
+    var ix = indexOf(q), en = enabledMap(q, {}), out = [], init = initialOf(q, ix, opts);
     function control(e) {
-      var it = e.item, id = 'vcf-' + e.n, a = ' id="' + id + '" name="' + id + '" data-control data-link-id="' + esc(it.linkId) + '" data-type="' + it.type + '"' + (it.required === true ? ' aria-required="true"' : '') + ' aria-describedby="' + id + '-err"';
+      var it = e.item, id = 'vcf-' + e.n, iv = has(init.values, it.linkId) ? init.values[it.linkId] : '', va = iv === '' ? '' : ' value="' + esc(iv) + '"', a = ' id="' + id + '" name="' + id + '" data-control data-link-id="' + esc(it.linkId) + '" data-type="' + it.type + '"' + (it.required === true ? ' aria-required="true"' : '') + ' aria-describedby="' + id + '-err"';
       var u = unitOf(it), unit = u ? '<span class="vcf-unit">' + esc(u.display || u.code || '') + '</span>' : '';
+      var sel = function (v) { return iv === v ? ' selected' : ''; };
       switch (it.type) {
-        case 'boolean': return '<select' + a + '><option value="">Select</option><option value="true">Yes</option><option value="false">No</option></select>';
-        case 'decimal': return '<input type="number" step="any" inputmode="decimal"' + a + '>' + unit;
-        case 'quantity': return '<input type="number" step="any" inputmode="decimal"' + a + '>' + unit;
-        case 'integer': return '<input type="number" step="1" inputmode="numeric"' + a + '>' + unit;
-        case 'date': return '<input type="date"' + a + '>';
-        case 'dateTime': return '<input type="datetime-local"' + a + '>';
-        case 'text': return '<textarea rows="3"' + a + '></textarea>';
-        case 'choice': return '<select' + a + '><option value="">Select</option>' + it.answerOption.map(function (o) { var c = o.valueCoding; return '<option value="' + esc((c.system || '') + '|' + c.code) + '">' + esc(c.display || c.code) + '</option>'; }).join('') + '</select>';
-        default: return '<input type="text"' + a + '>' + unit;
+        case 'boolean': return '<select' + a + '><option value="">Select</option><option value="true"' + sel('true') + '>Yes</option><option value="false"' + sel('false') + '>No</option></select>';
+        case 'decimal': return '<input type="number" step="any" inputmode="decimal"' + a + va + '>' + unit;
+        case 'quantity': return '<input type="number" step="any" inputmode="decimal"' + a + va + '>' + unit;
+        case 'integer': return '<input type="number" step="1" inputmode="numeric"' + a + va + '>' + unit;
+        case 'date': return '<input type="date"' + a + va + '>';
+        case 'dateTime': return '<input type="datetime-local"' + a + va + '>';
+        case 'text': return '<textarea rows="3"' + a + '>' + esc(iv) + '</textarea>';
+        case 'choice': return '<select' + a + '><option value="">Select</option>' + it.answerOption.map(function (o) { var c = o.valueCoding, v = (c.system || '') + '|' + c.code; return '<option value="' + esc(v) + '"' + sel(v) + '>' + esc(c.display || c.code) + '</option>'; }).join('') + '</select>';
+        default: return '<input type="text"' + a + va + '>' + unit;
       }
     }
     function node(e) {
       var it = e.item, hid = en[it.linkId] ? '' : ' hidden', id = esc(it.linkId);
       if (it.type === 'group') return '<fieldset class="vcf-item vcf-group" data-link-id="' + id + '"' + hid + '><legend>' + esc(it.text || '') + '</legend>' + ix.list.filter(function (c) { return c.parent === e; }).map(node).join('') + '</fieldset>';
       if (it.type === 'display') return '<p class="vcf-item vcf-display" data-link-id="' + id + '"' + hid + '>' + esc(it.text || '') + '</p>';
-      return '<div class="vcf-item vcf-type-' + it.type + '" data-link-id="' + id + '"' + hid + '><label for="vcf-' + e.n + '">' + esc(it.text || it.linkId) + (it.required === true ? '<span class="vcf-req" aria-hidden="true"> *</span>' : '') + '</label>' + control(e) + '<div class="vcf-error" id="vcf-' + e.n + '-err" data-error-for="' + id + '" role="alert" hidden></div></div>';
+      return '<div class="vcf-item vcf-type-' + it.type + '" data-link-id="' + id + '"' + hid + '><label for="vcf-' + e.n + '">' + esc(it.text || it.linkId) + (it.required === true ? '<span class="vcf-req" aria-hidden="true"> *</span>' : '') + '</label>' + (has(init.notes, it.linkId) && init.notes[it.linkId] !== '' ? '<div class="vcf-note" id="vcf-' + e.n + '-note">' + esc(init.notes[it.linkId]) + '</div>' : '') + control(e) + '<div class="vcf-error" id="vcf-' + e.n + '-err" data-error-for="' + id + '" role="alert" hidden></div></div>';
     }
     out.push('<form class="vcf-form" novalidate data-form-url="' + esc(q.url) + '" data-form-version="' + esc(q.version) + '">');
     if (opts.banner !== false) out.push('<p class="vcf-banner">' + esc(BANNER) + '</p>');
