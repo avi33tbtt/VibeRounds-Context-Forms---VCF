@@ -188,6 +188,7 @@ LOINC: keep the notice in `NOTICE.md`. SNOMED CT: never commit a release; tiny d
 - F-044 (T-073b): `POST /extract` (read-only, 422 with the runtime's code on refusal), `/prefill` also returns `patientId`, Fill page offers a local **Download Observations** link (stale answers dropped; no patient in the file = a message, no link). See DECISIONS.md.
 - F-046 (T-080b): the cohort app's inline Observation mapping vendored as a snippet (`vendor/cohort-app/observation-case.snippet.js`, cohort `server.js` l.20-36 and 801-811, commit `7533914`), run through a wrapper with a recording `emit`; its rows must equal the case app's and the shared helper texts must be identical. See DECISIONS.md.
 - F-045 (T-080a, owner decision on Q1): option (a): the case app's `mapResource` and helpers vendored as a line-range snippet with sha256; tests the mapping, not the DB insert. See DECISIONS.md.
+- F-054 (T-091): the export is a local, Marketplace-shaped folder with draft entries; nothing is published. See DECISIONS.md.
 - F-053 (T-074): CDS Hooks returns link cards only, from prefetch only; missing search data is 412. See DECISIONS.md.
 - F-052 (T-051): graph queries count the working copy and the latest reviewed version; retired is left out. See DECISIONS.md.
 - F-051 (T-041): form and package changes logged in `forms/audit.jsonl`; append and read only, not tamper-proof. See DECISIONS.md.
@@ -288,7 +289,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 ### Phase 9: Marketplace and Studio alignment
 
 - [x] **T-090 (S)** `docs/ARTEFACT-PROPOSAL.md`: proposed artefact types `sdc-form` and `form-relationship` for `ccis-market/1` (Marketplace currently has no form type). Proposal only; no repo edited.
-- [ ] **T-091 (M)** Export a release as a **Marketplace-shaped folder** (`index.json` + `artefacts/<id>/<version>.json`, sha256 per file) in `export/`. *Done when:* the VCC-FHIR reader logic (vendored) verifies every file in the export.
+- [~] **T-091 (M)** *(built 2026-12-08, selftest NOT run)* Export a release as a **Marketplace-shaped folder** (`index.json` + `artefacts/<id>/<version>.json`, sha256 per file) in `export/`. *Done when:* the VCC-FHIR reader logic (vendored) verifies every file in the export.
 
 ### Phase 10: LLM assistance (last, optional)
 
@@ -315,6 +316,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-08 | T-091 | built, NOT run | **Marketplace-shaped export.** `src/release/export.js` (in `npm test`), `vendor/vcc/reader.js` vendored unchanged, `export/` ignored by git, F-054. Only `node --check` was run. The repo has no released package yet, so there is nothing real to export. |
 | 2026-12-08 | T-090 | written | **Marketplace proposal.** `docs/ARTEFACT-PROPOSAL.md`. The Marketplace refuses FHIR resources as artefacts (ED-7, ED-20): owner decision needed on route before any publishing. Reading only, nothing run. |
 | 2026-12-08 | T-081 | written | **Analytics bridge doc.** `docs/ANALYTICS-BRIDGE.md`: no patch needed; Observations must go into the patient's batch. One line in `REUSE-MAP.md` corrected. Source reading only, nothing run. |
 | 2026-12-08 | T-075 | written | **EMR integration doc.** `docs/EMR-INTEGRATION.md`. Documentation only; written from the existing docs, nothing run, not tried with an EMR. |

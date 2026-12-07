@@ -24,7 +24,7 @@
 | Never | draft forms | draft, proposed or retired relationships |
 
 - The file is the canonical JSON of the VCF object; the index `checksum` is the sha256 of the **file bytes**. This is not the object's own `checksum` field, which leaves that field out. Whether VCF's canonical JSON matches `ccis-canonical-json/1` byte for byte is **not verified**.
-- A relationship with no pinned form version must be pinned at export to the version in the same package.
+- The index reference of a relationship always names the form version in the same package, even if the relationship pins none; the relationship object itself is not changed.
 - Entry `status` stays `draft` until the Marketplace's own review rules are met. A VCF review does not replace them (the reviewer must not be the author, and clinical wording needs a clinician owner).
 - Retiring: there is no unpublish in the Marketplace, so a retired relationship cannot be withdrawn there. This is open on their side.
 

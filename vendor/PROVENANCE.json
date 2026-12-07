@@ -53,6 +53,16 @@
       "vendoredSha256": "ce35351f9e6973eacf2cf9417c001fe7ea50764a02b120fa80de7e3084932761",
       "bytes": 2197,
       "why": "T-080b the cohort app's Observation mapping (inline in POST /api/import-fhir) and its helpers"
+    },
+    {
+      "path": "vendor/vcc/reader.js",
+      "repo": "avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR",
+      "sourcePath": "src/marketplace/reader.js",
+      "commit": "f8448fcbd193cc2959c390944b6f0dc813c1cebf",
+      "sourceSha256": "0ab23fe57a9fd7418cbc06b3e4e41678bfa4a22fa5a74fed9eb5e337cb8cfaf3",
+      "vendoredSha256": "ffecf4452ee13ef9bdf60b9cac14816089ee8e5e0f7000d3fc4499da115e72bb",
+      "bytes": 17273,
+      "why": "T-091 verifies the Marketplace-shaped export (sha256 of every listed file)"
     }
   ]
 }

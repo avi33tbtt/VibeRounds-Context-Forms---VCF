@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-091: export a released package as a Marketplace-shaped folder (`src/release/export.js`), checked by the vendored VCC-FHIR reader; decision F-054. Not run.
 - Fix: opening the server root (`/`) now redirects to the Fill page instead of "no such route". Not run.
 - T-090: `docs/ARTEFACT-PROPOSAL.md` (proposed `sdc-form` and `form-relationship` types, blockers, a separate-section alternative).
 - T-081: `docs/ANALYTICS-BRIDGE.md` (how both analytics apps import the Bundle; no patch needed); import-gate line in `docs/REUSE-MAP.md` corrected.

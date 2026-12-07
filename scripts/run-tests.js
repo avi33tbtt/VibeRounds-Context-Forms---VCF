@@ -22,6 +22,7 @@ const MODULES = [
   'src/relationships/review.js',// T-052b (command-line review)
   'src/relationships/queries.js',// T-051 (graph queries, read-only)
   'src/release/package.js',     // T-053
+  'src/release/export.js',      // T-091 (release -> Marketplace-shaped folder, checked by the vendored reader)
   'src/runtime/bundle-check.js',// T-060
   'src/runtime/context.js',     // T-061
   'src/runtime/suggest.js',     // T-062

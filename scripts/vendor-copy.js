@@ -13,14 +13,16 @@ const END = '// ---- end of vendored header ----\n';
 const FORMAT = 'vcf/vendor-provenance/1';
 const REPOS = {
   case: { name: 'VibeRounds-Case-Based-Clinical-Analytics-App', slug: 'avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App' },
-  cohort: { name: 'VibeRounds-Clinical-Analytics-App', slug: 'avi33tbtt/VibeRounds-Clinical-Analytics-App' }
+  cohort: { name: 'VibeRounds-Clinical-Analytics-App', slug: 'avi33tbtt/VibeRounds-Clinical-Analytics-App' },
+  vcc: { name: 'VibeRounds-Clinical-Connectome-VCC-FHIR', slug: 'avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR' }
 };
 const FILES = [
   { repo: 'case', src: 'import-core.js', dest: 'vendor/case-app/import-core.js', why: 'T-061/T-080 Bundle, array and single-resource parsing (docs/REUSE-MAP.md section 3a)' },
   // F-045 (Q1 = option a): only the element mapping, as a line-range snippet; server.js itself needs Express and pg and is never vendored whole.
   { repo: 'case', src: 'server.js', lines: [[225, 241], [258, 287]], dest: 'vendor/case-app/map-resource.snippet.js', why: 'T-080 the real FHIR element mapping (stripRef, cleanStr, safeDate, safeTs, safeNum, safeJson, mapResource), REUSE-MAP Q1' },
   // T-080b: the cohort app has the same mapping inline in its import route (not exported): the helpers and the Observation case only.
-  { repo: 'cohort', src: 'server.js', lines: [[20, 36], [801, 811]], dest: 'vendor/cohort-app/observation-case.snippet.js', why: 'T-080b the cohort app\'s Observation mapping (inline in POST /api/import-fhir) and its helpers' }
+  { repo: 'cohort', src: 'server.js', lines: [[20, 36], [801, 811]], dest: 'vendor/cohort-app/observation-case.snippet.js', why: 'T-080b the cohort app\'s Observation mapping (inline in POST /api/import-fhir) and its helpers' },
+  { repo: 'vcc', src: 'src/marketplace/reader.js', dest: 'vendor/vcc/reader.js', why: 'T-091 verifies the Marketplace-shaped export (sha256 of every listed file)' }
 ];
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 
