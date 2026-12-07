@@ -169,7 +169,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 
 ### Phase 0: Scaffold
 
-- [ ] **T-001 (S)** Repo scaffold: `package.json` (`vcf`, node>=18, `npm test`), folders from §3, `README.md` (prototype banner), `NOTICE.md`, `DECISIONS.md` (F-001 to F-008), `CHANGES.md`, `.gitattributes` (`* -text`), `.gitignore`. *Done when:* `npm test` runs and passes (empty suite).
+- [x] **T-001 (S)** Repo scaffold: `package.json` (`vcf`, node>=18, `npm test`), folders from §3, `README.md` (prototype banner), `NOTICE.md`, `DECISIONS.md` (F-001 to F-008), `CHANGES.md`, `.gitattributes` (`* -text`), `.gitignore`. *Done when:* `npm test` runs and passes (empty suite).
 - [ ] **T-002 (S)** Read the "needed now" repos plus the three read-only ones and write `docs/REUSE-MAP.md`: per reusable file what it does, inputs/outputs, copy/skip/reference. Include exactly which FHIR resources and elements the case app and cohort app importers accept (this fixes the extraction target in T-074). *Done when:* every file listed has path + commit + decision, and the importer input shape is written down.
 - [ ] **T-003 (S)** Vendor chosen modules (candidates: `import-core.js`, VCC's vendor script and `when` grammar) with provenance headers and `vendor/PROVENANCE.json`. *Done when:* selftest verifies every vendored file against its sha256.
 
@@ -260,6 +260,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-07 | T-001 | pass | Scaffold: package.json, folders per §3, README, NOTICE, DECISIONS (F-001..F-008), CHANGES, .gitattributes, .gitignore, scripts/run-tests.js. `npm test` runs and passes (empty suite, 0/0). |
 | 2026-12-07 | plan | created | Initial plan written from the VCC-FHIR PLAN.md format and the 2026-12-07 scope decision. No code yet. |
 
 ---

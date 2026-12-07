@@ -1,0 +1,20 @@
+#!/usr/bin/env node
+'use strict';
+// Runs every module's --selftest. A module is registered by adding its path to MODULES.
+// Rule (PLAN §4.2): every new module gets a --selftest and is added here.
+const { spawnSync } = require('child_process');
+const path = require('path');
+
+const MODULES = [
+  // 'src/forms/schema.js',   // T-010
+];
+
+let failed = 0;
+for (const rel of MODULES) {
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', rel), '--selftest'], { encoding: 'utf8' });
+  const ok = r.status === 0;
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${rel}`);
+  if (!ok) { failed++; process.stdout.write(r.stdout || ''); process.stderr.write(r.stderr || ''); }
+}
+console.log(`\n${MODULES.length - failed}/${MODULES.length} modules passed${MODULES.length === 0 ? ' (empty suite)' : ''}`);
+process.exit(failed ? 1 : 0);

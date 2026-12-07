@@ -1,0 +1,12 @@
+{
+  "name": "vcf",
+  "version": "0.0.1",
+  "description": "VibeRounds Context Forms (VCF). Concept-bound FHIR SDC forms and reviewed clinical relationships. Prototype, synthetic data only, not for clinical use.",
+  "private": true,
+  "license": "MIT",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node src/server/app.js",
+    "test": "node scripts/run-tests.js"
+  }
+}
