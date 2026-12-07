@@ -275,7 +275,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
   - [x] **T-073a (S)** `src/runtime/extract.js` (`extract`, `checkExtracted`, CLI) + `docs/EXTRACT.md`, F-043. *Built 2026-12-08, selftest NOT run;* tick `[x]` when `node src/runtime/extract.js --selftest` passes.
   - [x] **T-073b (S)** `POST /extract?formId=ID[&version][&subject]` in `src/server/app.js` (body = QuestionnaireResponse, same guards as `/prefill`, read-only, passes `subject` from the query when the response has none) and, in `ui/fill.js`, a **Download Observations (local file)** link next to the response (`data:` link, escaped, subject taken from the prefill result's patient id or left out with a stated message when unknown). *Read:* `docs/EXTRACT.md`, `docs/API.md` (the `/prefill` row), `src/server/app.js` (`/prefill` route), `ui/fill.js` (`onResponse` only). *Done when:* selftest: the temperature response from the Fill flow gives the Observation Bundle through the real server; 404/400 cases as for `/prefill`; the page shows the link; `ui-check.js` mutations as in d5; UI-CHECK step added.
 - [~] **T-074 (M)** *(built 2026-12-08, selftest NOT run)* CDS Hooks wrapper (`/cds-services`, `patient-view`): return **link cards** to the form, never write actions. *Done when:* response validates against the CDS Hooks shape with a sample prefetch.
-- [ ] **T-075 (S)** `docs/EMR-INTEGRATION.md`: how a FHIR EMR connects, SDC and FHIR version caveats, what is not supported.
+- [x] **T-075 (S)** `docs/EMR-INTEGRATION.md`: how a FHIR EMR connects, SDC and FHIR version caveats, what is not supported.
 
 ### Phase 8: Analytics bridge (consume, do not rebuild)
 
@@ -315,6 +315,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-08 | T-075 | written | **EMR integration doc.** `docs/EMR-INTEGRATION.md`. Documentation only; written from the existing docs, nothing run, not tried with an EMR. |
 | 2026-12-08 | T-074 | built, NOT run | **CDS Hooks wrapper.** `src/server/cds-hooks.js` (in `npm test`), two routes in `app.js`, sample request, `docs/API.md`, F-053. Only `node --check` was run. Not tried with a CDS Hooks sandbox or EHR. |
 | 2026-12-08 | T-051 | built, NOT run | **Graph queries.** `src/relationships/queries.js` (in `npm test`, command line), F-052. Only `node --check` was run. T-072e still needs its browser run. |
 | 2026-12-08 | T-041 | built, NOT run | **Audit log.** `src/audit.js`, wired into `saveDraft`, `publishForm` and `releasePackage`; server selftest allows the new file; F-051. Only `node --check` was run. |

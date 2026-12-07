@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-075: `docs/EMR-INTEGRATION.md` (how a FHIR EMR connects, version and SDC caveats, what is not supported).
 - T-074: CDS Hooks wrapper (`GET /cds-services`, `patient-view` -> link cards, no actions); `src/server/cds-hooks.js`, `fixtures/cds/fever-patient-view.json`; decision F-053. Not run.
 - T-051: read-only relationship graph queries (`src/relationships/queries.js`): forms for a concept, concepts for a form, forms with no reviewed relationship, concepts with several forms, duplicates and conflicts; decision F-052. Not run.
 - T-041: append-only audit log for form and package changes (`src/audit.js`, `forms/audit.jsonl`); decision F-051. Not run.
