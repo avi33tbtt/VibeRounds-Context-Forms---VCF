@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-072c: `GET /ui/<name>` in the HTTP API (`src/server/app.js`): fixed allowlist (`fill.html`, `renderer.js`, `fill.js`), GET only, no traversal or listing, strict CSP (`default-src 'none'; script-src 'self'; connect-src 'self'; ...`), `nosniff`, `no-store`; new `uiDir` option; self-test section 1e and 15 deliberate mutations; `docs/API.md`; decision F-036.
 - T-072b: renderer initial values and notes (`ui/renderer.js`): `renderHtml`/`mount` accept `values` (initial control values, editable) and `notes` (escaped text under the label, `.vcf-note`); strict checks (`unknown-link-id`, `not-a-question`, `bad-values`, `bad-notes`, `bad-initial-value`); no options = byte-identical output; `ui/preview.html` regenerated; tests in `src/render/render-check.js`; decision F-032 addendum.
 - T-072a: `POST /prefill?formId=ID` in the HTTP API (`src/server/app.js`): simple prefill (T-071) of one form from a posted Bundle, source date and age on every value, in-progress response, read-only; shared `pickForm` helper; `docs/API.md`, `docs/PREFILL.md`.
 - T-071: simple prefill (`src/runtime/prefill.js`): copy the latest Observation value into form items with the same code (decimal/integer/quantity, exact unit match, no conversion); returns what was filled with its source and age, every item left empty with a reason, renderer input and an in-progress QuestionnaireResponse; fixture `fixtures/prefill/dm2-with-hba1c.json`; `docs/PREFILL.md`; added to `npm test`.

@@ -11,6 +11,7 @@
 //   GET  /relationships                   the relationships that may produce suggestions (reviewed, latest version, verified)
 //   POST /suggest[?asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle (application/json or application/fhir+json) -> the T-062 result
 //   POST /prefill?formId=ID[&version=N&asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle -> the T-071 prefill result for that form (simple prefill, nothing stored, F-035)
+//   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js), with a strict Content-Security-Policy (F-036)
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
 //   POST /authoring/relationships         body: a creation spec -> relationships/drafts/<id>.json as "proposed" or "draft" (createRelationship, audited)
@@ -38,6 +39,8 @@ const MAX_BODY = 1000000;            // bytes accepted for a request body (a Bun
 const MAX_DRAIN = 10 * MAX_BODY;     // beyond this an over-long upload is cut off instead of drained
 const MAX_URL = 2000;
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
+const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
+const UI_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
 const JSON_TYPE = /^application\/(?:fhir\+)?json\s*(?:;.*)?$/i;
 
 class ApiError extends Error {
@@ -107,6 +110,13 @@ function send(res, status, body, extraHeaders) {
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'", 'X-VCF-Notice': NOTICE, ...extraHeaders
   });
   res.end(text);
+}
+function sendRaw(res, status, buf, type) {       // a static file (the Fill page); same hardening headers as send(), but the UI's own CSP
+  res.writeHead(status, {
+    'Content-Type': type, 'Content-Length': buf.length, 'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': UI_CSP, 'X-VCF-Notice': NOTICE
+  });
+  res.end(buf);
 }
 function readBody(req) {
   return new Promise((resolve, reject) => {
@@ -200,6 +210,13 @@ function route(method, segs, ctx) {
     return { status: 200, body: { demo, form: { id: pick.form.id, version: pick.form.version, status: pick.source === 'draft' ? 'draft (demo)' : 'released' }, asOf, ...result } };
   } };
 
+  if (n === 2 && a === 'ui' && Object.prototype.hasOwnProperty.call(UI_FILES, b)) return { allow: ['GET'], run: async () => {   // fixed allowlist: the name is looked up, never joined from the request
+    let buf;
+    try { buf = fs.readFileSync(path.join(ctx.uiDir, b)); }
+    catch (e) { throw new ApiError(404, 'not-found', 'no such file'); }
+    return { status: 200, raw: buf, type: UI_FILES[b] };
+  } };
+
   if (!allowAuthoring) return null;                       // authoring routes do not exist without the flag: an ordinary 404
 
   if (n === 3 && a === 'authoring' && b === 'forms') return { allow: ['PUT'], authoring: true, run: async req => {
@@ -232,15 +249,16 @@ function route(method, segs, ctx) {
 function createServer(options) {
   const o = options === undefined ? {} : options;
   if (!isObj(o)) throw new TypeError('options must be an object');
-  const { root = REPO_ROOT, demo = false, allowAuthoring = false, host = '127.0.0.1', now = () => new Date(), log = () => {} } = o;
+  const { root = REPO_ROOT, demo = false, allowAuthoring = false, host = '127.0.0.1', now = () => new Date(), log = () => {}, uiDir = path.join(REPO_ROOT, 'ui') } = o;
   if (typeof root !== 'string' || !root) throw new TypeError('root must be a folder path');
   if (typeof demo !== 'boolean') throw new TypeError('demo must be true or false');
   if (typeof allowAuthoring !== 'boolean') throw new TypeError('allowAuthoring must be true or false');
   if (typeof host !== 'string' || !host) throw new TypeError('host must be a host name or address');
+  if (typeof uiDir !== 'string' || !uiDir) throw new TypeError('uiDir must be a folder path');
   if (typeof now !== 'function' || typeof log !== 'function') throw new TypeError('now and log must be functions');
   const loopback = LOOPBACK.includes(host);
   if (allowAuthoring && !loopback) throw new TypeError('--allow-authoring needs a loopback host (127.0.0.1, ::1 or localhost)');
-  const ctx = { root, demo, allowAuthoring, now };
+  const ctx = { root, demo, allowAuthoring, now, uiDir };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -260,7 +278,7 @@ function createServer(options) {
         if (!['127.0.0.1', 'localhost', '[::1]'].some(h => req.headers.origin === `http://${h}:${port}`)) throw new ApiError(403, 'bad-origin', 'cross-origin request refused');
       }
       const out = await r.run(req, url);
-      send(res, out.status, out.body, out.headers);
+      if (out.raw) sendRaw(res, out.status, out.raw, out.type); else send(res, out.status, out.body, out.headers);
     } catch (e) {
       if (e instanceof ApiError) {
         send(res, e.status, { error: { code: e.code, message: e.message, ...(e.extra || {}) } }, e.status === 413 ? { Connection: 'close' } : undefined);
@@ -299,7 +317,7 @@ function parseArgs(argv) {
   return out;
 }
 
-module.exports = { createServer, start, parseArgs, MAX_BODY };
+module.exports = { createServer, start, parseArgs, MAX_BODY, UI_FILES, UI_CSP };
 
 // ---- self-test --------------------------------------------------------------------------------------------------------
 async function selftest() {
@@ -493,6 +511,65 @@ async function selftest() {
     }
     assert.deepStrictEqual(snapshot(root), before, 'nothing on disk changed after every read, error and refused write above');
   } finally { await new Promise(r => srv.close(r)); }
+
+  // 1e. the Fill page files (T-072c, F-036): a fixed allowlist, GET only, a strict CSP, no traversal, no listing
+  {
+    const UICSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
+    const uiTmp = tmp(); fs.writeFileSync(path.join(uiTmp, 'fill.html'), '<!doctype html><title>fill</title>'); fs.writeFileSync(path.join(uiTmp, 'fill.js'), 'void 0;\n');
+    fs.writeFileSync(path.join(uiTmp, 'secret.txt'), 'not for the browser'); fs.writeFileSync(path.join(uiTmp, 'preview.html'), '<p>not allowlisted</p>');
+    const emptyUi = tmp();
+    const uroot = releasedRoot(), ubefore = snapshot(uroot), uisnap = snapshot(uiTmp);
+    const real = await open({ root: uroot });                                  // default uiDir: the repo's own ui/ folder
+    const fake = await open({ root: uroot, uiDir: uiTmp });
+    const none = await open({ root: uroot, uiDir: emptyUi });
+    const withAuth = await open({ root: uroot, uiDir: uiTmp, allowAuthoring: true });
+    try {
+      // served with the right type and the CSP
+      let r = await call(real, 'GET', '/ui/renderer.js');
+      assert.strictEqual(r.status, 200); assert.strictEqual(r.text, fs.readFileSync(path.join(REPO_ROOT, 'ui', 'renderer.js'), 'utf8'), 'the real renderer is served byte for byte');
+      assert.strictEqual(r.headers['content-type'], 'text/javascript; charset=utf-8'); assert.strictEqual(r.headers['content-security-policy'], UICSP);
+      for (const srvx of [real, fake]) for (const [n, type, body] of [['fill.html', 'text/html; charset=utf-8', '<!doctype html><title>fill</title>'], ['fill.js', 'text/javascript; charset=utf-8', 'void 0;\n']]) {
+        if (srvx === real) continue;                                           // fill.* do not exist in the repo until T-072d
+        r = await call(srvx, 'GET', '/ui/' + n); assert.strictEqual(r.status, 200, n); assert.strictEqual(r.text, body, n); assert.strictEqual(r.headers['content-type'], type, n);
+        assert.strictEqual(r.headers['content-security-policy'], UICSP, n); assert.strictEqual(r.headers['content-length'], String(Buffer.byteLength(body)), n);
+        assert.strictEqual(r.headers['x-content-type-options'], 'nosniff'); assert.strictEqual(r.headers['cache-control'], 'no-store'); assert.strictEqual(r.headers['referrer-policy'], 'no-referrer');
+        assert.ok(/synthetic/i.test(r.headers['x-vcf-notice'])); assert.ok(!Object.keys(r.headers).some(k => k.startsWith('access-control-')), 'no CORS headers on static files either');
+      }
+      r = await call(fake, 'GET', '/ui/fill.js?cache=1'); assert.strictEqual(r.status, 200, 'a query string is ignored');
+      for (const n of ['fill.html', 'fill.js', 'renderer.js']) { r = await call(none, 'GET', '/ui/' + n); assert.strictEqual(r.status, 404, 'an allowlisted name with no file is a 404: ' + n); assert.strictEqual(errorCode(r), 'not-found'); assert.ok(!/ENOENT|\/tmp|vcf-api/.test(r.text), 'no path in the error'); }
+      r = await call(real, 'GET', '/health'); assert.strictEqual(r.headers['content-security-policy'], "default-src 'none'", 'API answers keep the locked-down policy');
+
+      // everything that is not exactly an allowlisted name is a plain 404, the same answer as any unknown route
+      const unknownBody = (await call(fake, 'GET', '/nothing-here')).json;
+      for (const p of ['/ui', '/ui/', '/ui//', '/ui/fill.html/', '/ui/fill.html/x', '/ui/FILL.HTML', '/ui/Fill.js', '/ui/fill.htm', '/ui/fill.js.map', '/ui/preview.html', '/ui/secret.txt', '/ui/__proto__', '/ui/constructor', '/ui/hasOwnProperty', '/ui/toString',
+        '/ui/../secret.txt', '/ui/../package.json', '/ui/..', '/ui/.', '/ui/..%2fsecret.txt', '/ui/..%2Fpackage.json', '/ui/%2e%2e%2fpackage.json', '/ui/%2e%2e/package.json', '/ui/..%5cpackage.json', '/ui/sub%2ffill.html', '/ui/%2ffill.html', '/ui/fill.html%00', '/ui/fill.html%2500', '/ui/fill.html%20',
+        '/ui/fill.html;x', '/ui/\\\\fill.html', '/ui/....//fill.js', '/UI/fill.html', '/ui%2ffill.html', '/forms/ui/fill.html']) {
+        r = await call(fake, 'GET', p); assert.strictEqual(r.status, 404, `GET ${p} must be a 404, got ${r.status}`); assert.ok(!r.text.includes('not for the browser') && !r.text.includes('not allowlisted') && !r.text.includes('<title>'), `GET ${p} leaked a file`);
+        assert.strictEqual(r.headers['content-type'], 'application/json; charset=utf-8'); assert.strictEqual(errorCode(r), 'not-found'); assert.deepStrictEqual(r.json, unknownBody, `GET ${p}: the same answer as any unknown route`);
+      }
+      r = await call(fake, 'GET', '/ui/%'); assert.strictEqual(r.status, 400, 'bad percent-encoding is a 400'); assert.strictEqual(errorCode(r), 'bad-url');
+
+      // GET only
+      for (const m of ['POST', 'PUT', 'DELETE', 'PATCH']) for (const n of ['fill.html', 'fill.js', 'renderer.js']) {
+        r = await call(real, m, '/ui/' + n, { body: {} }); assert.strictEqual(r.status, 405, `${m} /ui/${n}`); assert.strictEqual(r.headers.allow, 'GET', `${m} /ui/${n}`); assert.strictEqual(errorCode(r), 'method-not-allowed');
+      }
+      for (const m of ['POST', 'PUT', 'DELETE']) { r = await call(fake, m, '/ui/secret.txt', { body: {} }); assert.strictEqual(r.status, 404, `${m} on a name that is not allowlisted`); }
+      r = await call(fake, 'POST', '/ui/fill.html', { body: { a: 1 }, type: 'text/plain' }); assert.strictEqual(r.status, 405);
+
+      // the host guard still applies; the authoring flag changes nothing here
+      for (const host of ['evil.example', `evil.example:${fake.port}`, '127.0.0.1.evil.example']) { r = await call(fake, 'GET', '/ui/fill.html', { headers: { Host: host } }); assert.strictEqual(r.status, 403, host); assert.strictEqual(errorCode(r), 'bad-host'); assert.ok(!r.text.includes('<title>')); }
+      r = await call(withAuth, 'GET', '/ui/fill.html'); assert.strictEqual(r.status, 200); assert.strictEqual(r.headers['content-security-policy'], UICSP);
+      r = await call(withAuth, 'GET', '/ui/secret.txt'); assert.strictEqual(r.status, 404);
+
+      // options and the source text of the route
+      for (const bad of ['', 5, null, {}]) assert.throws(() => createServer({ uiDir: bad }), TypeError, 'uiDir ' + JSON.stringify(bad));
+      const code = src.replace(/\/\/.*$/gm, '');
+      assert.ok(/script-src 'self'/.test(UI_CSP) && !/unsafe-eval|unsafe-inline'?\s*[;]?[^;]*script-src/.test(UI_CSP) && !/script-src[^;]*unsafe/.test(UI_CSP) && !/https?:|\*/.test(UI_CSP), 'the CSP allows only own scripts and no remote origin');
+      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['fill.html', 'fill.js', 'renderer.js'], 'the allowlist is exactly these three names');
+      assert.ok(!/readdirSync\([^)]*uiDir|createReadStream|readFileSync\([^)]*(?:req|url|segs)/.test(code), 'no directory listing and no file read from a request value');
+      assert.deepStrictEqual(snapshot(uroot), ubefore, 'serving files changes nothing in the store'); assert.deepStrictEqual(snapshot(uiTmp), uisnap, 'serving files changes nothing in the ui folder');
+    } finally { for (const x of [real, fake, none, withAuth]) await new Promise(rs => x.close(rs)); }
+  }
 
   // 2. a new release or draft shows up without a restart; a tampered file is reported and never served
   {
