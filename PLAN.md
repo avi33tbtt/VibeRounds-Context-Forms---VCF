@@ -282,7 +282,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 - [x] **T-080 (M)** Round-trip test: the extracted Bundle (T-073) is parsed by the **vendored importer** from the case app and appears in the patient graph input; same check against the cohort app importer. *Done when:* selftest passes for a DM2 HbA1c and a BP form; importer unchanged.
   - [x] **T-080a (S)** `src/bridge/roundtrip.js` + vendored `map-resource.snippet.js` (F-045). *Built 2026-12-08, selftest NOT run;* tick `[x]` when `node src/bridge/roundtrip.js --selftest` passes.
   - [x] **T-080b (S)** Cohort app: its mapping is the same expressions inline in `server.js` (~l.801-807, not exported). Vendor those lines as a second snippet (pinned commit `7533914`) and run the same three cases; also compare its helper definitions with the case app's. *Done when:* selftest passes for HbA1c and BP.
-- [ ] **T-081 (S)** `docs/ANALYTICS-BRIDGE.md`: how each analytics app consumes the Bundle; any needed change is written as a patch proposal, not applied. *Done when:* doc lists one concrete patch proposal or states none is needed.
+- [x] **T-081 (S)** `docs/ANALYTICS-BRIDGE.md`: how each analytics app consumes the Bundle; any needed change is written as a patch proposal, not applied. *Done when:* doc lists one concrete patch proposal or states none is needed.
 - [x] **T-082 (S)** Second demonstrator on content the analytics apps already cover: **DM2 → HbA1c form → value visible in case analytics**. *Done when:* documented walk-through plus fixture proves the value reaches the importer.
 
 ### Phase 9: Marketplace and Studio alignment
@@ -315,6 +315,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-08 | T-081 | written | **Analytics bridge doc.** `docs/ANALYTICS-BRIDGE.md`: no patch needed; Observations must go into the patient's batch. One line in `REUSE-MAP.md` corrected. Source reading only, nothing run. |
 | 2026-12-08 | T-075 | written | **EMR integration doc.** `docs/EMR-INTEGRATION.md`. Documentation only; written from the existing docs, nothing run, not tried with an EMR. |
 | 2026-12-08 | T-074 | built, NOT run | **CDS Hooks wrapper.** `src/server/cds-hooks.js` (in `npm test`), two routes in `app.js`, sample request, `docs/API.md`, F-053. Only `node --check` was run. Not tried with a CDS Hooks sandbox or EHR. |
 | 2026-12-08 | T-051 | built, NOT run | **Graph queries.** `src/relationships/queries.js` (in `npm test`, command line), F-052. Only `node --check` was run. T-072e still needs its browser run. |

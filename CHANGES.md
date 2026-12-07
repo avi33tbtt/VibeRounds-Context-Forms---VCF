@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-081: `docs/ANALYTICS-BRIDGE.md` (how both analytics apps import the Bundle; no patch needed); import-gate line in `docs/REUSE-MAP.md` corrected.
 - T-075: `docs/EMR-INTEGRATION.md` (how a FHIR EMR connects, version and SDC caveats, what is not supported).
 - T-074: CDS Hooks wrapper (`GET /cds-services`, `patient-view` -> link cards, no actions); `src/server/cds-hooks.js`, `fixtures/cds/fever-patient-view.json`; decision F-053. Not run.
 - T-051: read-only relationship graph queries (`src/relationships/queries.js`): forms for a concept, concepts for a form, forms with no reviewed relationship, concepts with several forms, duplicates and conflicts; decision F-052. Not run.

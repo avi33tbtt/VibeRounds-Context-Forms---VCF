@@ -60,7 +60,7 @@ These are findings, not decisions. T-073 decides.
 3. **Unit string.** The importer stores `valueQuantity.unit`. The case app's `lab-ranges.js` keys ranges by UCUM-style codes: `4548-4` is `%`, `8480-6` and `8462-4` are `mm[Hg]`, `8310-5` is `Cel`. If an Observation carries `unit: "°C"`, a range lookup for `Cel` would not match. Write `unit` as the UCUM code (and also `system` and `code` for valid FHIR) and test it in T-073/T-080.
 4. **Always emit `effectiveDateTime`** and `subject.reference` as `Patient/<id>`, plus a stable `id`.
 5. **The extracted Bundle never contains a `QuestionnaireResponse` the apps would use.** They ignore it. Only the extracted Observations count.
-6. **Import API gates (not VCF's job, but T-080 and docs must know):** `POST /api/import-fhir` needs a `batchId`, `attested: true` (de-identified, approved data only), and in the cohort app an import password. T-080 therefore tests the mapping function directly, not the HTTP route.
+6. **Import API gates (not VCF's job, but T-080 and docs must know):** `POST /api/import-fhir` needs a `batchId` and an import password in both apps, plus `attested: true` (de-identified, approved data only) in the case app (corrected in T-081, see `ANALYTICS-BRIDGE.md`). T-080 therefore tests the mapping function directly, not the HTTP route.
 
 ### 2e. Demo concept coverage in the sibling apps (seed only, none verified)
 
