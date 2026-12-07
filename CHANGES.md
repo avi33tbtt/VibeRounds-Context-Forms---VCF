@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-013: closed `when` grammar validator (`src/relationships/when.js`) including `form-completed`; wired into the relationship contract; docs.
 - T-012: relationship and suggestion contracts and validators (`src/relationships/schema.js`), generated schemas, examples, docs. `schema.js` now exports a small shared `kit`.
 - T-011: Questionnaire validator, SDC notes, item-kind mapping, questionnaire fixtures.
 - T-010: concept/form/package contracts, validators, checksum, generated JSON Schemas, examples, `docs/CONTRACTS.md`.

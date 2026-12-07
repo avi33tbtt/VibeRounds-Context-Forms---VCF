@@ -89,7 +89,7 @@ An explicit, reviewable link from a set of trigger codes to a form. Source: `src
 | `origin` | `human`, `llm`, `import` |
 | `type` | `suggests-form`, `next-form` (`next-form` is only stored in v1) |
 | `trigger.anyOf` | non-empty list of concept ids (any system, no duplicates). Matches if any one is in the context (F-005) |
-| `trigger.when` (optional) | an object. The closed grammar is checked by T-013; until then only "is an object" is enforced |
+| `trigger.when` (optional) | a condition from the closed grammar below, checked by `src/relationships/when.js` (T-013) |
 | `form` | `{ id (required), version (optional pin) }` |
 | `context` | object with any of `condition`, `population`, `setting`, `note` (1 to 500 characters each). May be `{}` unless the status is `reviewed` |
 | `rationale` | 1 to 1000 characters, always required |
@@ -107,6 +107,24 @@ Review rules:
 - `retired` may or may not carry `reviewedBy`.
 - Only `reviewed` relationships may produce suggestions. That is enforced by the runtime (T-062) and by release (T-053), not by this contract.
 - Co-occurrence of two concepts is never a relationship. There is no origin for it.
+
+## The `when` grammar (T-013)
+
+`trigger.when` narrows when a relationship fires. It is **data, not code**. Validator: `validateWhen` in `src/relationships/when.js`. A relationship fires only if one trigger code is in the context **and** its `when` (if any) is true.
+
+| Form | Meaning |
+| --- | --- |
+| `{ "op": "present", "concept": id }` | The concept is in the record. |
+| `{ "op": "absent", "concept": id }` | The concept is not in the record. |
+| `{ "op": "value", "concept": loincId, "cmp": lt\|lte\|gt\|gte\|eq\|ne, "value": number, "unit": text }` | The latest value compared with a number. LOINC concepts only. A result in another unit is never compared (no conversion). |
+| `{ "op": "age", "minYears"?: n, "maxYears"?: n }` | Age in whole years on the evaluation date. At least one bound. |
+| `{ "op": "recency", "concept": id, "state": "within"\|"older-than", "days": n }` | The latest record of the concept is within / older than n days before the evaluation date. Needs a record to exist; use `absent` for none. |
+| `{ "op": "form-completed", "formId": slug, "withinDays": n }` | A QuestionnaireResponse for that form was completed within n days. Use it inside `not` to suppress a duplicate suggestion. New in VCF. |
+| `{ "all": [..] }`, `{ "any": [..] }`, `{ "not": cond }` | Combine. 1 to 10 children; at most 4 levels deep and 20 parts in total. |
+
+Limits: `days` and `withinDays` 1 to 3650; ages 0 to 130 whole years. `concept` ids are `<system URI>|<code>` in any known system, except `value`, which needs LOINC.
+
+Anything else is refused. Strings, functions, non-objects and any object with a key such as `expr`, `expression`, `code`, `script`, `js`, `eval`, `function`, `fn`, `sql`, `jsonLogic`, `cql`, `fhirpath`, `regex`, `lambda` (any letter case) give `free-form-expression`. Unknown operators give `unknown-op`, unknown keys `unknown-field` or `unknown-property`. There is no code to execute. `conceptsOf` and `formsOf` list the concepts and forms a condition uses, for the runtime's matched / missing report (T-062).
 
 ## vcf/suggestion/1 (T-012)
 

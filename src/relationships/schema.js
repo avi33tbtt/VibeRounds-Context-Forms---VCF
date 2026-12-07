@@ -4,9 +4,10 @@
 //   validateSuggestion(x)                       ->  { ok, errors }
 //   jsonSchemas()                               ->  { relationship, suggestion }  (written to docs/schemas/ by scripts/gen-schemas.js)
 // Review rules (PLAN section 3 and T-012): see docs/CONTRACTS.md. Adapted from VCC-FHIR's edge class rules (src/connectome/schema.js).
-// `trigger.when` is only checked as an object here. The closed `when` grammar is T-013, which passes its validator in through `validateWhen`.
+// `trigger.when` is checked by the closed grammar in ./when.js (T-013). `validateWhen` can be injected for tests.
 // Self-test:  node src/relationships/schema.js --selftest
 const S = require('../forms/schema');
+const W = require('./when');
 const { collector, done, shape, str, oneOf, version, format, checksumField, isObj, isStr } = S.kit;
 
 const FORMATS = { relationship: 'vcf/relationship/1', suggestion: 'vcf/suggestion/1' };
@@ -46,7 +47,7 @@ const provenance = (c, p, path) => {
 };
 
 // ---- vcf/relationship/1 ---------------------------------------------------------------------------------------------
-function validateRelationship(x, { validateWhen } = {}) {
+function validateRelationship(x, { validateWhen = w => W.validateWhen(w).errors } = {}) {
   const c = collector();
   if (!shape(c, x, '$', ['format', 'id', 'version', 'status', 'origin', 'type', 'trigger', 'form', 'context', 'rationale', 'evidence', 'provenance', 'createdBy', 'checksum'], ['reviewedBy'])) return done(c);
   format(c, x, FORMATS.relationship);
@@ -59,10 +60,7 @@ function validateRelationship(x, { validateWhen } = {}) {
   // trigger: a non-empty set of codes in any system (F-005), plus an optional `when`
   if (shape(c, x.trigger, '$.trigger', ['anyOf'], ['when'])) {
     conceptIdList(c, x.trigger.anyOf, '$.trigger.anyOf', { required: true, what: 'trigger.anyOf' });
-    if ('when' in x.trigger) {
-      if (!isObj(x.trigger.when)) c.add('bad-when', '$.trigger.when', 'when must be an object (the grammar is checked by T-013)');
-      else if (typeof validateWhen === 'function') for (const e of validateWhen(x.trigger.when)) c.add(e.code, `$.trigger.when${(e.path || '').replace(/^\$/, '')}`, e.message);
-    }
+    if ('when' in x.trigger) for (const e of validateWhen(x.trigger.when)) c.add(e.code, `$.trigger.when${(e.path || '').replace(/^\$/, '')}`, e.message);
   }
 
   // form: the target form, optionally pinned to a version
@@ -141,7 +139,7 @@ function jsonSchemas() {
       required: ['format', 'id', 'version', 'status', 'origin', 'type', 'trigger', 'form', 'context', 'rationale', 'evidence', 'provenance', 'createdBy', 'checksum'],
       properties: {
         format: { const: FORMATS.relationship }, id: slug, version: ver, status: { enum: RELATIONSHIP_STATUSES }, origin: { enum: S.ORIGINS }, type: { enum: TYPES },
-        trigger: { type: 'object', additionalProperties: false, required: ['anyOf'], properties: { anyOf: conceptIds({ minItems: 1 }), when: { type: 'object' } } },
+        trigger: { type: 'object', additionalProperties: false, required: ['anyOf'], properties: { anyOf: conceptIds({ minItems: 1 }), when: { type: 'object', description: 'Closed condition grammar, checked by src/relationships/when.js (T-013).' } } },
         form: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: slug, version: ver } },
         context: { type: 'object', additionalProperties: false, properties: Object.fromEntries(CONTEXT_KEYS.map(k => [k, text(500)])) },
         rationale: text(1000), evidence,
@@ -196,7 +194,9 @@ function selftest() {
     R('trigger lists a code twice', rel, re(x => { x.trigger.anyOf.push(x.trigger.anyOf[0]); }), 'duplicate-concept'),
     R('trigger.anyOf is a string', rel, re(x => { x.trigger.anyOf = 'http://loinc.org|8310-5'; }), 'not-array'),
     R('trigger with unknown field', rel, re(x => { x.trigger.allOf = []; }), 'unknown-field'),
-    R('when is a string (free-form)', rel, re(x => { x.trigger.when = 'age > 5'; }), 'bad-when'),
+    R('when is a string (free-form)', rel, re(x => { x.trigger.when = 'age > 5'; }), 'free-form-expression'),
+    R('when is a list', rel, re(x => { x.trigger.when = []; }), 'not-object'),
+    R('when has a script key', rel, re(x => { x.trigger.when = { op: 'present', concept: 'http://loinc.org|8310-5', script: 'x' }; }), 'free-form-expression'),
     R('when refused by the injected grammar validator', rel, re(x => { x.trigger.when = { op: 'eval' }; }), 'unknown-op', { validateWhen: () => [{ code: 'unknown-op', path: '$.op', message: 'no' }] }),
     R('form missing', rel, re(x => { delete x.form; }), 'missing-field'),
     R('form id bad', rel, re(x => { x.form.id = 'Body Temp'; }), 'bad-id'),
@@ -237,7 +237,8 @@ function selftest() {
   }
   assert.ok(bad.length >= 10);
   // a when validator that accepts leaves the relationship valid
-  assert.deepStrictEqual(validateRelationship(reseal({ ...clone(rel), trigger: { ...clone(rel.trigger), when: { any: 'thing' } } }), { validateWhen: () => [] }).errors, []);
+  assert.deepStrictEqual(validateRelationship(reseal({ ...clone(rel), trigger: { ...clone(rel.trigger), when: { any: 'thing' } } }), { validateWhen: () => [] }).errors, [], 'an injected validator replaces the grammar');
+  assert.deepStrictEqual(validateRelationship(reseal({ ...clone(rel), trigger: { ...clone(rel.trigger), when: { op: 'absent', concept: 'http://loinc.org|8310-5' } } })).errors, [], 'a grammar-valid when is accepted by default');
 
   // suggestions
   const sbad = [

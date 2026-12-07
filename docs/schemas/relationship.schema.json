@@ -72,7 +72,8 @@
           "minItems": 1
         },
         "when": {
-          "type": "object"
+          "type": "object",
+          "description": "Closed condition grammar, checked by src/relationships/when.js (T-013)."
         }
       }
     },

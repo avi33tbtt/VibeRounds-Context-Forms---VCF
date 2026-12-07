@@ -163,6 +163,7 @@ LOINC: keep the notice in `NOTICE.md`. SNOMED CT: never commit a release; tiny d
 - F-011 to F-014 (T-010): system URIs and ICD-10 flavour; integer versions; status sets; closed contracts + canonical-JSON SHA-256 checksum + generated schemas. See DECISIONS.md. (F-009 and F-010 stay reserved for T-035 and T-100.)
 - F-015 to F-018 (T-011): item-kind extension and mapping; SDC 4.0.0 on R4 with boolean observationExtract; units required on lab/measurement numerics; questionnaire.version = form version; v1 refusals. See DECISIONS.md.
 - F-019 to F-021 (T-012): relationship context/evidence shapes from VCC-FHIR plus own checksum; llm-origin cannot self-review; suggestion gets `demo` flag and a mandatory DEMO label. See DECISIONS.md.
+- F-022 (T-013): `when` grammar adapted from VCC-FHIR (not vendored) plus the `form-completed` leaf; always enforced on relationships. See DECISIONS.md.
 
 ---
 
@@ -181,7 +182,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 - [x] **T-010 (M)** `docs/CONTRACTS.md`, JSON Schemas and `src/forms/schema.js` for concept, form, package. *Done when:* selftest accepts good fixtures and rejects ≥10 named bad cases (missing code, duplicate id, unknown status, bad checksum…).
 - [x] **T-011 (M)** Questionnaire (SDC) validator: unique `linkId`; every answerable item has `code` from an allowed system and the system matches `item-kind-system.json`; `enableWhen` targets an existing `linkId`; `url`/`version`/`status` present; units on quantity items; SDC profile declared; confirm the exact SDC extension URLs from the IG and record them in `docs/SDC-NOTES.md`. *Done when:* selftest rejects ≥10 bad Questionnaires and accepts the starter forms.
 - [x] **T-012 (M)** `vcf/relationship/1` and `vcf/suggestion/1` contracts and validator. Rules: `proposed`/`draft` cannot carry `reviewedBy`; `reviewed` needs reviewer, evidence and non-empty context; `llm` origin cannot be `reviewed` without a human reviewer; trigger must be non-empty. *Done when:* selftest covers each rule with ≥10 bad cases.
-- [ ] **T-013 (S)** `when` grammar validator (closed, no free-form code), including "form completed within window". *Done when:* selftest rejects any free-form expression.
+- [x] **T-013 (S)** `when` grammar validator (closed, no free-form code), including "form completed within window". *Done when:* selftest rejects any free-form expression.
 
 ### Phase 2: Terminology
 
@@ -263,6 +264,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-07 | T-013 | pass | `src/relationships/when.js` (`validateWhen`, `conceptsOf`, `formsOf`): closed grammar, leaves present/absent/value/age/recency/form-completed, combinators all/any/not. Selftest refuses 46 bad conditions and 56 forbidden-key checks (14 keys, leaf and top level, two letter cases), never mutates input, and checks the wiring: a free-form `when` in a relationship is refused by default. Relationship selftest updated (`bad-when` became `free-form-expression` / `not-object`; now 37 bad relationships). Added to `npm test` (5/5). F-022. |
 | 2026-12-07 | T-012 | pass | `src/relationships/schema.js` (`validateRelationship`, `validateSuggestion`, generated schemas), `docs/examples/relationship.json` (proposed, never a fake review) and `suggestion.json`, `docs/schemas/relationship|suggestion.schema.json`, CONTRACTS.md sections. Selftest refuses 35 bad relationships and 19 bad suggestions, each with the expected code, and checks schema drift; added to `npm test` (4/4). `schema.js` exports a shared `kit`; `gen-schemas.js` writes all 5 schemas. `when` is only "an object" until T-013. F-019 to F-021. |
 | 2026-12-07 | T-001 | pass | Scaffold: package.json, folders per §3, README, NOTICE, DECISIONS (F-001..F-008), CHANGES, .gitattributes, .gitignore, scripts/run-tests.js. `npm test` runs and passes (empty suite, 0/0). |
 | 2026-12-07 | T-011 | pass | `src/forms/questionnaire.js` (`validateQuestionnaire`, `validateFormDeep`), `docs/SDC-NOTES.md` (SDC 4.0.0 URLs confirmed from the IG, with a "not confirmed" list), `mappings/item-kind-system.json` (pulled forward from T-021; T-021 stays open for the trigger-equivalence table), 4 fixtures in `fixtures/questionnaires/`. Selftest accepts 4 fixtures and refuses 40 named bad Questionnaires. The three "starter forms" used for the accept check are hand-written fixtures; T-032 still builds the real starter forms through the builder. T-010 example form and package re-sealed with the deep-valid questionnaire. F-015 to F-018. |
