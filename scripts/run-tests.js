@@ -15,6 +15,7 @@ const MODULES = [
   'src/terminology/triggers.js',// T-021
   'src/forms/builder.js',       // T-030
   'src/forms/starters.js',      // T-032
+  'src/forms/store.js',         // T-040
 ];
 
 let failed = 0;

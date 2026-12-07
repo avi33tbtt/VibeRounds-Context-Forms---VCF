@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-040: form store (`src/forms/store.js`): drafts, immutable released versions, refuse overwrite, tamper verification.
 - T-032: starter forms (body temperature, HbA1c, blood pressure) built via the builder and stored as drafts in `forms/drafts/` (`src/forms/starters.js`).
 - T-030: deterministic form builder (`src/forms/builder.js`): concept-bound items, units, choice options, enableWhen, group; output validated by T-011.
 - T-021: trigger normaliser (`src/terminology/triggers.js`): Condition -> SNOMED trigger set, else insufficient context.
