@@ -19,6 +19,7 @@ const MODULES = [
   'src/relationships/store.js', // T-050
   'src/release/package.js',     // T-053
   'src/runtime/bundle-check.js',// T-060
+  'src/runtime/context.js',     // T-061
 ];
 
 let failed = 0;
