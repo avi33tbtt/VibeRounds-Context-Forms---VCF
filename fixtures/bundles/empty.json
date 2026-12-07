@@ -1,0 +1,25 @@
+{
+  "resourceType": "Bundle",
+  "id": "fx-empty",
+  "meta": {
+    "tag": [
+      {
+        "system": "urn:vcf:tag",
+        "code": "synthetic",
+        "display": "Synthetic test data, not a real patient"
+      }
+    ]
+  },
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "http://example.org/fhir/Patient/pt-empty",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "pt-empty",
+        "gender": "female",
+        "birthDate": "1985-01-01"
+      }
+    }
+  ]
+}

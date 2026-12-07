@@ -1,0 +1,85 @@
+{
+  "note": "Six synthetic FHIR R4 bundles (T-060). Draft / synthetic: no real patient data. \"asOf\" is the reference date the fixtures are written for; runtime code takes the date as an input and never reads the clock. `expect` is derived from the bundle contents and kept in step by the selftest in src/runtime/bundle-check.js.",
+  "asOf": "2026-12-07",
+  "bundles": [
+    {
+      "file": "fever-no-temperature.json",
+      "description": "Active fever, no temperature reading. Should lead to the Body temperature form.",
+      "expect": {
+        "conditions": [
+          "http://snomed.info/sct|386661006"
+        ],
+        "observations": []
+      }
+    },
+    {
+      "file": "fever-recent-temperature.json",
+      "description": "Active fever with a temperature recorded one day before asOf. Should not lead to the Body temperature form.",
+      "expect": {
+        "conditions": [
+          "http://snomed.info/sct|386661006"
+        ],
+        "observations": [
+          {
+            "code": "http://loinc.org|8310-5",
+            "value": 38.6,
+            "unit": "Cel",
+            "date": "2026-12-06T14:30:00Z"
+          }
+        ]
+      }
+    },
+    {
+      "file": "dm2-no-hba1c.json",
+      "description": "Active type 2 diabetes, no HbA1c. Should lead to the HbA1c form.",
+      "expect": {
+        "conditions": [
+          "http://snomed.info/sct|44054006"
+        ],
+        "observations": []
+      }
+    },
+    {
+      "file": "dm2-htn.json",
+      "description": "Active type 2 diabetes and hypertension. No HbA1c; the only blood pressure reading is almost two years old. Should lead to the HbA1c and Blood pressure forms.",
+      "expect": {
+        "conditions": [
+          "http://snomed.info/sct|38341003",
+          "http://snomed.info/sct|44054006"
+        ],
+        "observations": [
+          {
+            "code": "http://loinc.org|8462-4",
+            "value": 86,
+            "unit": "mm[Hg]",
+            "date": "2025-01-15"
+          },
+          {
+            "code": "http://loinc.org|8480-6",
+            "value": 138,
+            "unit": "mm[Hg]",
+            "date": "2025-01-15"
+          }
+        ]
+      }
+    },
+    {
+      "file": "htn-only.json",
+      "description": "Active hypertension, no readings. Should lead to the Blood pressure form only.",
+      "expect": {
+        "conditions": [
+          "http://snomed.info/sct|38341003"
+        ],
+        "observations": []
+      }
+    },
+    {
+      "file": "empty.json",
+      "description": "A patient with no conditions and no observations (only a Patient resource). Nothing should be suggested. A Bundle with no entries at all is a runtime robustness case for T-061, not a fixture.",
+      "expect": {
+        "conditions": [],
+        "observations": []
+      }
+    }
+  ]
+}

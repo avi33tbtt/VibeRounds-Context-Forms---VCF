@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-060: six synthetic FHIR R4 test bundles (`fixtures/bundles/`) with a manifest, and a strict Bundle structure check (`src/runtime/bundle-check.js`).
 - T-053: package release (`src/release/package.js`): forms + reviewed relationships released together as an immutable, checksummed package; proposed relationships and unreleased forms block it.
 - T-050: relationship authoring (`src/relationships/store.js`): create proposed, update, promote to reviewed (immutable files), retire, revise, release gate, append-only audit.
 - T-040: form store (`src/forms/store.js`): drafts, immutable released versions, refuse overwrite, tamper verification.
