@@ -1,0 +1,46 @@
+{
+  "format": "vcf/relationship/1",
+  "id": "fever-temperature",
+  "version": 1,
+  "status": "proposed",
+  "origin": "human",
+  "type": "suggests-form",
+  "trigger": {
+    "anyOf": [
+      "http://snomed.info/sct|386661006"
+    ],
+    "when": {
+      "all": [
+        {
+          "not": {
+            "op": "form-completed",
+            "formId": "body-temperature",
+            "withinDays": 7
+          }
+        },
+        {
+          "not": {
+            "op": "recency",
+            "concept": "http://loinc.org|8310-5",
+            "state": "within",
+            "days": 7
+          }
+        }
+      ]
+    }
+  },
+  "form": {
+    "id": "body-temperature",
+    "version": 1
+  },
+  "context": {
+    "setting": "outpatient (synthetic demo)"
+  },
+  "rationale": "Demo only (draft / synthetic, not reviewed): a recorded fever with no temperature reading or completed temperature form in the last 7 days may call for a temperature form.",
+  "evidence": [],
+  "provenance": {
+    "source": "T-072e demo (synthetic)"
+  },
+  "createdBy": "demo-author",
+  "checksum": "sha256:19a54717bfa38d15baf17555c4b7443e1723f62cfb9a2ce81b7f56b5522177c3"
+}
