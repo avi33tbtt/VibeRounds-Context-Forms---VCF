@@ -42,7 +42,7 @@ It starts `node src/server/app.js --demo --port 0` itself, prints PASS/FAIL per 
 
 | Date | Browser | By | Steps passed | Notes |
 | --- | --- | --- | --- | --- |
-| (not run yet) | | | | |
+| 2026-12-08 | Chromium (Playwright) | Claude (scripted) | 1-7, 9-12; 8, 13, 14 not run | Automated, not a human look. |
 
 Step 8 uses the proposed demo relationship `relationships/drafts/dm2-hba1c.json` (T-082). The rest of that chain, into the case analytics app, is in [`DM2-WALKTHROUGH.md`](DM2-WALKTHROUGH.md).
 

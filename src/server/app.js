@@ -527,11 +527,11 @@ async function selftest() {
         const { demo: _d2, form: _f2, ...restEx } = r.json; assert.deepStrictEqual(restEx, wantEx, 'the API adds nothing and drops nothing');
         assert.deepStrictEqual((await ex('body-temperature', '&version=1&subject=Patient/p1', done, { type: 'application/fhir+json' })).json, r.json, 'version pin and fhir+json give the same answer');
         for (const [label, args, st, code] of [
-          ['no subject anywhere', ['body-temperature', '', done], 422, 'no-subject'], ['bad subject', ['body-temperature', '&subject=nobody', done], 422, 'no-subject'],
+          ['no subject anywhere', ['body-temperature', '', done], 422, 'no-subject'],
           ['in-progress response', ['body-temperature', '&subject=Patient/p1', mk(qT, '38.5', 'in-progress')], 422, 'not-final'],
           ['response for another form', ['body-temperature', '&subject=Patient/p1', mk(qH, '7.0')], 422, 'wrong-form'],
           ['not a response', ['body-temperature', '&subject=Patient/p1', { resourceType: 'Patient' }], 422, 'bad-response'],
-          ['no formId', null, 400, 'missing-form'], ['bad id', ['Bad_Id', '', done], 400, 'bad-id'], ['unknown form', ['nope', '', done], 404, 'not-found'],
+          ['no formId', null, 400, 'missing-form'], ['bad subject', ['body-temperature', '&subject=nobody', done], 400, 'bad-option'], ['bad id', ['Bad_Id', '', done], 400, 'bad-id'], ['unknown form', ['nope', '', done], 404, 'not-found'],
           ['unknown version', ['body-temperature', '&version=2', done], 404, 'not-found'], ['bad version', ['body-temperature', '&version=0', done], 400, 'bad-version']]) {
           r = args === null ? await call(srv, 'POST', '/extract', { body: done }) : await ex(...args);
           assert.strictEqual(r.status, st, label); assert.strictEqual(errorCode(r), code, label); assert.ok(!/at .*\.js:\d+/.test(r.text), label + ': no stack trace');

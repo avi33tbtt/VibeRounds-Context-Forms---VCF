@@ -181,7 +181,7 @@ const text = (page, sel) => page.locator(sel).innerText();
     await step(10, 'server stopped: "Cannot reach the VCF server."', async () => {
       proc.kill();
       await new Promise(r => proc.once('exit', r));
-      await pick(fx('bundles/fever-no-temperature.json'));
+      await pick(fx('bundles/empty.json'));   // not the file step 12 left selected, so the picker fires
       await page.waitForFunction(() => /Cannot reach the VCF server/.test(document.getElementById('vcf-status').textContent), null, { timeout: 10000 });
     });
   } finally {

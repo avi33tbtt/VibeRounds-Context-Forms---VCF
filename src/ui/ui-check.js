@@ -512,7 +512,9 @@ async function appSuite(F, env) {
   }
   // 6. stale response: the first answer arrives after the second file was chosen and must be ignored
   { const rec = recorder(env.base, { delayFirstMs: 200 }), { d } = make(rec.fetch);
-    const pA = choose(d, T.feverNo), pB = choose(d, T.empty);
+    const pA = choose(d, T.feverNo);
+    for (let i = 0; i < 400 && rec.calls.length < 1; i++) await new Promise(r => setTimeout(r, 5));   // choose again only once the first request is in flight
+    const pB = choose(d, T.empty);
     await Promise.all([pA, pB]);
     must(rec.calls.length === 2 && rec.calls[0].body === T.feverNo, 'both requests were really sent, the first one slow');
     must(sugOf(d).includes('No form suggested for this file.') && !sugOf(d).includes('vcf-demo') && statusOf(d) === 'Done.', 'only the latest answer is shown');
@@ -570,7 +572,7 @@ async function appSuite(F, env) {
     d3.log.statuses.forEach(x => fixedStatuses.add(x));
   }
   // 9. setup errors and the browser entry
-  for (const bad of [undefined, null, {}, { doc: fakeDoc() }, { fetch: () => 1 }, { doc: { getElementById: () => null }, fetch: () => 1 }]) assert.throws(() => F.createFillApp(bad), TypeError);
+  for (const bad of [undefined, null, {}, { doc: fakeDoc() }, { fetch: () => 1 }, { doc: { getElementById: () => null }, fetch: () => 1 }]) assert.throws(() => F.createFillApp(bad), { name: 'TypeError' });   // by name: fill.js runs in its own vm realm
   assert.strictEqual(F.start({}), undefined);
   // 10. the page's own status words have no order-like word
   fixedStatuses.delete('');
