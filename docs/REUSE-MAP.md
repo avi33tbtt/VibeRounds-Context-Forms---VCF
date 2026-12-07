@@ -146,10 +146,11 @@ Recommendation (T-003 confirms):
 | Source | Vendor path | Why |
 | --- | --- | --- |
 | case `import-core.js` | `vendor/case-app/import-core.js` | Bundle/array/single-resource parsing for T-061 and T-080. |
+| case `server.js` lines 225-240 and 258-287 (snippet) | `vendor/case-app/map-resource.snippet.js` | The real element mapping (`mapResource` and its helpers) for T-080. Q1 decided: option (a), F-045. |
 
 Plus, **adapted** into VCF's own `scripts/` (not vendored): `vendor-copy.js` and `verify.js`.
 
-Not vendored: `lab-ranges.js`, `patient-graph-view.js` (no use in v1). The mapping function needs a decision first (Q1).
+Not vendored: `lab-ranges.js`, `patient-graph-view.js` (no use in v1). The mapping function: Q1 decided on 2026-12-08, option (a) (snippet with sha256), F-045.
 
 ## 5. Open questions (answered by later tasks, not guessed here)
 

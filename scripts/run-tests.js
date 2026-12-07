@@ -28,6 +28,7 @@ const MODULES = [
   'src/runtime/extract.js',     // T-073a (QuestionnaireResponse -> Observation Bundle)
   'src/ui/ui-check.js',         // T-072d1 (static guard for ui/fill.html and ui/fill.js; later pieces add sections)
   'src/server/app.js',          // T-070 (HTTP API; starts temp servers on a loopback port chosen by the OS)
+  'src/bridge/roundtrip.js',    // T-080a (extracted Observations -> the case app's real importer code, vendored unchanged)
 ];
 
 let failed = 0;

@@ -15,7 +15,9 @@ const REPOS = {
   case: { name: 'VibeRounds-Case-Based-Clinical-Analytics-App', slug: 'avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App' }
 };
 const FILES = [
-  { repo: 'case', src: 'import-core.js', dest: 'vendor/case-app/import-core.js', why: 'T-061/T-080 Bundle, array and single-resource parsing (docs/REUSE-MAP.md section 3a)' }
+  { repo: 'case', src: 'import-core.js', dest: 'vendor/case-app/import-core.js', why: 'T-061/T-080 Bundle, array and single-resource parsing (docs/REUSE-MAP.md section 3a)' },
+  // F-045 (Q1 = option a): only the element mapping, as a line-range snippet; server.js itself needs Express and pg and is never vendored whole.
+  { repo: 'case', src: 'server.js', lines: [[225, 240], [258, 287]], dest: 'vendor/case-app/map-resource.snippet.js', why: 'T-080 the real FHIR element mapping (stripRef, cleanStr, safeDate, safeTs, safeNum, safeJson, mapResource), REUSE-MAP Q1' }
 ];
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 
@@ -26,11 +28,17 @@ function main(base) {
   for (const f of FILES) {
     const repo = REPOS[f.repo], dir = path.join(base, repo.name);
     const commit = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD']).toString().trim();
-    const src = fs.readFileSync(path.join(dir, f.src));
+    const whole = fs.readFileSync(path.join(dir, f.src));
+    let src = whole;
+    if (f.lines) {   // a snippet: the listed 1-based line ranges, joined in order; its sha256 is the 'source' sha256 (the whole file's is kept apart)
+      const all = whole.toString('utf8').split('\n');
+      src = Buffer.from(f.lines.map(([a, b]) => all.slice(a - 1, b).join('\n')).join('\n') + '\n');
+    }
     const header = [
       '// VENDORED FILE. DO NOT EDIT BY HAND.',
       `// Source repo: https://github.com/${repo.slug}`,
       `// Source path: ${f.src}`,
+      ...(f.lines ? [`// Source lines: ${f.lines.map(r => r.join('-')).join(', ')} (a snippet; the sha256 below is of the snippet, the whole file's is in vendor/PROVENANCE.json)`] : []),
       `// Source commit: ${commit}`,
       `// Source sha256: ${sha(src)}`,
       '// Prototype, synthetic data only. See vendor/PROVENANCE.json and docs/REUSE-MAP.md.',
@@ -40,7 +48,7 @@ function main(base) {
     const dest = path.join(root, f.dest);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, body);
-    out.files.push({ path: f.dest, repo: repo.slug, sourcePath: f.src, commit, sourceSha256: sha(src), vendoredSha256: sha(body), bytes: body.length, why: f.why });
+    out.files.push({ path: f.dest, repo: repo.slug, sourcePath: f.src, commit, sourceSha256: sha(src), ...(f.lines ? { sourceLines: f.lines, fullSourceSha256: sha(whole) } : {}), vendoredSha256: sha(body), bytes: body.length, why: f.why });
   }
   fs.writeFileSync(path.join(root, 'vendor', 'PROVENANCE.json'), JSON.stringify(out, null, 2) + '\n');
   console.log('vendored ' + out.files.length + ' file(s)');

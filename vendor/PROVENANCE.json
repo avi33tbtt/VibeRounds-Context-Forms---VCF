@@ -11,6 +11,27 @@
       "vendoredSha256": "c1d3080426972dad8ba2e898d091868ec78237902beeb592c4a02c9cfe8128ba",
       "bytes": 20559,
       "why": "T-061/T-080 Bundle, array and single-resource parsing (docs/REUSE-MAP.md section 3a)"
+    },
+    {
+      "path": "vendor/case-app/map-resource.snippet.js",
+      "repo": "avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App",
+      "sourcePath": "server.js",
+      "commit": "07b64c65fbf597dc3c169c7aac3f61d0ca391e3e",
+      "sourceSha256": "117922e31a73a45cece3d4ce378cdd682599bf0d386d27c8e64138f7aefdf799",
+      "sourceLines": [
+        [
+          225,
+          240
+        ],
+        [
+          258,
+          287
+        ]
+      ],
+      "fullSourceSha256": "80ab217667ac1dab44a0570fb631d6f9f60f30919b61f83ad771ef9c3ec30213",
+      "vendoredSha256": "8e7dc018ec344cf7a462d84e56b2b203e838563516c0fe16e44f0c96653cd9d2",
+      "bytes": 4393,
+      "why": "T-080 the real FHIR element mapping (stripRef, cleanStr, safeDate, safeTs, safeNum, safeJson, mapResource), REUSE-MAP Q1"
     }
   ]
 }
