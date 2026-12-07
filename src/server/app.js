@@ -45,7 +45,7 @@ const MAX_BODY = 1000000;            // bytes accepted for a request body (a Bun
 const MAX_DRAIN = 10 * MAX_BODY;     // beyond this an over-long upload is cut off instead of drained
 const MAX_URL = 2000;
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
-const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8', 'builder.html': 'text/html; charset=utf-8', 'builder.js': 'text/javascript; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
+const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8', 'builder.html': 'text/html; charset=utf-8', 'builder.js': 'text/javascript; charset=utf-8', 'mapper.html': 'text/html; charset=utf-8', 'mapper.js': 'text/javascript; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
 const UI_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
 const JSON_TYPE = /^application\/(?:fhir\+)?json\s*(?:;.*)?$/i;
 
@@ -639,7 +639,7 @@ async function selftest() {
       for (const bad of ['', 5, null, {}]) assert.throws(() => createServer({ uiDir: bad }), TypeError, 'uiDir ' + JSON.stringify(bad));
       const code = src.replace(/\/\/.*$/gm, '');
       assert.ok(/script-src 'self'/.test(UI_CSP) && !/unsafe-eval|unsafe-inline'?\s*[;]?[^;]*script-src/.test(UI_CSP) && !/script-src[^;]*unsafe/.test(UI_CSP) && !/https?:|\*/.test(UI_CSP), 'the CSP allows only own scripts and no remote origin');
-      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['builder.html', 'builder.js', 'fill.html', 'fill.js', 'renderer.js'], 'the allowlist is exactly these five names');
+      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['builder.html', 'builder.js', 'fill.html', 'fill.js', 'mapper.html', 'mapper.js', 'renderer.js'], 'the allowlist is exactly these seven names');
       assert.ok(!/readdirSync\([^)]*uiDir|createReadStream|readFileSync\([^)]*(?:req|url|segs)/.test(code), 'no directory listing and no file read from a request value');
       assert.deepStrictEqual(snapshot(uroot), ubefore, 'serving files changes nothing in the store'); assert.deepStrictEqual(snapshot(uiTmp), uisnap, 'serving files changes nothing in the ui folder');
     } finally { for (const x of [real, fake, none, withAuth]) await new Promise(rs => x.close(rs)); }

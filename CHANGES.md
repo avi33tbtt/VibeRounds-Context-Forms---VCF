@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-052a: relationship mapper page (`/ui/mapper.html`): author draft or proposed relationships, filtered list; `src/ui/mapper-check.js`; decision F-049. Not run.
 - T-034: form builder page (`/ui/builder.html`) with concept search, items, units, options, show-when, JSON preview, inline errors and save draft; two authoring-only routes; `src/ui/builder-check.js`; decision F-048. Not run.
 - Test run and fixes: all 23 modules pass; Fill page no longer scrolls sideways on narrow screens; test and browser-script corrections; `docs/API.md` notes 400 `bad-option` for a malformed `subject`.
 - T-082: DM2 demonstrator: proposed relationship `dm2-hba1c`, committed Observations file, DM2 end-to-end section in `src/bridge/roundtrip.js`, `docs/DM2-WALKTHROUGH.md`, UI-CHECK step 8; decision F-047. Selftest written but not run.

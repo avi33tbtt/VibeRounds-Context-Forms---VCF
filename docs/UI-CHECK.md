@@ -69,4 +69,20 @@ Step 8 uses the proposed demo relationship `relationships/drafts/dm2-hba1c.json`
 
 ## Relationship mapper (T-052)
 
-(not written yet)
+**Use a scratch folder** with a copy of the forms: `mkdir -p ../vcf-scratch && cp -r forms ../vcf-scratch/`
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 1 | `node src/server/app.js --allow-authoring --demo --root ../vcf-scratch`, open `http://127.0.0.1:8080/ui/mapper.html` | The form list holds the three starter forms. "0 of 0 shown." |
+| 2 | Search `fever`, press **Add as trigger** | The SNOMED code `386661006` is listed as a trigger. |
+| 3 | Id `fever-temperature`, form `body-temperature`, both "skip" days `7`, code `http://loinc.org\|8310-5`, setting, name, no rationale; **Save relationship** | Refused with a message about the rationale. |
+| 4 | Add a rationale, save | "Saved relationships/drafts/fever-temperature.json"; the list shows it as `proposed`. |
+| 5 | Tick **Reviewed only**, then untick | "0 of 1 shown.", then "1 of 1 shown." |
+| 6 | Filter by status, origin, form id and trigger code | The row shows only when every filter matches. |
+| 7 | Narrow the window to about 390 px | No sideways scrolling. |
+
+Reviewing from the page is T-052b and is not built.
+
+| Date | Browser | By | Steps passed | Notes |
+| --- | --- | --- | --- | --- |
+| (not run yet) | | | | |

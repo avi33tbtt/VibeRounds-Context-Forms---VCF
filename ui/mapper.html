@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VCF relationship mapper</title>
+<style>
+:root{color-scheme:light dark;--fg:#1d2433;--bg:#fbfbf8;--mut:#5b6475;--line:#c9ced8;--acc:#1b5fa8;--err:#a31d1d;--warn-bg:#fff4d6;--warn-fg:#5c4400}
+@media (prefers-color-scheme:dark){:root{--fg:#e8ebf2;--bg:#15181f;--mut:#a3abbb;--line:#3a4152;--acc:#7db4f0;--err:#ff8a8a;--warn-bg:#3a3000;--warn-fg:#ffe9a6}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:40rem;margin:0 auto;padding:1rem}
+.vcf-banner{background:var(--warn-bg);color:var(--warn-fg);padding:.5rem .75rem;border-radius:6px;font-size:.9rem}
+fieldset{border:1px solid var(--line);border-radius:6px;margin:0 0 1rem;min-width:0}
+label{display:block;margin:.4rem 0}
+input:not([type=checkbox]),select,textarea{display:block;width:100%;font:inherit;padding:.35rem}
+button{font:inherit;padding:.35rem .75rem;margin:.25rem .25rem .25rem 0}
+li,pre{overflow-wrap:anywhere}
+pre{white-space:pre-wrap;border:1px solid var(--line);padding:.5rem}
+.err{color:var(--err)}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<p class="vcf-banner">Prototype. Synthetic data only. Not for clinical use.</p>
+<h1>Map a relationship</h1>
+<p>A new relationship is saved as draft or proposed. Review is not done on this page.</p>
+<fieldset><legend>Triggers (any of)</legend>
+<label>Search text <input id="s-q" type="search"></label>
+<button id="s-go" type="button">Search</button>
+<ul id="s-results"></ul>
+<ul id="triggers"></ul>
+</fieldset>
+<fieldset><legend>Relationship</legend>
+<label>Id (lowercase, digits, hyphen) <input id="r-id"></label>
+<label>Form it suggests <select id="r-form"></select></label>
+<label>Skip if that form was completed within (days) <input id="r-done" type="number" min="1"></label>
+<label>Skip if this code was recorded within (days) <input id="r-days" type="number" min="1"></label>
+<label>Code for the line above (system|code) <input id="r-concept"></label>
+<label>Setting (context) <input id="r-setting"></label>
+<label>Rationale <textarea id="r-why" rows="3"></textarea></label>
+<label>Evidence type <select id="r-etype"><option value="">(none)</option><option>guideline</option><option>publication</option><option>terminology</option><option>expert-opinion</option><option>other</option></select></label>
+<label>Evidence reference <input id="r-eref"></label>
+<label>Status <select id="r-status"><option>proposed</option><option>draft</option></select></label>
+<label>Your name <input id="r-by"></label>
+<button id="r-save" type="button">Save relationship</button>
+</fieldset>
+<p id="status" role="status" aria-live="polite"></p>
+<ul id="errors" class="err"></ul>
+<h2>Relationships</h2>
+<label><input id="v-reviewed" type="checkbox"> Reviewed only</label>
+<label>Status <select id="v-status"><option value="">Any</option><option>draft</option><option>proposed</option><option>reviewed</option></select></label>
+<label>Origin <select id="v-origin"><option value="">Any</option><option>human</option><option>llm</option><option>import</option></select></label>
+<label>Form id contains <input id="v-form"></label>
+<label>Trigger code contains <input id="v-concept"></label>
+<button id="v-refresh" type="button">Refresh list</button>
+<p id="v-count" role="status"></p>
+<ul id="list"></ul>
+</main>
+<script src="/ui/mapper.js"></script>
+</body>
+</html>
