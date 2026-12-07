@@ -3,6 +3,7 @@
 // Static guard for the Fill page (T-072d1, F-037) and the tests of its later pieces (d2 to d5 add sections here).
 // Section 5 (T-072d2, F-038): the pure suggestions view of ui/fill.js (parseBundleText, suggestionsView, suggestionsHtml) with mutation checks.
 // Section 6 (T-072d3, F-039): the pure prefill view (prefillView, prefillSummaryHtml, rendererOptions) with mutation checks.
+// Section 7 (T-072d4, F-040): createFillApp (file -> POST /suggest -> suggestions) against the real server, a minimal fake doc and a real fetch, with mutation checks.
 //   node src/ui/ui-check.js --selftest
 // Rules for ui/fill.html and ui/fill.js (the page is served with script-src 'self', F-036; these rules keep it that way):
 //   no eval(, no new Function, no document.write, no string setTimeout/setInterval, no inline <script>, no on...= attributes,
@@ -417,6 +418,216 @@ function buildPrefillEnv() {
   return { cases, orderLikeWords, render: (q, opts) => R.renderHtml(q, opts) };
 }
 
+// ---- T-072d4: createFillApp, file -> suggestions (F-040) -------------------------------------------------------------------
+// Honest limit: the fake `doc` below is minimal (text, innerHTML, listeners, attributes). The real DOM is checked by hand in T-072e.
+function fakeDoc() {
+  const log = { statuses: [], statusHtmlWrites: 0 };
+  const ids = ['vcf-file', 'vcf-status', 'vcf-suggestions', 'vcf-form', 'vcf-response'], els = {};
+  for (const id of ids) {
+    const e = { id, files: [], listeners: {}, parentNode: null, _text: '', _html: '',
+      get textContent() { return e._text; }, set textContent(v) { e._text = String(v); if (id === 'vcf-status') log.statuses.push(String(v)); },
+      get innerHTML() { return e._html; }, set innerHTML(v) { if (id === 'vcf-status') log.statusHtmlWrites++; e._html = String(v); },
+      addEventListener(t, f) { (e.listeners[t] = e.listeners[t] || []).push(f); },
+      dispatch(t, ev) { return Promise.all((e.listeners[t] || []).map(f => f(ev))); },
+      getAttribute() { return null; } };
+    els[id] = e;
+  }
+  const doc = { els, log, getElementById: id => els[id] || null };
+  for (const k of ['localStorage', 'sessionStorage', 'cookie']) Object.defineProperty(doc, k, { get() { throw new Error('the page touched ' + k); } });
+  return doc;
+}
+const choose = (doc, text) => { doc.els['vcf-file'].files = text === null ? [] : [{ name: 'record.json', text: () => Promise.resolve(text) }]; return doc.els['vcf-file'].dispatch('change', {}); };
+const buttonTarget = html => {   // a fake click target for the first Open form button, with a child to prove the walk up
+  const m = html.match(/<button[^>]*data-form-id="([^"]*)" data-form-version="([^"]*)"/);
+  if (!m) return null;
+  const btn = { getAttribute: n => n === 'data-form-id' ? m[1] : n === 'data-form-version' ? m[2] : null, parentNode: null };
+  return { getAttribute: () => null, parentNode: btn };
+};
+function recorder(base, o = {}) {   // a real fetch against the real server, recording each request
+  const calls = []; let n = 0;
+  return { calls, fetch: async (p, init) => {
+    n++; calls.push({ path: p, method: init && init.method, type: init && init.headers && init.headers['Content-Type'], body: init && init.body });
+    const res = await fetch(base + (o.rewrite ? o.rewrite(p) : p), o.body === undefined ? init : { ...init, body: o.body });
+    const text = await res.text();
+    if (o.delayFirstMs && n === 1) await new Promise(r => setTimeout(r, o.delayFirstMs));
+    return new Response(text, { status: res.status });
+  } };
+}
+const stub = (status, body) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+
+async function appSuite(F, env) {
+  const must = (cond, msg) => assert.ok(cond, msg);
+  const T = env.texts, sugOf = d => d.els['vcf-suggestions'].innerHTML, statusOf = d => d.els['vcf-status'].textContent;
+  const fixedStatuses = new Set();
+  const make = (fetchFn, extra = {}) => { const d = fakeDoc(), opened = []; F.createFillApp({ doc: d, fetch: fetchFn, onOpen: x => opened.push(x), ...extra }).start(); return { d, opened }; };
+
+  // 1. fever without a temperature: one request, a DEMO-labelled body-temperature card; the click reaches onOpen with the stored bundle text
+  { const rec = recorder(env.base), { d, opened } = make(rec.fetch);
+    await choose(d, T.feverNo);
+    must(rec.calls.length === 1 && rec.calls[0].path === '/suggest' && rec.calls[0].method === 'POST' && rec.calls[0].type === 'application/json' && rec.calls[0].body === T.feverNo, 'one POST /suggest with the file text');
+    const html = sugOf(d);
+    must(html.includes('class="vcf-demo"') && html.includes('data-form-id="body-temperature"') && html.includes('data-form-version="1"') && statusOf(d) === 'Done.', 'DEMO-labelled body-temperature card');
+    d.log.statuses.forEach(x => fixedStatuses.add(x));
+    must(opened.length === 0, 'nothing opened before a click');
+    await d.els['vcf-suggestions'].dispatch('click', { target: buttonTarget(html) });
+    must(opened.length === 1 && opened[0].formId === 'body-temperature' && opened[0].formVersion === 1 && opened[0].bundleText === T.feverNo, 'onOpen gets form id, version and the bundle text');
+    await d.els['vcf-suggestions'].dispatch('click', { target: { getAttribute: () => null, parentNode: null } });
+    await d.els['vcf-suggestions'].dispatch('click', {});
+    must(opened.length === 1, 'a click elsewhere opens nothing');
+  }
+  // 2. fever with a recent temperature: no card, one suppressed entry
+  { const rec = recorder(env.base), { d } = make(rec.fetch);
+    await choose(d, T.feverRecent);
+    const html = sugOf(d);
+    must(!html.includes('class="vcf-open"') && html.includes('Not suggested, and why') && html.includes('body-temperature'), 'no card, one suppressed entry');
+    d.log.statuses.forEach(x => fixedStatuses.add(x));
+  }
+  // 3. empty bundle
+  { const rec = recorder(env.base), { d } = make(rec.fetch);
+    await choose(d, T.empty);
+    must(sugOf(d).includes('No form suggested for this file.') && !sugOf(d).includes('class="vcf-open"'), 'none');
+  }
+  // 4. bad files are refused before any request
+  for (const bad of ['{"resourceType":"Patient"}', '', '{', '[]', '   ']) {
+    const rec = recorder(env.base), { d } = make(rec.fetch);
+    await choose(d, bad);
+    must(rec.calls.length === 0, 'a bad file sends nothing: ' + JSON.stringify(bad));
+    must(statusOf(d) === F.parseBundleText(bad).error.message && sugOf(d) === '', 'a bad file shows its own message: ' + JSON.stringify(bad));
+    d.log.statuses.forEach(x => fixedStatuses.add(x));
+  }
+  // 5. choosing a new file clears the old suggestions, form and response; a cleared button no longer opens anything
+  { const rec = recorder(env.base), { d, opened } = make(rec.fetch);
+    await choose(d, T.feverNo);
+    const oldTarget = buttonTarget(sugOf(d));
+    d.els['vcf-form'].innerHTML = '<p>old form</p>'; d.els['vcf-response'].innerHTML = '<p>old response</p>';
+    await choose(d, '{"resourceType":"Patient"}');
+    must(sugOf(d) === '' && d.els['vcf-form'].innerHTML === '' && d.els['vcf-response'].innerHTML === '', 'a new file clears suggestions, form and response');
+    await d.els['vcf-suggestions'].dispatch('click', { target: oldTarget });
+    must(opened.length === 0, 'the old bundle text is gone: an old click opens nothing');
+    d.els['vcf-form'].innerHTML = '<p>old form</p>'; d.els['vcf-response'].innerHTML = '<p>old response</p>';
+    await choose(d, null);
+    must(d.els['vcf-form'].innerHTML === '' && d.els['vcf-response'].innerHTML === '' && statusOf(d) === '', 'cancelling the picker clears too');
+  }
+  // 6. stale response: the first answer arrives after the second file was chosen and must be ignored
+  { const rec = recorder(env.base, { delayFirstMs: 200 }), { d } = make(rec.fetch);
+    const pA = choose(d, T.feverNo), pB = choose(d, T.empty);
+    await Promise.all([pA, pB]);
+    must(rec.calls.length === 2 && rec.calls[0].body === T.feverNo, 'both requests were really sent, the first one slow');
+    must(sugOf(d).includes('No form suggested for this file.') && !sugOf(d).includes('vcf-demo') && statusOf(d) === 'Done.', 'only the latest answer is shown');
+  }
+  // 7. server errors: only error.message is shown, escaped by textContent, never a body or a stack
+  { const exp404 = 'no such route';
+    let { d } = make(recorder(env.base, { rewrite: () => '/nope' }).fetch);
+    await choose(d, T.feverNo);
+    must(statusOf(d) === exp404 && sugOf(d) === '', 'real 404 shows its message');
+    const direct = await fetch(env.base + '/suggest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{' });
+    const exp400 = (await direct.json()).error.message;
+    ({ d } = make(recorder(env.base, { body: '{' }).fetch));
+    await choose(d, T.feverNo);
+    must(direct.status === 400 && statusOf(d) === exp400, 'real 400 shows its message');
+    for (const [code, message] of [[413, 'request body is too large'], [415, 'send JSON'], [404, 'no such route'], [400, 'bad asOf']]) {
+      ({ d } = make(stub(code, { error: { code: 'x', message } })));
+      await choose(d, T.feverNo);
+      must(statusOf(d) === message && sugOf(d) === '', `${code} shows its message`);
+    }
+    ({ d } = make(stub(500, { error: { code: 'internal', message: 'internal error', stack: 'at secret.js:1:1' } })));
+    await choose(d, T.feverNo);
+    must(statusOf(d) === 'internal error' && !d.log.statuses.join(' ').includes('secret'), 'no stack, no code');
+    ({ d } = make(stub(502, '<html>Bad gateway</html>')));
+    await choose(d, T.feverNo);
+    must(statusOf(d) === 'The server answered with status 502.' && !statusOf(d).includes('<'), 'a non-JSON error body is not shown');
+    ({ d } = make(stub(400, { error: { code: 'x', message: HOSTILE[0] } })));
+    await choose(d, T.feverNo);
+    must(statusOf(d) === HOSTILE[0] && d.log.statusHtmlWrites === 0, 'the message is set as text, never as HTML');
+    const hostile = { status: 'ok', asOf: '2026-12-07', demo: true, suggestions: [{ format: 'vcf/suggestion/1', formId: HOSTILE[1], formVersion: 1, relationshipId: HOSTILE[0], relationshipVersion: 1, matched: [HOSTILE[2]], missing: [], evidence: [], reviewState: 'proposed', demo: true, text: HOSTILE[0] }], suppressed: [], gaps: [], skipped: [] };
+    ({ d } = make(stub(200, hostile)));
+    await choose(d, T.feverNo);
+    must(sugOf(d).includes('class="vcf-demo"') && !/<img/i.test(sugOf(d)) && !/<script/i.test(sugOf(d)), 'hostile strings in an answer are escaped');
+    ({ d } = make(stub(200, 'oops')));
+    await choose(d, T.feverNo);
+    must(sugOf(d).includes('Not enough information to decide.') && !sugOf(d).includes('class="vcf-open"'), 'an unreadable 200 is insufficient-context, never a guess');
+    const big = '{"resourceType":"Bundle","x":"' + 'a'.repeat(1000001) + '"}';
+    let rec = recorder(env.base); ({ d } = make(rec.fetch));
+    await choose(d, big);
+    must(rec.calls.length === 0 && statusOf(d) === F.parseBundleText(big).error.message, 'over 1,000,000 bytes: refused here, nothing sent');
+    ({ d } = make(stub(413, { error: { code: 'payload-too-large', message: 'request body is too large' } }), { maxBytes: 3000000 }));
+    await choose(d, big);
+    must(statusOf(d) === 'request body is too large', 'with a higher local limit, the server\'s 413 message is shown');
+  }
+  // 8. the server is gone
+  { const rec = recorder(env.closedBase), { d } = make(rec.fetch);
+    await choose(d, T.feverNo);
+    must(statusOf(d) === 'Cannot reach the VCF server.' && sugOf(d) === '' && rec.calls.length === 1, 'unreachable server');
+    d.log.statuses.forEach(x => fixedStatuses.add(x));
+    const { d: d2 } = make(async () => { throw new Error('boom secret'); });
+    await choose(d2, T.feverNo);
+    must(statusOf(d2) === 'Cannot reach the VCF server.' && !d2.log.statuses.join(' ').includes('secret'), 'a thrown error is not shown');
+    const { d: d3 } = make(rec.fetch); d3.els['vcf-file'].files = [{ text: () => Promise.reject(new Error('x')) }];
+    await d3.els['vcf-file'].dispatch('change', {});
+    must(statusOf(d3) === 'The file could not be read.', 'a file that cannot be read');
+    d3.log.statuses.forEach(x => fixedStatuses.add(x));
+  }
+  // 9. setup errors and the browser entry
+  for (const bad of [undefined, null, {}, { doc: fakeDoc() }, { fetch: () => 1 }, { doc: { getElementById: () => null }, fetch: () => 1 }]) assert.throws(() => F.createFillApp(bad), TypeError);
+  assert.strictEqual(F.start({}), undefined);
+  // 10. the page's own status words have no order-like word
+  fixedStatuses.delete('');
+  const words = env.orderLikeWords([...fixedStatuses].filter(x => !Object.values(env.parseMessages).includes(x)).join(' '));
+  assert.deepStrictEqual(words, [], 'status wording has order-like words: ' + words.join(', '));
+  must(fixedStatuses.has('Reading the file…') && fixedStatuses.has('Checking the file…') && fixedStatuses.has('Done.') && fixedStatuses.has('Cannot reach the VCF server.'), 'the fixed status sample holds the page wording');
+}
+
+const APP_MUTATIONS = [
+  ['stale-response guard off',          'return my !== token;',                       'return false;'],
+  ['bad file still sent',               'if (!p.ok) {',                               'if (false) {'],
+  ['old form not cleared',              "formEl.innerHTML = '';",                     ''],
+  ['old bundle text kept',              'bundleText = null;',                         ''],
+  ['server message replaced by the body', "if (isObj(j) && isObj(j.error) && typeof j.error.message === 'string') return j.error.message;", 'return bodyText;'],
+  ['escaping off',                      'function esc(x) {',                          'function esc(x) { return String(x);'],
+  ['onOpen not called',                 'onOpen({ formId:',                           'void ({ formId:'],
+  ['unreachable message dropped',       "'Cannot reach the VCF server.'",             "'Error.'"],
+];
+
+async function runAppSection(env) {
+  const src = fs.readFileSync(path.join(ROOT, 'ui', 'fill.js'), 'utf8');
+  await appSuite(loadFill(src), env);
+  assert.ok(APP_MUTATIONS.length >= 6);
+  for (const [name, find, replace] of APP_MUTATIONS) {
+    assert.strictEqual(src.split(find).length - 1, 1, `mutation "${name}": the text to change must occur exactly once in ui/fill.js`);
+    let caught = false;
+    try { await appSuite(loadFill(src.replace(find, () => replace)), env); } catch (e) { caught = true; }
+    assert.ok(caught, `mutation "${name}" was not caught`);
+  }
+}
+
+async function withAppServer(fn) {
+  const os = require('os');
+  const { createServer } = require('../server/app.js');
+  const { createRelationship } = require('../relationships/store.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-ui-'));
+  const servers = [];
+  try {
+    fs.mkdirSync(path.join(root, 'forms', 'drafts'), { recursive: true });
+    for (const f of fs.readdirSync(path.join(ROOT, 'forms', 'drafts'))) fs.copyFileSync(path.join(ROOT, 'forms', 'drafts', f), path.join(root, 'forms', 'drafts', f));
+    for (const d of ['released/forms', 'released/packages', 'relationships/reviewed']) fs.mkdirSync(path.join(root, d), { recursive: true });
+    createRelationship({ id: 'fever-temperature', trigger: { anyOf: ['http://snomed.info/sct|386661006'],   // proposed, never reviewed; suppressed when a temperature is 7 days old or newer
+      when: { not: { op: 'recency', concept: 'http://loinc.org|8310-5', state: 'within', days: 7 } } },
+      form: { id: 'body-temperature', version: 1 }, rationale: 'Example only (draft / synthetic).', provenance: { source: 'ui-check selftest (synthetic)' }, createdBy: 'selftest-author' }, { root });
+    const listen = async o => { const sv = createServer(o); servers.push(sv); await new Promise(r => sv.listen(0, '127.0.0.1', r)); return sv; };
+    const live = await listen({ root, demo: true });
+    const gone = await listen({ root, demo: true }); const gonePort = gone.address().port; await new Promise(r => gone.close(r));
+    const rd = n => fs.readFileSync(path.join(ROOT, 'fixtures', 'bundles', n), 'utf8');
+    const { orderLikeWords } = require('../runtime/explain.js');
+    const parseMessages = {};
+    for (const b of ['{"resourceType":"Patient"}', '', '{', '[]', '   ']) { const f = loadFill(fs.readFileSync(path.join(ROOT, 'ui', 'fill.js'), 'utf8')); parseMessages[b] = f.parseBundleText(b).error.message; }
+    await fn({ base: 'http://127.0.0.1:' + live.address().port, closedBase: 'http://127.0.0.1:' + gonePort, orderLikeWords, parseMessages,
+      texts: { feverNo: rd('fever-no-temperature.json'), feverRecent: rd('fever-recent-temperature.json'), empty: rd('empty.json') } });
+  } finally {
+    for (const sv of servers) if (sv.listening) await new Promise(r => sv.close(r));
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 async function selftest() {
   const html = fs.readFileSync(path.join(ROOT, 'ui', 'fill.html'), 'utf8');
   const js = fs.readFileSync(path.join(ROOT, 'ui', 'fill.js'), 'utf8');
@@ -435,8 +646,8 @@ async function selftest() {
   assert.strictEqual((html.match(/<script\b/g) || []).length, 2, 'exactly two script tags');
   assert.strictEqual(path.basename(srcs[0]), 'renderer.js');
   const fill = require('../../ui/fill.js');
-  assert.deepStrictEqual(Object.keys(fill).sort(), ['parseBundleText', 'prefillSummaryHtml', 'prefillView', 'rendererOptions', 'start', 'suggestionsHtml', 'suggestionsView'], 'VCFFill exports start plus the d2 and d3 view functions');
-  assert.strictEqual(fill.start({}), undefined, 'start is still a no-op (wiring arrives in T-072d4)');
+  assert.deepStrictEqual(Object.keys(fill).sort(), ['createFillApp', 'parseBundleText', 'prefillSummaryHtml', 'prefillView', 'rendererOptions', 'start', 'suggestionsHtml', 'suggestionsView'], 'VCFFill exports start, createFillApp and the d2 and d3 view functions');
+  assert.strictEqual(fill.start({}), undefined, 'start does nothing without a document with getElementById');
   const syn = spawnSync(process.execPath, ['--check', path.join(ROOT, 'ui', 'fill.js')], { encoding: 'utf8' });
   assert.strictEqual(syn.status, 0, 'node --check ui/fill.js: ' + syn.stderr);
 
@@ -495,6 +706,9 @@ async function selftest() {
 
   // 6. T-072d3: the pure prefill view (real prefill results for every bundle x starter form, hand-built results, hostile strings, wording, mutations)
   runPrefillSection(buildPrefillEnv());
+
+  // 7. T-072d4: createFillApp against the real server (temp root: starter drafts + a proposed Fever relationship, demo on), a minimal fake doc and a real fetch
+  await withAppServer(runAppSection);
 
   console.log('ui-check selftest OK');
 }

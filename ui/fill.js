@@ -4,7 +4,8 @@
  * Shape (F-037): a pure core (no DOM, no network, no clock) plus a thin wiring part that takes `doc` and `fetch`
  * as arguments, so Node can test it with a real server and a tiny fake `doc`. Tests live in src/ui/ui-check.js, not here.
  *
- *   start(doc)                      no-op until T-072d4 (wiring) and d5
+ *   createFillApp({ doc, fetch, onOpen?, maxBytes? }) -> { start() }   (T-072d4, F-040) file chosen -> POST /suggest -> suggestions; "Open form" -> onOpen({ formId, formVersion, bundleText })
+ *   start(doc)                      browser entry: createFillApp with the page's own fetch; does nothing without a document (Node)
  *   parseBundleText(text, opts?)    -> { ok, bundle? , error? { code, message } }   never throws (T-072d2)
  *       opts.maxBytes (default 1,000,000, the server's limit); codes: not-text, empty, too-big, not-json, not-an-object, not-a-bundle
  *   suggestionsView(result)         -> view model of a POST /suggest result (T-072d2, F-038)
@@ -21,7 +22,7 @@
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
-  else root.VCFFill = factory();
+  else { root.VCFFill = factory(); if (root.document) root.VCFFill.start(root.document); }   // the one-line start call (F-037): no inline script on the page
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
   var MAX_BYTES = 1000000;   // the server's own limit for a posted Bundle (docs/API.md)
@@ -216,7 +217,73 @@
     return { values: copyValues(vm.values), notes: copyValues(vm.notes) };
   }
 
-  function start(doc) { void doc; }
-  return { start: start, parseBundleText: parseBundleText, suggestionsView: suggestionsView, suggestionsHtml: suggestionsHtml,
+  // ---- wiring part 1: record file -> suggestions (T-072d4, F-040) ----
+  function serverMessage(bodyText, status) {   // only the server's own error.message is shown, never the body, a stack or a code
+    var j; try { j = JSON.parse(bodyText); } catch (e) { j = null; }
+    if (isObj(j) && isObj(j.error) && typeof j.error.message === 'string') return j.error.message;
+    return 'The server answered with status ' + status + '.';
+  }
+
+  function createFillApp(opts) {
+    if (!isObj(opts)) throw new TypeError('options must be an object');
+    var doc = opts.doc;
+    if (!doc || typeof doc.getElementById !== 'function') throw new TypeError('doc must have getElementById');
+    if (typeof opts.fetch !== 'function') throw new TypeError('fetch must be a function');
+    function el(id) { var e = doc.getElementById(id); if (!e) throw new TypeError('missing element #' + id); return e; }
+    var fileEl = el('vcf-file'), statusEl = el('vcf-status'), sugEl = el('vcf-suggestions'), formEl = el('vcf-form'), respEl = el('vcf-response');
+    var onOpen = typeof opts.onOpen === 'function' ? opts.onOpen : function () {};
+    var bundleText = null, token = 0;   // the bundle text lives here and nowhere else
+
+    function setStatus(t) { statusEl.textContent = t; }
+    function clearAll() {
+      sugEl.innerHTML = '';
+      formEl.innerHTML = '';
+      respEl.innerHTML = '';
+      bundleText = null;
+    }
+
+    function onFile() {
+      var my = ++token, stale = function () { return my !== token; };
+      var file = fileEl.files && fileEl.files[0];
+      clearAll();
+      if (!file) { setStatus(''); return Promise.resolve(); }
+      setStatus('Reading the file…');
+      return Promise.resolve().then(function () { return file.text(); }).then(function (text) {
+        if (stale()) return;
+        var p = parseBundleText(text, { maxBytes: opts.maxBytes });
+        if (!p.ok) { setStatus(p.error.message); return; }
+        bundleText = text;
+        setStatus('Checking the file…');
+        return Promise.resolve().then(function () {
+          return opts.fetch('/suggest', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
+        }).then(function (res) {
+          return res.text().then(function (body) { return { status: res.status, body: body }; });
+        }).then(function (r) { return r; }, function () { return null; }).then(function (r) {
+          if (stale()) return;
+          if (r === null) { setStatus('Cannot reach the VCF server.'); return; }
+          if (r.status !== 200) { setStatus(serverMessage(r.body, r.status)); return; }
+          var j; try { j = JSON.parse(r.body); } catch (e) { j = null; }
+          sugEl.innerHTML = suggestionsHtml(suggestionsView(j));
+          setStatus('Done.');
+        });
+      }, function () { if (!stale()) setStatus('The file could not be read.'); }).catch(function () { if (!stale()) setStatus('Something went wrong on this page.'); });
+    }
+
+    function onClick(ev) {
+      var t = ev && ev.target;
+      while (t && !(typeof t.getAttribute === 'function' && t.getAttribute('data-form-id') !== null)) t = t.parentNode;
+      if (!t || bundleText === null) return;
+      var v = t.getAttribute('data-form-version');
+      onOpen({ formId: t.getAttribute('data-form-id'), formVersion: /^[0-9]+$/.test(v || '') ? Number(v) : v, bundleText: bundleText });
+    }
+
+    return { start: function () { fileEl.addEventListener('change', onFile); sugEl.addEventListener('click', onClick); } };
+  }
+
+  function start(doc) {
+    if (!doc || typeof doc.getElementById !== 'function' || typeof fetch !== 'function') return;
+    createFillApp({ doc: doc, fetch: fetch.bind(typeof window !== 'undefined' ? window : undefined) }).start();
+  }
+  return { start: start, createFillApp: createFillApp, parseBundleText: parseBundleText, suggestionsView: suggestionsView, suggestionsHtml: suggestionsHtml,
     prefillView: prefillView, prefillSummaryHtml: prefillSummaryHtml, rendererOptions: rendererOptions };
 });
