@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-035: renderer decision F-009: minimal in-house renderer for the v1 item subset; LHC-Forms compared, licence text not confirmed.
 - T-064: runtime safety tests (`src/runtime/safety.js`): retired never fires, draft/proposed only in labelled demo mode, inputs never mutated and never aliased by the output; added to `npm test`.
 - T-063: suggestion wording in `src/runtime/explain.js` ("consider / available"), golden file `fixtures/golden/explain.json`, order-like word check.
 - T-062: suggestion runtime (`src/runtime/suggest.js`): reviewed relationships + resolved context -> `vcf/suggestion/1`, with `suppressed`, `gaps` and `skipped` explanations; three-valued `when` evaluation; docs.
