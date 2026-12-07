@@ -41,6 +41,17 @@ curl -s -X POST -H 'Content-Type: application/json' \
   'http://127.0.0.1:8080/suggest?asOf=2026-12-07'
 ```
 
+## CDS Hooks (T-074, F-053)
+
+| Route | Returns |
+| --- | --- |
+| `GET /cds-services` | One service, `vcf-form-suggestions` (hook `patient-view`), with prefetch templates `patient`, `conditions`, `observations`, `responses`. |
+| `POST /cds-services/vcf-form-suggestions` | Body: a patient-view request. `{ cards }`: one `info` card per suggestion, with two links (the Fill page and the Questionnaire JSON). No suggestion or "insufficient context" gives `{ cards: [] }`. |
+
+400 for a wrong hook, a bad context or a `prefetch.patient` that is not the patient in context; **412** when `conditions`, `observations` or `responses` is missing, `null`, not a Bundle or only one page. Errors use the API's `{ error }` shape.
+
+Limits: cards never carry suggestions or actions. `fhirServer` and `fhirAuthorization` are ignored. The caller is not authenticated (no JWT check). No CORS headers, so a browser-based EHR or sandbox cannot call it directly. Links are `http://` plus the request's Host, so a TLS proxy needs its own handling. The Fill page link does not preselect the patient or form: the user picks the record file there. Sample request: `fixtures/cds/fever-patient-view.json`.
+
 ## Authoring routes (only with `--allow-authoring`; otherwise a plain 404)
 
 | Route | Effect |

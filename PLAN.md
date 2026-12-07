@@ -188,6 +188,7 @@ LOINC: keep the notice in `NOTICE.md`. SNOMED CT: never commit a release; tiny d
 - F-044 (T-073b): `POST /extract` (read-only, 422 with the runtime's code on refusal), `/prefill` also returns `patientId`, Fill page offers a local **Download Observations** link (stale answers dropped; no patient in the file = a message, no link). See DECISIONS.md.
 - F-046 (T-080b): the cohort app's inline Observation mapping vendored as a snippet (`vendor/cohort-app/observation-case.snippet.js`, cohort `server.js` l.20-36 and 801-811, commit `7533914`), run through a wrapper with a recording `emit`; its rows must equal the case app's and the shared helper texts must be identical. See DECISIONS.md.
 - F-045 (T-080a, owner decision on Q1): option (a): the case app's `mapResource` and helpers vendored as a line-range snippet with sha256; tests the mapping, not the DB insert. See DECISIONS.md.
+- F-053 (T-074): CDS Hooks returns link cards only, from prefetch only; missing search data is 412. See DECISIONS.md.
 - F-052 (T-051): graph queries count the working copy and the latest reviewed version; retired is left out. See DECISIONS.md.
 - F-051 (T-041): form and package changes logged in `forms/audit.jsonl`; append and read only, not tamper-proof. See DECISIONS.md.
 - F-050 (T-052b): review is a command-line step with `--confirm` (F-033 kept); owner can change. See DECISIONS.md.
@@ -273,7 +274,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 - [x] **T-073 (M)** **Extract**: QuestionnaireResponse → FHIR Bundle of Observations (observation-based extraction using item codes and units), downloadable. *Done when:* temperature response yields one valid Observation with LOINC code, UCUM unit, value and date.
   - [x] **T-073a (S)** `src/runtime/extract.js` (`extract`, `checkExtracted`, CLI) + `docs/EXTRACT.md`, F-043. *Built 2026-12-08, selftest NOT run;* tick `[x]` when `node src/runtime/extract.js --selftest` passes.
   - [x] **T-073b (S)** `POST /extract?formId=ID[&version][&subject]` in `src/server/app.js` (body = QuestionnaireResponse, same guards as `/prefill`, read-only, passes `subject` from the query when the response has none) and, in `ui/fill.js`, a **Download Observations (local file)** link next to the response (`data:` link, escaped, subject taken from the prefill result's patient id or left out with a stated message when unknown). *Read:* `docs/EXTRACT.md`, `docs/API.md` (the `/prefill` row), `src/server/app.js` (`/prefill` route), `ui/fill.js` (`onResponse` only). *Done when:* selftest: the temperature response from the Fill flow gives the Observation Bundle through the real server; 404/400 cases as for `/prefill`; the page shows the link; `ui-check.js` mutations as in d5; UI-CHECK step added.
-- [ ] **T-074 (M)** CDS Hooks wrapper (`/cds-services`, `patient-view`): return **link cards** to the form, never write actions. *Done when:* response validates against the CDS Hooks shape with a sample prefetch.
+- [~] **T-074 (M)** *(built 2026-12-08, selftest NOT run)* CDS Hooks wrapper (`/cds-services`, `patient-view`): return **link cards** to the form, never write actions. *Done when:* response validates against the CDS Hooks shape with a sample prefetch.
 - [ ] **T-075 (S)** `docs/EMR-INTEGRATION.md`: how a FHIR EMR connects, SDC and FHIR version caveats, what is not supported.
 
 ### Phase 8: Analytics bridge (consume, do not rebuild)
@@ -314,6 +315,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-08 | T-074 | built, NOT run | **CDS Hooks wrapper.** `src/server/cds-hooks.js` (in `npm test`), two routes in `app.js`, sample request, `docs/API.md`, F-053. Only `node --check` was run. Not tried with a CDS Hooks sandbox or EHR. |
 | 2026-12-08 | T-051 | built, NOT run | **Graph queries.** `src/relationships/queries.js` (in `npm test`, command line), F-052. Only `node --check` was run. T-072e still needs its browser run. |
 | 2026-12-08 | T-041 | built, NOT run | **Audit log.** `src/audit.js`, wired into `saveDraft`, `publishForm` and `releasePackage`; server selftest allows the new file; F-051. Only `node --check` was run. |
 | 2026-12-08 | T-033 | built, NOT run | **Form versioning.** `src/forms/versions.js` (`newVersion`, `diffForms`, `summarize`, command line; in `npm test`). Item order alone is not reported in the diff. Only `node --check` was run. |

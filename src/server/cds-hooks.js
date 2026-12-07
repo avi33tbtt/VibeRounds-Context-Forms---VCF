@@ -1,0 +1,174 @@
+#!/usr/bin/env node
+'use strict';
+// VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
+//   discovery()                         -> the GET /cds-services body
+//   bundleFromRequest(request)          -> { bundle, patientId }   (throws CdsError with status 400 or 412)
+//   cardsFor(result, { baseUrl, titles }) -> { cards }            (result is the T-062 suggestion result)
+//   checkResponse(response)             -> list of problems with the CDS Hooks card shape used here (empty = clean)
+// Rules (F-053): cards only link; there are never `suggestions`, `systemActions` or any write action. Only `prefetch` is read:
+// `fhirServer` and `fhirAuthorization` are ignored and nothing is fetched. A missing, null or paged search result is 412,
+// because "not sent" must not be read as "not on file".
+// Self-test:  node src/server/cds-hooks.js --selftest
+const R = require('../relationships/schema');
+
+const SERVICE_ID = 'vcf-form-suggestions';
+const SEARCHES = { conditions: 'Condition', observations: 'Observation', responses: 'QuestionnaireResponse' };
+const SOURCE_LABEL = 'VCF prototype (synthetic data only)';
+const MAX_SUMMARY = 139;                       // CDS Hooks: under 140 characters
+const FHIR_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$/;
+
+class CdsError extends Error {
+  constructor(status, code, message) { super(message); this.name = 'CdsError'; this.status = status; this.code = code; }
+}
+const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const isStr = x => typeof x === 'string' && x.length > 0;
+
+function discovery() {
+  const prefetch = { patient: 'Patient/{{context.patientId}}' };
+  for (const [k, type] of Object.entries(SEARCHES)) prefetch[k] = `${type}?patient={{context.patientId}}`;
+  return { services: [{ hook: 'patient-view', id: SERVICE_ID, title: 'VCF form suggestions (prototype)',
+    description: 'Prototype, synthetic data only, not for clinical use. Links to forms that are available for the recorded conditions.', prefetch }] };
+}
+
+function bundleFromRequest(request) {
+  const bad = (code, message) => { throw new CdsError(400, code, message); };
+  const missing = message => { throw new CdsError(412, 'missing-prefetch', message); };
+  if (!isObj(request)) bad('bad-body', 'the request must be a JSON object');
+  if (request.hook !== 'patient-view') bad('wrong-hook', 'hook must be "patient-view"');
+  if (!isStr(request.hookInstance)) bad('bad-hook-instance', 'hookInstance is required');
+  const context = request.context;
+  if (!isObj(context) || !isStr(context.userId) || typeof context.patientId !== 'string' || !FHIR_ID.test(context.patientId)) bad('bad-context', 'context needs userId and a patientId that is a FHIR id');
+  const patientId = context.patientId, prefetch = request.prefetch;
+  if (!isObj(prefetch)) missing('prefetch is required; this service does not fetch from a FHIR server');
+
+  // the Patient is optional (without it, age conditions stay undecided), but it must be the patient in context
+  let patient = { resourceType: 'Patient', id: patientId };
+  if (prefetch.patient !== undefined && prefetch.patient !== null) {
+    if (!isObj(prefetch.patient) || prefetch.patient.resourceType !== 'Patient' || prefetch.patient.id !== patientId) bad('wrong-patient', 'prefetch.patient is not the patient in context');
+    patient = prefetch.patient;
+  }
+  const entry = [{ resource: patient }];
+  for (const [key, type] of Object.entries(SEARCHES)) {
+    const set = prefetch[key];
+    if (!isObj(set) || set.resourceType !== 'Bundle') missing(`prefetch.${key} must be a Bundle`);
+    if (Array.isArray(set.link) && set.link.some(l => isObj(l) && l.relation === 'next')) missing(`prefetch.${key} is only one page of the results`);
+    if (set.entry !== undefined && !Array.isArray(set.entry)) bad('bad-prefetch', `prefetch.${key}.entry must be a list`);
+    for (const e of set.entry || []) if (isObj(e) && isObj(e.resource) && e.resource.resourceType === type) entry.push({ resource: e.resource });
+  }
+  return { bundle: { resourceType: 'Bundle', type: 'collection', entry }, patientId };
+}
+
+const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
+const md = s => String(s).replace(/[\r\n]+/g, ' ').replace(/[\\`*_{}[\]()<>#+!|~-]/g, '\\$&');   // authored text must not become markup or links
+
+function cardsFor(result, { baseUrl, titles = new Map() }) {
+  return { cards: result.suggestions.map(s => {
+    const title = titles.get(`${s.formId}@${s.formVersion}`) || s.formId;
+    const label = s.demo ? R.DEMO_LABEL : '';
+    const head = 'Consider the form "', tail = '" (available).';
+    const evidence = s.evidence.map(e => `${md(e.type)}: ${md(e.ref)}`).join('; ') || 'none';
+    return {
+      summary: label + head + cut(title, MAX_SUMMARY - label.length - head.length - tail.length) + tail,
+      indicator: 'info',
+      source: { label: SOURCE_LABEL },
+      detail: [md(s.text), `Relationship ${md(s.relationshipId)} version ${s.relationshipVersion} (${md(s.reviewState)}). Form version ${s.formVersion}.`, `Evidence: ${evidence}.`].join('\n\n'),
+      links: [
+        { label: 'Open the VCF form page', url: `${baseUrl}/ui/fill.html`, type: 'absolute' },
+        { label: 'Questionnaire (JSON)', url: `${baseUrl}/forms/${encodeURIComponent(s.formId)}/questionnaire?version=${s.formVersion}`, type: 'absolute' }
+      ]
+    };
+  }) };
+}
+
+function checkResponse(response) {
+  const out = [];
+  if (!isObj(response) || !Array.isArray(response.cards)) return ['cards must be a list'];
+  for (const k of Object.keys(response)) if (k !== 'cards') out.push(`unexpected field ${k}`);
+  response.cards.forEach((c, i) => {
+    const p = m => out.push(`cards[${i}]: ${m}`);
+    if (!isObj(c)) return p('not an object');
+    if (!isStr(c.summary) || c.summary.length > MAX_SUMMARY) p('summary must be 1-139 characters');
+    if (!['info', 'warning', 'critical'].includes(c.indicator)) p('bad indicator');
+    if (!isObj(c.source) || !isStr(c.source.label)) p('source.label is required');
+    if ('suggestions' in c || 'selectionBehavior' in c) p('a card must not carry actions');
+    if (!Array.isArray(c.links) || !c.links.length) p('links are required');
+    else for (const l of c.links) if (!isObj(l) || !isStr(l.label) || !/^https?:\/\//.test(l.url || '') || !['absolute', 'smart'].includes(l.type)) p('bad link');
+  });
+  return out;
+}
+
+module.exports = { SERVICE_ID, CdsError, discovery, bundleFromRequest, cardsFor, checkResponse };
+
+async function selftest() {
+  const assert = require('assert');
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const http = require('http');
+  const FS = require('../forms/store');
+  const RS = require('../relationships/store');
+  const { createServer } = require('./app');
+  const { orderLikeWords } = require('../runtime/explain');
+  const repo = path.join(__dirname, '..', '..');
+  const read = f => JSON.parse(fs.readFileSync(path.join(repo, f), 'utf8'));
+  const sample = () => read('fixtures/cds/fever-patient-view.json');
+  const refused = (change, status) => { const r = sample(); change(r); assert.throws(() => bundleFromRequest(r), e => e instanceof CdsError && e.status === status, String(change)); };
+
+  refused(r => { r.hook = 'order-select'; }, 400);
+  refused(r => { delete r.hookInstance; }, 400);
+  refused(r => { delete r.context.userId; }, 400);
+  refused(r => { r.context.patientId = '../x'; }, 400);
+  refused(r => { r.prefetch.patient.id = 'someone-else'; }, 400);
+  refused(r => { delete r.prefetch; }, 412);
+  for (const k of Object.keys(SEARCHES)) { refused(r => { delete r.prefetch[k]; }, 412); refused(r => { r.prefetch[k] = null; }, 412); }
+  refused(r => { r.prefetch.observations.link = [{ relation: 'next', url: 'x' }]; }, 412);
+
+  const long = cardsFor({ suggestions: [{ formId: 'f', formVersion: 1, relationshipId: 'r', relationshipVersion: 1, reviewState: 'proposed', demo: true, text: '[x](http://evil)', evidence: [] }] },
+    { baseUrl: 'http://127.0.0.1:1', titles: new Map([['f@1', 'T'.repeat(300)]]) });
+  assert.deepStrictEqual(checkResponse(long), []);
+  assert.ok(long.cards[0].summary.startsWith(R.DEMO_LABEL));
+  assert.ok(!long.cards[0].detail.includes('](http'), 'authored text cannot make a link');
+  assert.ok(checkResponse({ cards: [{ ...long.cards[0], suggestions: [] }] }).length, 'an action is reported');
+
+  // the real server, demo mode, starter drafts and one proposed relationship in a temp folder
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-cds-'));
+  FS.saveDraft(read('forms/drafts/body-temperature.json'), { root });
+  RS.createRelationship({ id: 'fever-temperature', trigger: { anyOf: ['http://snomed.info/sct|386661006'] }, form: { id: 'body-temperature', version: 1 },
+    rationale: 'Selftest only (synthetic).', provenance: { source: 'selftest' }, createdBy: 'author' }, { root });
+  const servers = [];
+  const open = async demo => { const s = createServer({ root, demo }); await new Promise(r => s.listen(0, '127.0.0.1', r)); servers.push(s); return s.address().port; };
+  const call = (port, method, p, body) => new Promise((resolve, reject) => {
+    const payload = body === undefined ? null : JSON.stringify(body);
+    const headers = payload === null ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) };
+    const rq = http.request({ host: '127.0.0.1', port, method, path: p, headers }, res => {
+      let t = ''; res.setEncoding('utf8'); res.on('data', c => { t += c; }); res.on('end', () => resolve({ status: res.statusCode, json: JSON.parse(t) }));
+    });
+    rq.on('error', reject);
+    rq.end(payload === null ? undefined : payload);
+  });
+  try {
+    const port = await open(true), url = `/cds-services/${SERVICE_ID}`;
+    const d = await call(port, 'GET', '/cds-services');
+    assert.deepStrictEqual([d.status, d.json], [200, discovery()]);
+    const res = await call(port, 'POST', url, sample());
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(checkResponse(res.json), []);
+    assert.strictEqual(res.json.cards.length, 1);
+    const card = res.json.cards[0];
+    assert.strictEqual(card.links[0].url, `http://127.0.0.1:${port}/ui/fill.html`);
+    assert.deepStrictEqual(orderLikeWords([card.summary, card.source.label, ...card.links.map(l => l.label)].join(' ')), []);
+    const none = sample(); none.prefetch.conditions.entry = [];
+    assert.deepStrictEqual((await call(port, 'POST', url, none)).json, { cards: [] });
+    const partial = sample(); delete partial.prefetch.observations;
+    assert.strictEqual((await call(port, 'POST', url, partial)).status, 412);
+    assert.strictEqual((await call(port, 'POST', '/cds-services/other', sample())).status, 404);
+    assert.strictEqual((await call(port, 'GET', url)).status, 405);
+    assert.deepStrictEqual((await call(await open(false), 'POST', url, sample())).json, { cards: [] }, 'proposed never fires without demo');
+  } finally {
+    for (const s of servers) s.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+  console.log('cds-hooks selftest OK');
+}
+
+if (require.main === module && process.argv.includes('--selftest')) selftest().catch(e => { console.error(e); process.exit(1); });

@@ -1,0 +1,67 @@
+{
+  "hook": "patient-view",
+  "hookInstance": "00000000-0000-4000-8000-000000000001",
+  "context": {
+    "userId": "Practitioner/synthetic-user",
+    "patientId": "pt-fever-a"
+  },
+  "prefetch": {
+    "patient": {
+      "resourceType": "Patient",
+      "id": "pt-fever-a",
+      "gender": "male",
+      "birthDate": "1990-05-14"
+    },
+    "conditions": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": [
+        {
+          "resource": {
+            "resourceType": "Condition",
+            "id": "cond-fever-a",
+            "clinicalStatus": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+                  "code": "active"
+                }
+              ]
+            },
+            "verificationStatus": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+                  "code": "confirmed"
+                }
+              ]
+            },
+            "code": {
+              "coding": [
+                {
+                  "system": "http://snomed.info/sct",
+                  "code": "386661006",
+                  "display": "Fever"
+                }
+              ]
+            },
+            "subject": {
+              "reference": "Patient/pt-fever-a"
+            },
+            "onsetDateTime": "2026-12-06"
+          }
+        }
+      ]
+    },
+    "observations": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": []
+    },
+    "responses": {
+      "resourceType": "Bundle",
+      "type": "searchset",
+      "entry": []
+    }
+  }
+}

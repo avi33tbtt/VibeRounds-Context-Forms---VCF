@@ -12,6 +12,7 @@
 //   POST /suggest[?asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle (application/json or application/fhir+json) -> the T-062 result
 //   POST /prefill?formId=ID[&version=N&asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle -> the T-071 prefill result for that form (simple prefill, nothing stored, F-035)
 //   POST /extract?formId=ID[&version=N&subject=Patient/ID]   body: a completed QuestionnaireResponse -> Bundle of Observations (T-073b, F-044; simple extraction, nothing stored)
+//   GET  /cds-services, POST /cds-services/vcf-form-suggestions   CDS Hooks patient-view -> link cards only (T-074, F-053; prefetch only, nothing stored)
 //   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js), with a strict Content-Security-Policy (F-036)
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
@@ -37,6 +38,7 @@ const SG = require('../runtime/suggest');
 const CX = require('../runtime/context');
 const PF = require('../runtime/prefill');
 const EX = require('../runtime/extract');
+const CDS = require('./cds-hooks');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -229,6 +231,22 @@ function route(method, segs, ctx) {
     const info = { demo, form: { id: pick.form.id, version: pick.form.version, status: pick.source === 'draft' ? 'draft (demo)' : 'released' } };
     if (result.status === 'refused') throw new ApiError(422, result.code || 'refused', typeof result.message === 'string' ? result.message : 'the response cannot be extracted', { ...info, ...(Array.isArray(result.errors) ? { errors: result.errors } : {}) });
     return { status: 200, body: { ...info, ...result } };
+  } };
+
+  if (n === 1 && a === 'cds-services') return { allow: ['GET'], run: async () => ({ status: 200, body: CDS.discovery() }) };
+
+  if (n === 2 && a === 'cds-services' && b === CDS.SERVICE_ID) return { allow: ['POST'], run: async req => {   // T-074, F-053
+    const request = await readJson(req);
+    const host = String(req.headers.host || '');
+    if (!/^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?$/.test(host)) throw new ApiError(400, 'bad-host', 'unexpected Host header');   // it goes into the card links
+    let input;
+    try { input = CDS.bundleFromRequest(request); }
+    catch (e) { if (e instanceof CDS.CdsError) throw new ApiError(e.status, e.code, e.message); throw e; }
+    const f = loadForms(root, demo), r = loadRelationships(root, demo);
+    const options = { asOf: ctx.now().toISOString().slice(0, 10), patientId: input.patientId, forms: f.entries.map(e => ({ id: e.form.id, version: e.form.version, status: e.form.status })), demo };
+    const result = SG.suggestForBundle(input.bundle, r.items.map(i => i.rel), options);
+    const titles = new Map(f.entries.map(e => [`${e.form.id}@${e.form.version}`, e.form.title]));
+    return { status: 200, body: CDS.cardsFor(result, { baseUrl: `http://${host}`, titles }) };
   } };
 
   if (n === 2 && a === 'ui' && Object.prototype.hasOwnProperty.call(UI_FILES, b)) return { allow: ['GET'], run: async () => {   // fixed allowlist: the name is looked up, never joined from the request

@@ -34,6 +34,7 @@ const MODULES = [
   'src/ui/builder-check.js',    // T-034 (form builder page and its two authoring routes)
   'src/ui/mapper-check.js',     // T-052a (relationship mapper page)
   'src/server/app.js',          // T-070 (HTTP API; starts temp servers on a loopback port chosen by the OS)
+  'src/server/cds-hooks.js',    // T-074 (CDS Hooks patient-view -> link cards)
   'src/bridge/roundtrip.js',    // T-080a (extracted Observations -> the case app's real importer code, vendored unchanged)
 ];
 
