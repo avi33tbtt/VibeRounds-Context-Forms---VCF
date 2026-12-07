@@ -25,6 +25,17 @@
 | 11 | In the browser's network tab: every request during steps 2-7 | Only `/ui/...`, `/suggest`, `/prefill`, `/forms/...` on the same origin. Nothing else. |
 | 12 | Narrow the window to about 390 px wide | Everything stays readable; no sideways scrolling of the page. |
 
+### Scripted run (optional)
+
+`scripts/ui-check-fill.js` drives steps 1-7 and 9-12 in a real browser with Playwright (not part of `npm test`, nothing added to `package.json`):
+
+```
+npm i --no-save playwright && npx playwright install chromium    # once
+node scripts/ui-check-fill.js [--headed] [--browser chromium|firefox|webkit]
+```
+
+It starts `node src/server/app.js --demo --port 0` itself, prints PASS/FAIL per step and a result row to paste below. Step 8 is reported as skipped. It checks the page's behaviour in a real DOM (including the `data:` download under the CSP, the network list and the 390 px width), but it is **not a human look** at the screen: still open the page once yourself and say so in Notes.
+
 ### Result
 
 | Date | Browser | By | Steps passed | Notes |
