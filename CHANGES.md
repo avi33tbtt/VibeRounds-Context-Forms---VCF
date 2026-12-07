@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-100b: "Draft a form with AI" panel on `/ui/llm.html`: choose a demo concept, the model drafts a small form, the existing builder validator checks it, you save it as an `origin: llm`, `draft` form; strict JSON-only reply, model cannot set status/origin/id/author; tests in `src/ui/llm-check.js`; decision F-055. Not run.
 - T-100a: AI settings page (`/ui/llm.html`, `ui/llm.js`): OpenRouter key and model kept in this browser, Test connection, Remove; the page calls OpenRouter directly; only this page gets `connect-src` for openrouter.ai (`LLM_CSP`); `src/ui/llm-check.js`; decision F-010. Not run.
 - T-091: export a released package as a Marketplace-shaped folder (`src/release/export.js`), checked by the vendored VCC-FHIR reader; decision F-054. Not run.
 - Fix: opening the server root (`/`) now redirects to the Fill page instead of "no such route". Not run.

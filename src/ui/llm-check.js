@@ -36,13 +36,16 @@ function fakeFetch(handler) {
 }
 const answer = t => ({ status: 200, body: JSON.stringify({ choices: [{ message: { role: 'assistant', content: t } }] }) });
 
-function fakeDoc() {
+function fakeEl(id) {
+  const set = new Set(); let text = '';
+  return { id, value: '', children: [], listeners: {}, classList: { add: c => set.add(c), remove: c => set.delete(c), contains: c => set.has(c) },
+    get textContent() { return text; }, set textContent(v) { text = String(v); this.children = []; },
+    appendChild(c) { this.children.push(c); return c; }, addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); } };
+}
+function fakeDoc(extra) {
   const els = {};
-  for (const id of ['llm-key', 'llm-model', 'llm-save', 'llm-test', 'llm-clear', 'llm-summary', 'llm-status']) {
-    const set = new Set();
-    els[id] = { id, value: '', textContent: '', listeners: {}, classList: { add: c => set.add(c), remove: c => set.delete(c), contains: c => set.has(c) }, addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); } };
-  }
-  return { els, getElementById: id => els[id] || null, get cookie() { throw new Error('document.cookie touched'); }, get localStorage() { throw new Error('document.localStorage touched'); }, get sessionStorage() { throw new Error('sessionStorage touched'); } };
+  for (const id of ['llm-key', 'llm-model', 'llm-save', 'llm-test', 'llm-clear', 'llm-summary', 'llm-status'].concat(extra ? ['d-q', 'd-search', 'd-results', 'd-chosen', 'd-by', 'd-go', 'd-save', 'd-status', 'd-errors', 'd-preview'] : [])) els[id] = fakeEl(id);
+  return { els, getElementById: id => els[id] || null, createElement: () => fakeEl('new'), get cookie() { throw new Error('document.cookie touched'); }, get localStorage() { throw new Error('document.localStorage touched'); }, get sessionStorage() { throw new Error('sessionStorage touched'); } };
 }
 const click = (doc, id) => Promise.all((doc.els[id].listeners.click || []).map(f => f()));
 
@@ -163,8 +166,123 @@ async function suite(L) {
   assert.strictEqual(L.createLlmApp({ doc: { getElementById: () => null }, fetch: f, storage: st }).start(), false, 'a page without the elements does nothing');
 }
 
-function mustFail(label, src) {   // a deliberately broken copy of llm.js: the suite must reject it
-  return suite(loadFrom(src)).then(() => { throw new Error('mutation not caught: ' + label); }, e => { if (/mutation not caught/.test(e.message)) throw e; });
+
+// ---- T-100b: draft a form from a concept. The REAL form builder is the validator behind the fake server, so a refusal is a real refusal.
+const builder = require('../forms/builder');
+const CONCEPT = { system: 'http://loinc.org', code: '8310-5', display: 'Body temperature' };
+const GOOD = { title: 'Body temperature (draft)', items: [{ linkId: 'body-temperature', text: 'Body temperature', type: 'decimal', kind: 'measurement', concept: { code: '8310-5' }, unit: 'Cel', required: true }] };
+const reply = o => answer(typeof o === 'string' ? o : JSON.stringify(o));
+function router(orReplies, over) {   // OpenRouter answers come from orReplies (a function of the OpenRouter call number); /authoring/* is a fake of the server
+  let or = 0; const o = over || {};
+  const f = fakeFetch((n, url, init) => {
+    if (url === 'https://openrouter.ai/api/v1/chat/completions') { const i = or++; return typeof orReplies === 'function' ? orReplies(i, init) : orReplies; }
+    if (url === '/authoring/build') {
+      if (o.build) return o.build(init);
+      try { return { status: 200, body: JSON.stringify({ form: builder.buildForm(JSON.parse(init.body)) }) }; }
+      catch (e) { if (e instanceof builder.BuilderError) return { status: 422, body: JSON.stringify({ error: { code: e.code, message: e.message, errors: e.errors } }) }; throw e; }
+    }
+    if (url.startsWith('/authoring/forms/')) return o.put ? o.put(init, url) : { status: 200, body: JSON.stringify({ saved: 'forms/drafts/' + decodeURIComponent(url.slice(17)) + '.json' }) };
+    if (url.startsWith('/authoring/concepts')) return o.concepts ? o.concepts(url) : { status: 200, body: JSON.stringify({ concepts: [CONCEPT] }) };
+    throw new Error('unexpected url ' + url);
+  });
+  return f;
+}
+const S = { apiKey: KEY, model: MODEL };
+
+async function draftSuite(L) {
+  // prompt
+  const msgs = L.buildDraftMessages(CONCEPT);
+  assert.deepStrictEqual(msgs.map(m => m.role), ['system', 'user']);
+  assert.ok(msgs[1].content.includes('8310-5') && msgs[1].content.includes('Body temperature') && msgs[1].content.includes('http://loinc.org'));
+  assert.ok(!/Patient|Bundle/.test(JSON.stringify(msgs)) && /only|nothing else/i.test(msgs[0].content) && /id, version, status, origin/.test(msgs[0].content));
+
+  // reply parsing: one JSON object only
+  assert.strictEqual(L.parseDraftReply(JSON.stringify(GOOD)).ok, true);
+  assert.strictEqual(L.parseDraftReply('```json\n' + JSON.stringify(GOOD) + '\n```').ok, true, 'one fenced block is tolerated');
+  for (const [t, code] of [['', 'empty-answer'], ['   ', 'empty-answer'], ['Sure! ' + JSON.stringify(GOOD), 'not-json-only'], [JSON.stringify(GOOD) + '\nHope this helps', 'not-json-only'], ['```json\n' + JSON.stringify(GOOD) + '\n```\nNote: check codes', 'not-json-only'],
+    ['{"items": [}', 'bad-json'], ['[]', 'not-json-only'], ['{"title":"x"}', 'no-items'], ['{"items":[]}', 'no-items'], ['{"items":"x"}', 'no-items'], [JSON.stringify({ items: Array(13).fill(GOOD.items[0]) }), 'too-many-items'], [5, 'empty-answer']]) {
+    const r = L.parseDraftReply(t); assert.deepStrictEqual([r.ok, r.error && r.error.code], [false, code], String(t).slice(0, 30));
+  }
+
+  // a good draft: the model's extras are ignored; origin, status, author, id and concept are set by the page
+  let f = router(reply(Object.assign({}, GOOD, { id: 'hba1c', version: 9, status: 'released', origin: 'human', createdBy: 'Dr Someone', reviewedBy: 'Dr Else', checksum: 'x', contextConcepts: ['a|b'] })));
+  let r = await L.draftForm({ fetch: f, settings: S, concept: CONCEPT, createdBy: ' Tester ' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual([r.form.origin, r.form.status, r.form.id, r.form.version, r.form.createdBy], ['llm', 'draft', 'llm-body-temperature', 1, 'Tester']);
+  assert.strictEqual(r.form.reviewedBy, undefined); assert.deepStrictEqual(r.form.contextConcepts, ['http://loinc.org|8310-5']); assert.ok(/LLM draft \(vendor\/some-model:free via OpenRouter\), not reviewed/.test(r.form.provenance.source));
+  assert.deepStrictEqual(f.calls.map(c => c.url), ['https://openrouter.ai/api/v1/chat/completions', '/authoring/build'], 'one model call, one check, nothing saved');
+  assert.deepStrictEqual(JSON.parse(f.calls[0].init.body).messages, L.buildDraftMessages(CONCEPT));
+  assert.ok(!f.calls[1].init.body.includes(KEY), 'the key never goes to the VCF server');
+  r = await L.draftForm({ fetch: router(reply('```json\n' + JSON.stringify(GOOD) + '\n```')), settings: S, concept: CONCEPT, createdBy: 'T' }); assert.strictEqual(r.ok, true);
+
+  // bad drafts are refused with the validator's reasons, and nothing is saved
+  const noUnit = { title: 'x', items: [Object.assign({}, GOOD.items[0], { unit: undefined })] };
+  const wrongSys = { title: 'x', items: [Object.assign({}, GOOD.items[0], { concept: { code: '8310-5', system: 'http://snomed.info/sct' } })] };
+  const dupId = { title: 'x', items: [GOOD.items[0], GOOD.items[0]] };
+  for (const bad of [noUnit, wrongSys, dupId]) {
+    f = router(reply(bad)); r = await L.draftForm({ fetch: f, settings: S, concept: CONCEPT, createdBy: 'T' });
+    assert.deepStrictEqual([r.ok, r.error.code], [false, 'refused']); assert.ok(r.error.errors.length >= 1 && r.error.errors.every(x => typeof x === 'string' && x));
+    assert.ok(!f.calls.some(c => c.url.startsWith('/authoring/forms/')), 'a refused draft is never saved');
+  }
+  assert.ok(/unit/.test((await L.draftForm({ fetch: router(reply(noUnit)), settings: S, concept: CONCEPT, createdBy: 'T' })).error.errors.join(' ')), 'the validator reason is shown');
+  for (const [t, code] of [['Here is your form: ' + JSON.stringify(GOOD), 'not-json-only'], [JSON.stringify({ items: [] }), 'no-items']]) {
+    f = router(reply(t)); r = await L.draftForm({ fetch: f, settings: S, concept: CONCEPT, createdBy: 'T' });
+    assert.deepStrictEqual([r.ok, r.error.code], [false, code]); assert.strictEqual(f.calls.length, 1, 'an unusable answer is not even sent to the checks');
+  }
+
+  // stops before any request, and failures of each side
+  f = router(reply(GOOD));
+  for (const [o, code] of [[{ concept: null, createdBy: 'T' }, 'no-concept'], [{ concept: { code: 'x' }, createdBy: 'T' }, 'no-concept'], [{ concept: CONCEPT, createdBy: '  ' }, 'created-by-required'], [{ concept: CONCEPT }, 'created-by-required']]) {
+    r = await L.draftForm(Object.assign({ fetch: f, settings: S }, o)); assert.deepStrictEqual([r.ok, r.error.code], [false, code]);
+  }
+  assert.strictEqual(f.calls.length, 0, 'nothing is sent without a concept and a named author');
+  f = router(reply(GOOD)); r = await L.draftForm({ fetch: f, settings: { apiKey: '', model: MODEL }, concept: CONCEPT, createdBy: 'T' }); assert.strictEqual(r.error.code, 'no-key'); assert.strictEqual(f.calls.length, 0);
+  f = router({ status: 401, body: '{}' }); r = await L.draftForm({ fetch: f, settings: S, concept: CONCEPT, createdBy: 'T' }); assert.strictEqual(r.error.code, 'http-401'); assert.strictEqual(f.calls.length, 1, 'no check call after a model error');
+  r = await L.draftForm({ fetch: router(reply(GOOD), { build: () => ({ status: 404, body: '{}' }) }), settings: S, concept: CONCEPT, createdBy: 'T' }); assert.strictEqual(r.error.code, 'authoring-off');
+  r = await L.draftForm({ fetch: router(reply(GOOD), { build: () => ({ status: 500, body: 'oops at /srv/x.js:1' }) }), settings: S, concept: CONCEPT, createdBy: 'T' }); assert.deepStrictEqual([r.error.code, r.error.message.includes('/srv')], ['build-failed', false]);
+  r = await L.draftForm({ fetch: router(reply(GOOD), { build: () => { throw new Error('down'); } }), settings: S, concept: CONCEPT, createdBy: 'T' }); assert.strictEqual(r.error.code, 'unreachable');
+  const human = JSON.parse(JSON.stringify(builder.buildForm({ id: 'x', title: 'X', createdBy: 'T', items: GOOD.items })));   // origin human
+  r = await L.draftForm({ fetch: router(reply(GOOD), { build: () => ({ status: 200, body: JSON.stringify({ form: human }) }) }), settings: S, concept: CONCEPT, createdBy: 'T' }); assert.strictEqual(r.error.code, 'unexpected-form', 'a form that is not an llm draft is never used');
+
+  // saving
+  const form = (await L.draftForm({ fetch: router(reply(GOOD)), settings: S, concept: CONCEPT, createdBy: 'T' })).form;
+  f = router(reply(GOOD)); r = await L.saveDraft(f, form);
+  assert.deepStrictEqual([r.ok, r.saved], [true, 'forms/drafts/llm-body-temperature.json']); assert.deepStrictEqual([f.calls[0].url, f.calls[0].init.method], ['/authoring/forms/llm-body-temperature', 'PUT']); assert.deepStrictEqual(JSON.parse(f.calls[0].init.body), form);
+  for (const bad of [null, {}, human, Object.assign({}, form, { status: 'released' }), Object.assign({}, form, { origin: 'human' })]) { f = router(reply(GOOD)); r = await L.saveDraft(f, bad); assert.deepStrictEqual([r.ok, r.error.code, f.calls.length], [false, 'not-a-draft', 0]); }
+  r = await L.saveDraft(router(reply(GOOD), { put: () => ({ status: 409, body: JSON.stringify({ error: { code: 'version-released', message: 'released' } }) }) }), form); assert.deepStrictEqual([r.ok, r.error.code], [false, 'save-refused']);
+  r = await L.saveDraft(router(reply(GOOD), { put: () => ({ status: 404, body: '{}' }) }), form); assert.strictEqual(r.error.code, 'authoring-off');
+
+  // page wiring
+  let doc = fakeDoc(true), st = fakeStorage(); L.saveSettings(st, S);
+  f = router(reply(GOOD)); let app = L.createDraftApp({ doc, fetch: f, storage: st });
+  assert.strictEqual(app.start(), true); assert.strictEqual(L.createDraftApp({ doc: fakeDoc(false), fetch: f, storage: st }).start(), false, 'a page without the panel does nothing');
+  await click(doc, 'd-save'); assert.ok(/Draft a form first/.test(doc.els['d-status'].textContent) && f.calls.length === 0, 'nothing to save yet');
+  await click(doc, 'd-go'); assert.ok(/Choose a concept/.test(doc.els['d-status'].textContent) && f.calls.length === 0);
+  doc.els['d-q'].value = 'temperature'; await click(doc, 'd-search');
+  assert.strictEqual(f.calls[0].url, '/authoring/concepts?q=temperature'); assert.strictEqual(doc.els['d-results'].children.length, 1);
+  const li = doc.els['d-results'].children[0]; assert.ok(li.textContent.includes('Body temperature') && li.textContent.includes('8310-5')); await Promise.all(li.children[0].listeners.click.map(g => g()));
+  assert.ok(doc.els['d-chosen'].textContent.includes('8310-5'));
+  await click(doc, 'd-go'); assert.ok(/Enter your name/.test(doc.els['d-status'].textContent) && doc.els['d-status'].classList.contains('err') && !f.calls.some(c => c.url.startsWith('https://')), 'no name, no model call');
+  doc.els['d-by'].value = 'Tester'; await click(doc, 'd-go');
+  assert.strictEqual(JSON.parse(doc.els['d-preview'].textContent).origin, 'llm'); assert.ok(/Not saved/.test(doc.els['d-status'].textContent) && !f.calls.some(c => c.url.startsWith('/authoring/forms/')), 'drafting never saves by itself');
+  await click(doc, 'd-save'); assert.ok(/Saved forms\/drafts\/llm-body-temperature\.json \(origin llm, draft, not reviewed\)/.test(doc.els['d-status'].textContent));
+  // a refused draft shows the reasons and keeps nothing
+  f = router(reply(noUnit)); app = L.createDraftApp({ doc: (doc = fakeDoc(true)), fetch: f, storage: st }); app.start();
+  doc.els['d-q'].value = 't'; await click(doc, 'd-search'); await Promise.all(doc.els['d-results'].children[0].children[0].listeners.click.map(g => g())); doc.els['d-by'].value = 'T'; await click(doc, 'd-go');
+  assert.ok(/refused the draft/.test(doc.els['d-status'].textContent) && doc.els['d-errors'].children.length >= 1 && doc.els['d-preview'].textContent === '');
+  await click(doc, 'd-save'); assert.ok(/Draft a form first/.test(doc.els['d-status'].textContent) && !f.calls.some(c => c.url.startsWith('/authoring/forms/')));
+  // concept search with authoring off and a stale draft answer
+  app = L.createDraftApp({ doc: (doc = fakeDoc(true)), fetch: router(reply(GOOD), { concepts: () => ({ status: 404, body: '{}' }) }), storage: st }); app.start(); await click(doc, 'd-search'); assert.ok(/Authoring is off/.test(doc.els['d-status'].textContent));
+  let release; const gate = new Promise(r2 => { release = r2; });
+  const second = Object.assign({}, GOOD, { title: 'SECOND' });
+  f = router(i => (i === 0 ? gate.then(() => reply(GOOD)) : reply(second))); app = L.createDraftApp({ doc: (doc = fakeDoc(true)), fetch: f, storage: st }); app.start();
+  doc.els['d-q'].value = 't'; await click(doc, 'd-search'); await Promise.all(doc.els['d-results'].children[0].children[0].listeners.click.map(g => g())); doc.els['d-by'].value = 'T';
+  const g1 = click(doc, 'd-go'), g2 = click(doc, 'd-go'); await g2; assert.strictEqual(JSON.parse(doc.els['d-preview'].textContent).questionnaire.title, 'SECOND');
+  release(); await g1; assert.strictEqual(JSON.parse(doc.els['d-preview'].textContent).questionnaire.title, 'SECOND', 'a stale draft answer is dropped');
+}
+
+function mustFail(label, src, which) {   // a deliberately broken copy of llm.js: the suite must reject it
+  return (which || suite)(loadFrom(src)).then(() => { throw new Error('mutation not caught: ' + label); }, e => { if (/mutation not caught/.test(e.message)) throw e; });
 }
 
 async function selftest() {
@@ -184,6 +302,7 @@ async function selftest() {
 
   // 2. behaviour
   await suite(loadFrom(src));
+  await draftSuite(loadFrom(src));
 
   // 3. server: the AI page alone may call OpenRouter; every other page keeps the locked CSP
   const { start, UI_CSP, LLM_CSP, UI_FILES } = require('../server/app');
@@ -220,6 +339,16 @@ async function selftest() {
     ['refused save still writes the model', "if (!c.ok) return { ok: false, code: 'bad-settings', errors: c.errors };", "if (!c.ok) { try { if (cleanModel(input && input.model)) storage.setItem(MODEL_NAME, cleanModel(input.model)); } catch (e) {} return { ok: false, code: 'bad-settings', errors: c.errors }; }"]
   ];
   for (const [label, from, to] of muts) await mustFail(label, src.replace(once(src, from), () => to));
+  const dmuts = [
+    ['origin llm not set', "origin: 'llm',\n      source:", "source:"],
+    ['prose around the JSON accepted', "if (s.charAt(0) !== '{' || s.charAt(s.length - 1) !== '}') return", "if (false) return"],
+    ['a non-llm form is accepted', "if (j.form.origin !== 'llm' || j.form.status !== 'draft') return", "if (false) return"],
+    ['no author needed', "if (!trim(opt.createdBy)) return", "if (false) return"],
+    ['a stale draft answer is shown', "if (mine !== dtoken) return;   // a newer draft click wins", "// stale guard off"],
+    ['any form can be saved', "form.origin !== 'llm' || form.status !== 'draft') return Promise.resolve(bad('not-a-draft'", "false) return Promise.resolve(bad('not-a-draft'"],
+    ['the model may set the status', "id: slug(concept.display), title: title,", "id: slug(concept.display), status: draft.status, title: title,"]
+  ];
+  for (const [label, from, to] of dmuts) await mustFail(label, src.replace(once(src, from), () => to), draftSuite);
   console.log('llm-check selftest OK');
 }
 

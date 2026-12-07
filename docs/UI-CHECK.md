@@ -112,6 +112,18 @@ Needs your own OpenRouter key (use one with a low spending limit; a `:free` mode
 | 9 | Press **Remove from this browser**, reload | "No key saved. No model saved." |
 | 10 | Narrow the window to about 390 px | No sideways scrolling. |
 
+Draft panel (T-100b). Start the server as `node src/server/app.js --demo --allow-authoring --root ../vcf-scratch` (a scratch folder: saving a draft into the repo's `forms/drafts/` makes `npm test` fail).
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 11 | Press **Draft form** with no concept chosen | "Choose a concept first." Nothing sent. |
+| 12 | Search `temperature`, press **Use** on Body temperature, leave the name empty, **Draft form** | "Enter your name first". No request to openrouter.ai in the Network tab. |
+| 13 | Enter your name, **Draft form** | "The draft passes the checks. Not saved." and the form JSON with `"origin": "llm"` and `"status": "draft"`; `createdBy` is your name. Nothing in the scratch folder yet. |
+| 14 | Read the draft: are the codes and the unit right? | You decide. The checks do not verify that a code is real. |
+| 15 | **Save draft** | "Saved forms/drafts/llm-body-temperature.json (origin llm, draft, not reviewed)."; the file is in the scratch folder. |
+| 16 | Restart without `--allow-authoring`, **Draft form** | "Authoring is off. Start the server with --allow-authoring." |
+| 17 | If the model answers with prose or a refused draft | A plain sentence or the list of reasons; nothing saved. |
+
 | Date | Browser | By | Steps passed | Notes |
 | --- | --- | --- | --- | --- |
 | (not run yet) | | | | |

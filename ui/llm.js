@@ -7,6 +7,11 @@
  *   askModel({ fetch, settings, messages, timeoutMs?, maxTokens? })   one request to OpenRouter -> { ok, text } or { ok:false, error:{code,message} }
  *   testConnection({ fetch, settings })
  *   createLlmApp({ doc, fetch, storage }).start()
+ * T-100b (draft a form from a concept; the same validator as a human draft decides):
+ *   buildDraftMessages(concept) / parseDraftReply(text) / makeDraftSpec(...)   prompt, strict reply parsing, spec whitelist (origin is always "llm")
+ *   draftForm({ fetch, settings, concept, createdBy })   model -> spec -> POST /authoring/build -> { ok, form } or the reasons
+ *   saveDraft(fetch, form)   PUT /authoring/forms/:id (a draft only, never automatic)
+ *   createDraftApp({ doc, fetch, storage }).start()
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -15,7 +20,8 @@
     if (root.document && root.document.getElementById) {
       var store = null;
       try { store = root.localStorage || null; } catch (e) { store = null; }   // a browser can refuse storage
-      root.VCFLlm.createLlmApp({ doc: root.document, fetch: root.fetch.bind(root), storage: store }).start();
+      var args = { doc: root.document, fetch: root.fetch.bind(root), storage: store };
+      root.VCFLlm.createLlmApp(args).start(); root.VCFLlm.createDraftApp(args).start();
     }
   }
 })(typeof self !== 'undefined' ? self : this, function () {
@@ -175,5 +181,156 @@
     return { start: start, onSave: onSave, onTest: onTest, onClear: onClear, showSummary: showSummary };
   }
 
-  return { OR_URL: OR_URL, KEY_NAME: KEY_NAME, MODEL_NAME: MODEL_NAME, cleanKey: cleanKey, cleanModel: cleanModel, checkSettings: checkSettings, loadSettings: loadSettings, saveSettings: saveSettings, clearSettings: clearSettings, describeSettings: describeSettings, askModel: askModel, testConnection: testConnection, createLlmApp: createLlmApp };
+  // ---- T-100b: draft a form from one chosen concept. The model proposes; the builder's validator decides; a person saves.
+  function trim(v) { return String(v === undefined || v === null ? '' : v).trim(); }
+  function validConcept(c) { return !!c && typeof c === 'object' && typeof c.system === 'string' && typeof c.code === 'string' && typeof c.display === 'string' && !!c.system && !!c.code; }
+
+  function buildDraftMessages(concept) {
+    var sys = [
+      'You draft ONE small FHIR questionnaire as a JSON spec for a prototype. Answer with a single JSON object and nothing else: no prose, no markdown.',
+      'Shape: {"title": text, "items": [item, ...]} with 1 to 6 items, one clinical interaction.',
+      'Item: {"linkId": lowercase-with-hyphens, "text": the question, "type": one of decimal|integer|boolean|date|dateTime|string|choice, "kind": one of measurement|lab|diagnosis|drug|other, "concept": {"code": text, "display": text}, "unit": UCUM code, "required": true|false, "options": [{"code": text, "display": text}]}.',
+      'Rules: kind measurement or lab uses a LOINC code; drug uses RxNorm; diagnosis and other use SNOMED CT. Leave out concept.system. decimal and integer items need a UCUM unit; other items must not have one. options only for choice. Use a code only if you are sure it is real; otherwise leave the item out.',
+      'Do not include id, version, status, origin, createdBy or any review field. Use no personal data. Make no claim that the form is clinically valid.'
+    ].join('\n');
+    var user = 'Draft a small form for this concept.\nSystem: ' + concept.system + '\nCode: ' + concept.code + '\nDisplay: ' + concept.display;
+    return [{ role: 'system', content: sys }, { role: 'user', content: user }];
+  }
+
+  function bad(code, message) { return { ok: false, error: { code: code, message: message } }; }
+
+  // The whole answer must be one JSON object (a single fenced block is tolerated). Prose around it is refused, never "repaired".
+  function parseDraftReply(t) {
+    var s = typeof t === 'string' ? t.trim() : '';
+    var m = /^```(?:json)?[ \t]*\n([\s\S]*?)\n```$/.exec(s);
+    if (m) s = m[1].trim();
+    if (!s) return bad('empty-answer', 'The model sent an empty answer.');
+    if (s.charAt(0) !== '{' || s.charAt(s.length - 1) !== '}') return bad('not-json-only', 'The model answer was not a single JSON object, so nothing was used.');
+    var o;
+    try { o = JSON.parse(s); } catch (e) { return bad('bad-json', 'The model answer was not valid JSON, so nothing was used.'); }
+    if (!o || typeof o !== 'object' || Array.isArray(o) || !Array.isArray(o.items) || !o.items.length) return bad('no-items', 'The model answer had no items.');
+    if (o.items.length > 12) return bad('too-many-items', 'The model answer had too many items for one small form.');
+    return { ok: true, draft: o };
+  }
+
+  function slug(v) { var x = String(v).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, ''); return 'llm-' + (x || 'draft'); }
+
+  // Only these fields come from the model (title, items). Everything else is set here, so a model cannot name a status, an origin, a reviewer or an id.
+  function makeDraftSpec(draft, concept, createdBy, model) {
+    var title = typeof draft.title === 'string' && draft.title.trim() ? draft.title.trim().slice(0, 120) : concept.display;
+    return {
+      id: slug(concept.display), title: title, version: 1, createdBy: trim(createdBy), origin: 'llm',
+      source: 'LLM draft (' + model + ' via OpenRouter), not reviewed', contextConcepts: [concept.system + '|' + concept.code], items: draft.items
+    };
+  }
+
+  function reasons(list) {
+    return (Array.isArray(list) ? list : []).slice(0, 20).map(function (e) {
+      if (typeof e === 'string') return e;
+      return e && typeof e.message === 'string' ? (typeof e.path === 'string' ? e.path + ': ' : '') + e.message : 'A check failed.';
+    });
+  }
+
+  function draftForm(o) {
+    var opt = o || {};
+    if (!validConcept(opt.concept)) return Promise.resolve(bad('no-concept', 'Choose a concept first.'));
+    if (!trim(opt.createdBy)) return Promise.resolve(bad('created-by-required', 'Enter your name first: a draft needs a named author.'));
+    var settings = opt.settings || {};
+    return askModel({ fetch: opt.fetch, settings: settings, messages: buildDraftMessages(opt.concept), maxTokens: 1800, timeoutMs: 90000 }).then(function (r) {
+      if (!r.ok) return r;
+      var p = parseDraftReply(r.text);
+      if (!p.ok) return p;
+      var spec = makeDraftSpec(p.draft, opt.concept, opt.createdBy, settings.model);
+      return Promise.resolve().then(function () {
+        return opt.fetch('/authoring/build', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(spec) });
+      }).then(function (res) {
+        return res.text().then(function (body) {
+          var j = null;
+          try { j = JSON.parse(body); } catch (e) { j = null; }
+          if (res.status === 200 && j && j.form && typeof j.form === 'object') {
+            if (j.form.origin !== 'llm' || j.form.status !== 'draft') return bad('unexpected-form', 'The server returned a form that is not an LLM draft, so it was not used.');
+            return { ok: true, form: j.form };
+          }
+          if (res.status === 404) return bad('authoring-off', 'Authoring is off. Start the server with --allow-authoring.');
+          if (res.status === 422 && j && j.error) return { ok: false, error: { code: 'refused', message: 'The checks refused the draft. Nothing was saved.', errors: reasons(j.error.errors) } };
+          return bad('build-failed', 'The server could not check the draft.');
+        });
+      }).catch(function () { return bad('unreachable', 'Cannot reach the VCF server.'); });
+    });
+  }
+
+  function saveDraft(fetchFn, form) {
+    if (typeof fetchFn !== 'function' || !form || typeof form.id !== 'string' || form.origin !== 'llm' || form.status !== 'draft') return Promise.resolve(bad('not-a-draft', 'Only an LLM draft can be saved from this page.'));
+    return Promise.resolve().then(function () {
+      return fetchFn('/authoring/forms/' + encodeURIComponent(form.id), { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) });
+    }).then(function (res) {
+      return res.text().then(function (body) {
+        var j = null;
+        try { j = JSON.parse(body); } catch (e) { j = null; }
+        if (res.status === 200 && j && typeof j.saved === 'string') return { ok: true, saved: j.saved };
+        if (res.status === 404) return bad('authoring-off', 'Authoring is off. Start the server with --allow-authoring.');
+        if (j && j.error && typeof j.error.message === 'string') return { ok: false, error: { code: 'save-refused', message: 'The draft was not saved: ' + j.error.message, errors: reasons(j.error.errors) } };
+        return bad('save-failed', 'The draft was not saved.');
+      });
+    }).catch(function () { return bad('unreachable', 'Cannot reach the VCF server.'); });
+  }
+
+  function createDraftApp(o) {
+    var doc = o.doc, fetchFn = o.fetch, storage = o.storage === undefined ? null : o.storage, dtoken = 0, concept = null, form = null;
+    function el(id) { return doc.getElementById(id); }
+    function say(msg, isBad) { var s = el('d-status'); if (s) { s.textContent = msg; if (s.classList) { if (isBad) s.classList.add('err'); else s.classList.remove('err'); } } }
+    function showErrors(list) {
+      var ul = el('d-errors'); ul.textContent = '';
+      (list || []).forEach(function (m) { var li = doc.createElement('li'); li.textContent = m; ul.appendChild(li); });
+    }
+    function reset() { form = null; el('d-preview').textContent = ''; showErrors([]); }
+    function onSearch() {
+      var mine = ++dtoken, q = trim(el('d-q').value), ul = el('d-results');
+      ul.textContent = '';
+      return Promise.resolve().then(function () { return fetchFn('/authoring/concepts?q=' + encodeURIComponent(q)); }).then(function (res) {
+        return res.text().then(function (body) {
+          if (mine !== dtoken) return;
+          if (res.status === 404) { say('Authoring is off. Start the server with --allow-authoring.', true); return; }
+          var j = null; try { j = JSON.parse(body); } catch (e) { j = null; }
+          if (res.status !== 200 || !j || !Array.isArray(j.concepts)) { say('The concept search failed.', true); return; }
+          if (!j.concepts.length) { var none = doc.createElement('li'); none.textContent = 'No concept found in the demo list.'; ul.appendChild(none); return; }
+          j.concepts.forEach(function (c) {
+            if (!validConcept(c)) return;
+            var li = doc.createElement('li'), b = doc.createElement('button');
+            li.textContent = c.display + ' (' + c.code + ') ';
+            b.textContent = 'Use'; b.type = 'button';
+            b.addEventListener('click', function () { concept = { system: c.system, code: c.code, display: c.display }; reset(); el('d-chosen').textContent = 'Chosen: ' + c.display + ' (' + c.code + ')'; say('', false); });
+            li.appendChild(b); ul.appendChild(li);
+          });
+        });
+      }).catch(function () { if (mine === dtoken) say('Cannot reach the VCF server.', true); });
+    }
+    function onGo() {
+      var mine = ++dtoken; reset();
+      say('Asking the model…', false);
+      return draftForm({ fetch: fetchFn, settings: loadSettings(storage), concept: concept, createdBy: el('d-by').value }).then(function (r) {
+        if (mine !== dtoken) return;   // a newer draft click wins; an old answer is dropped
+        if (!r.ok) { say(r.error.message, true); showErrors(r.error.errors); return; }
+        form = r.form; el('d-preview').textContent = JSON.stringify(r.form, null, 2);
+        say('The draft passes the checks. Not saved. Read it before you save: codes are not verified against a terminology source.', false);
+      });
+    }
+    function onSave() {
+      var mine = ++dtoken;
+      if (!form) { say('Draft a form first.', true); return Promise.resolve(); }
+      return saveDraft(fetchFn, form).then(function (r) {
+        if (mine !== dtoken) return;
+        if (r.ok) say('Saved ' + r.saved + ' (origin llm, draft, not reviewed).', false); else { say(r.error.message, true); showErrors(r.error.errors); }
+      });
+    }
+    function start() {
+      var ids = ['d-q', 'd-search', 'd-results', 'd-chosen', 'd-by', 'd-go', 'd-save', 'd-status', 'd-errors', 'd-preview'];
+      for (var i = 0; i < ids.length; i++) if (!el(ids[i])) return false;
+      el('d-search').addEventListener('click', onSearch); el('d-go').addEventListener('click', onGo); el('d-save').addEventListener('click', onSave);
+      return true;
+    }
+    return { start: start, onSearch: onSearch, onGo: onGo, onSave: onSave };
+  }
+
+  return { OR_URL: OR_URL, KEY_NAME: KEY_NAME, MODEL_NAME: MODEL_NAME, cleanKey: cleanKey, cleanModel: cleanModel, checkSettings: checkSettings, loadSettings: loadSettings, saveSettings: saveSettings, clearSettings: clearSettings, describeSettings: describeSettings, askModel: askModel, testConnection: testConnection, createLlmApp: createLlmApp, buildDraftMessages: buildDraftMessages, parseDraftReply: parseDraftReply, makeDraftSpec: makeDraftSpec, draftForm: draftForm, saveDraft: saveDraft, createDraftApp: createDraftApp };
 });

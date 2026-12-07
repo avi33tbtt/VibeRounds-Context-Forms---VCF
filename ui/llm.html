@@ -14,7 +14,8 @@ fieldset{border:1px solid var(--line);border-radius:6px;margin:0 0 1rem;min-widt
 label{display:block;margin:.4rem 0}
 input{display:block;width:100%;font:inherit;padding:.35rem}
 button{font:inherit;padding:.35rem .75rem;margin:.25rem .25rem .25rem 0}
-p,li{overflow-wrap:anywhere}
+p,li,pre{overflow-wrap:anywhere}
+pre{white-space:pre-wrap;border:1px solid var(--line);padding:.5rem}
 .mut{color:var(--mut);font-size:.9rem}
 .err{color:var(--err)}
 input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
@@ -34,6 +35,20 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-of
 </fieldset>
 <p id="llm-summary"></p>
 <p id="llm-status" role="status" aria-live="polite"></p>
+<fieldset><legend>Draft a form with AI</legend>
+<p class="mut">The model sees only the concept you choose. The draft goes through the same checks as a form built by hand, is marked origin "llm" and "draft", and is saved only when you press Save. Codes are not verified against a terminology source: read it first.</p>
+<label>Search the demo concepts <input id="d-q" type="search"></label>
+<button id="d-search" type="button">Search</button>
+<ul id="d-results"></ul>
+<p id="d-chosen">No concept chosen.</p>
+<label>Your name (the draft's author) <input id="d-by" autocomplete="off"></label>
+<button id="d-go" type="button">Draft form</button>
+<button id="d-save" type="button">Save draft</button>
+<p>Saving replaces any draft with the same id. Needs the server started with --allow-authoring.</p>
+<p id="d-status" role="status" aria-live="polite"></p>
+<ul id="d-errors" class="err"></ul>
+<pre id="d-preview"></pre>
+</fieldset>
 </main>
 <script src="/ui/llm.js"></script>
 </body>
