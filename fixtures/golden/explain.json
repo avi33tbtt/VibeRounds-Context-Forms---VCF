@@ -1,0 +1,157 @@
+{
+  "note": "Golden output of src/runtime/explain.js (T-063). Draft / synthetic. Regenerate on purpose with: node src/runtime/explain.js --write",
+  "cases": [
+    {
+      "name": "fever, temperature not on file",
+      "input": {
+        "matched": [
+          "http://snomed.info/sct|386661006"
+        ],
+        "missing": [
+          "http://loinc.org|8310-5"
+        ],
+        "formId": "body-temperature",
+        "demo": false
+      },
+      "text": "Recorded: Fever. Not on file: Body temperature. Consider the form \"body-temperature\" (available)."
+    },
+    {
+      "name": "diabetes, HbA1c not on file",
+      "input": {
+        "matched": [
+          "http://snomed.info/sct|44054006"
+        ],
+        "missing": [
+          "http://loinc.org|4548-4"
+        ],
+        "formId": "hba1c",
+        "demo": false
+      },
+      "text": "Recorded: Diabetes mellitus type 2. Not on file: Hemoglobin A1c/Hemoglobin.total in Blood. Consider the form \"hba1c\" (available)."
+    },
+    {
+      "name": "hypertension, old reading found",
+      "input": {
+        "matched": [
+          "http://snomed.info/sct|38341003",
+          "http://loinc.org|8480-6"
+        ],
+        "missing": [],
+        "formId": "blood-pressure",
+        "demo": false
+      },
+      "text": "Recorded: Hypertensive disorder, Systolic blood pressure. Consider the form \"blood-pressure\" (available)."
+    },
+    {
+      "name": "two triggers, two missing",
+      "input": {
+        "matched": [
+          "http://snomed.info/sct|44054006",
+          "http://snomed.info/sct|38341003"
+        ],
+        "missing": [
+          "http://loinc.org|8462-4",
+          "http://loinc.org|8480-6"
+        ],
+        "formId": "blood-pressure",
+        "demo": false
+      },
+      "text": "Recorded: Diabetes mellitus type 2, Hypertensive disorder. Not on file: Diastolic blood pressure, Systolic blood pressure. Consider the form \"blood-pressure\" (available)."
+    },
+    {
+      "name": "demo (draft or proposed relationship)",
+      "input": {
+        "matched": [
+          "http://snomed.info/sct|386661006"
+        ],
+        "missing": [
+          "http://loinc.org|8310-5"
+        ],
+        "formId": "body-temperature",
+        "demo": true
+      },
+      "text": "DEMO (relationship not reviewed): Recorded: Fever. Not on file: Body temperature. Consider the form \"body-temperature\" (available)."
+    },
+    {
+      "name": "unknown codes show the code",
+      "input": {
+        "matched": [
+          "http://snomed.info/sct|1000001"
+        ],
+        "missing": [
+          "http://loinc.org|0000-0",
+          "http://www.nlm.nih.gov/research/umls/rxnorm|0"
+        ],
+        "formId": "some-form",
+        "demo": false
+      },
+      "text": "Recorded: 1000001. Not on file: 0000-0, 0. Consider the form \"some-form\" (available)."
+    },
+    {
+      "name": "five matched are all named",
+      "input": {
+        "matched": [
+          "http://snomed.info/sct|1000001",
+          "http://snomed.info/sct|1000002",
+          "http://snomed.info/sct|1000003",
+          "http://snomed.info/sct|1000004",
+          "http://snomed.info/sct|1000005"
+        ],
+        "missing": [],
+        "formId": "body-temperature",
+        "demo": false
+      },
+      "text": "Recorded: 1000001, 1000002, 1000003, 1000004, 1000005. Consider the form \"body-temperature\" (available)."
+    },
+    {
+      "name": "seven matched are cut after five",
+      "input": {
+        "matched": [
+          "http://snomed.info/sct|1000001",
+          "http://snomed.info/sct|1000002",
+          "http://snomed.info/sct|1000003",
+          "http://snomed.info/sct|1000004",
+          "http://snomed.info/sct|1000005",
+          "http://snomed.info/sct|1000006",
+          "http://snomed.info/sct|1000007"
+        ],
+        "missing": [],
+        "formId": "body-temperature",
+        "demo": false
+      },
+      "text": "Recorded: 1000001, 1000002, 1000003, 1000004, 1000005 and 2 more. Consider the form \"body-temperature\" (available)."
+    },
+    {
+      "name": "seven missing are cut after five",
+      "input": {
+        "matched": [
+          "http://snomed.info/sct|386661006"
+        ],
+        "missing": [
+          "http://loinc.org|1000",
+          "http://loinc.org|1001",
+          "http://loinc.org|1002",
+          "http://loinc.org|1003",
+          "http://loinc.org|1004",
+          "http://loinc.org|1005",
+          "http://loinc.org|1006"
+        ],
+        "formId": "body-temperature",
+        "demo": false
+      },
+      "text": "Recorded: Fever. Not on file: 1000, 1001, 1002, 1003, 1004 and 2 more. Consider the form \"body-temperature\" (available)."
+    },
+    {
+      "name": "longest form id",
+      "input": {
+        "matched": [
+          "http://snomed.info/sct|386661006"
+        ],
+        "missing": [],
+        "formId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "demo": true
+      },
+      "text": "DEMO (relationship not reviewed): Recorded: Fever. Consider the form \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" (available)."
+    }
+  ]
+}

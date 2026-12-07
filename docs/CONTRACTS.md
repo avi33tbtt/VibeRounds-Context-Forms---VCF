@@ -165,7 +165,7 @@ The result object of the runtime. Transient: it has no `checksum` and is never s
 | `demo` | boolean. Must be `false` for `reviewed`, `true` otherwise |
 | `text` | 1 to 1000 characters. A demo text must start with `DEMO (relationship not reviewed): ` |
 
-"Insufficient context" is **not** a suggestion. The runtime (T-062) returns it as a separate result with no form. Order-like verbs in `text` are checked by T-063.
+"Insufficient context" is **not** a suggestion. The runtime (T-062) returns it as a separate result with no form. The wording is fixed by `src/runtime/explain.js` (T-063, F-030): `[DEMO label]Recorded: <found>. [Not on file: <missing>. ]Consider the form "<id>" (available).` A word-list check keeps order-like verbs out (tests only).
 
 ## Suggestion runtime (T-062)
 
@@ -204,7 +204,7 @@ A relationship fires only if all of these hold, checked in this order:
 
 `status` is `insufficient-context` when the context is unusable (not a resolved context, several patients, not a Bundle), or when nothing was suggested and there is at least one gap (a condition with no SNOMED CT code, or a `when` that could not be decided). An empty record is plain `ok` with no suggestions. With at least one suggestion the status is `ok` and the gaps are still listed.
 
-There is **no implicit suppression**: a form already completed suppresses a suggestion only through `not(form-completed ...)` in the relationship's own `when`. The `text` is a minimal placeholder; T-063 owns the wording.
+There is **no implicit suppression**: a form already completed suppresses a suggestion only through `not(form-completed ...)` in the relationship's own `when`. The `text` comes from `explain` in `src/runtime/explain.js`; its exact output is pinned by `fixtures/golden/explain.json`.
 
 ## Checksum
 

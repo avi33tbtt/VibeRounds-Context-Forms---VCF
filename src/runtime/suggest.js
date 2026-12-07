@@ -25,18 +25,17 @@
 //    a `when` that could not be decided). Never "nothing to suggest" in that case.
 //  - There is no implicit suppression: a form already completed is suppressed only by a `not(form-completed ...)` in the relationship's own `when`.
 // Leaf semantics are in docs/CONTRACTS.md (the `when` grammar section) and DECISIONS.md F-029.
-// Wording of `text` is a minimal placeholder: T-063 owns the explanation text and its tests.
+// The wording of `text` lives in ./explain.js (T-063): "consider / available", never an order; golden file and order-word check there.
 // Self-test:  node src/runtime/suggest.js --selftest
 const S = require('../forms/schema');
 const R = require('../relationships/schema');
 const W = require('../relationships/when');
-const T = require('../terminology');
 const { resolveContext, toMs } = require('./context');
+const { explain } = require('./explain');
 
 const DAY = 86400000;
 const CMP = { lt: (a, b) => a < b, lte: (a, b) => a <= b, gt: (a, b) => a > b, gte: (a, b) => a >= b, eq: (a, b) => a === b, ne: (a, b) => a !== b };
 const FORM_STATUSES = ['draft', 'reviewed', 'released', 'retired'];
-const MAX_LISTED = 5;
 
 const isObj = S.kit.isObj;
 const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
@@ -187,20 +186,6 @@ function pickForm(forms, ref, demo) {
   const ok = all.filter(f => !blocked(f, demo));
   if (!ok.length) return { problem: `form "${ref.id}" has no usable version: ${blocked(all[0], demo)}` };
   return { version: Math.max(...ok.map(f => f.version)) };
-}
-
-// ---- text (placeholder wording; T-063 owns it) --------------------------------------------------------------------------
-function display(id) { const p = S.parseConceptId(id); const c = p ? T.lookup(id) : null; return c ? c.display : p ? p.code : id; }
-function listText(ids) {
-  const names = ids.map(display), shown = names.slice(0, MAX_LISTED).join(', ');
-  return names.length > MAX_LISTED ? `${shown} and ${names.length - MAX_LISTED} more` : shown;
-}
-function explain({ matched, missing, formId, demo }) {
-  let t = `Recorded: ${listText(matched)}.`;
-  if (missing.length) t += ` Not on file: ${listText(missing)}.`;
-  t += ` Consider the form "${formId}" (available).`;
-  const label = demo ? R.DEMO_LABEL : '';
-  return label + (label.length + t.length > 1000 ? t.slice(0, 1000 - label.length - 3) + '...' : t);
 }
 
 // ---- main -------------------------------------------------------------------------------------------------------------
@@ -609,7 +594,9 @@ function selftest() {
   assert.strictEqual(r.suggestions[0].text, 'Recorded: 1000001, 1000002, 1000003, 1000004, 1000005 and 2 more. Consider the form "body-temperature" (available).');
   r = run(mkctx({ triggers: [FEVER] }), [mkS('d1', 'proposed')], { forms: FORMS, demo: true });
   assert.strictEqual(r.suggestions[0].text, 'DEMO (relationship not reviewed): Recorded: Fever. Consider the form "body-temperature" (available).');
-  for (const s of [...fixtureResult['fever-no-temperature'].suggestions, ...fixtureResult['dm2-htn'].suggestions]) assert.ok(/Consider the form ".+" \(available\)\.$/.test(s.text), s.text);
+  const { orderLikeWords } = require('./explain');
+  for (const res of Object.values(fixtureResult)) for (const s of res.suggestions) { assert.ok(/Consider the form ".+" \(available\)\.$/.test(s.text), s.text); assert.deepStrictEqual(orderLikeWords(s.text), [], 'order-like words in: ' + s.text); }
+  for (const s of run(mkctx({ triggers: [FEVER] }), [mkS('d2', 'draft')], { forms: FORMS, demo: true }).suggestions) assert.deepStrictEqual(orderLikeWords(s.text), [], 'demo text is clear of order-like words');
 
   // 14. inputs are never mutated
   const ctxF = deepFreeze(feverCtx({ observations: { [TEMP]: ob(38, '2026-12-06') } }));
