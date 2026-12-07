@@ -17,6 +17,7 @@ const MODULES = [
   'src/forms/starters.js',      // T-032
   'src/forms/store.js',         // T-040
   'src/relationships/store.js', // T-050
+  'src/release/package.js',     // T-053
 ];
 
 let failed = 0;

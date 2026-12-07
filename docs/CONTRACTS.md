@@ -73,7 +73,19 @@ The unit that is released: forms and relationships together. In T-010 a package 
 | `relationships` | list of `{ id, version, checksum }`, one entry per relationship id, may be empty |
 | `checksum` | as for forms |
 
-What a release must also satisfy (every referenced form and relationship exists, is reviewed, matches its checksum; no `proposed` relationship) is T-053, not this contract.
+A package file is only written by `src/release/package.js` (T-053), to `released/packages/<id>/<version>.json` with status `released`, exclusively and read-only. Refs are sorted by id. Release rules (checked together, every blocker reported, nothing written if any):
+
+| Blocker | Meaning |
+| --- | --- |
+| `form-not-released`, `form-corrupt` | a listed form has no verified released file |
+| `relationship-proposed`, `relationship-draft` | the listed relationship is only a working copy |
+| `relationship-not-found`, `relationship-corrupt`, `relationship-retired`, `relationship-not-releasable` | no verified `reviewed` file, or it is retired or fails the release gate |
+| `relationship-superseded` | a higher reviewed or retired version of that relationship exists |
+| `form-not-in-package`, `form-version-mismatch` | a relationship's target form is not in the package (or is not released), or its pinned version differs |
+| `invalid-package` | fails this contract (empty forms, duplicate ids, bad ids or versions) |
+| `already-released`, `version-not-newer` | the package version exists, or is not higher than the latest released one |
+
+A released package stays valid when a relationship is retired later: it references immutable files by checksum.
 
 ## vcf/relationship/1 (T-012)
 

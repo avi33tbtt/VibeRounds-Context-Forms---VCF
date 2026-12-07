@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-053: package release (`src/release/package.js`): forms + reviewed relationships released together as an immutable, checksummed package; proposed relationships and unreleased forms block it.
 - T-050: relationship authoring (`src/relationships/store.js`): create proposed, update, promote to reviewed (immutable files), retire, revise, release gate, append-only audit.
 - T-040: form store (`src/forms/store.js`): drafts, immutable released versions, refuse overwrite, tamper verification.
 - T-032: starter forms (body temperature, HbA1c, blood pressure) built via the builder and stored as drafts in `forms/drafts/` (`src/forms/starters.js`).
