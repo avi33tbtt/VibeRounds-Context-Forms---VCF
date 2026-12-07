@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-072d1: Fill page shell: `ui/fill.html` (banner, file picker, four containers, exactly two scripts) and a placeholder `ui/fill.js` (`VCFFill.start` no-op); static guard and smoke test in `src/ui/ui-check.js` (13 rules, 23 deliberate violations), added to `npm test`; `docs/API.md`; decision F-037.
 - T-072c: `GET /ui/<name>` in the HTTP API (`src/server/app.js`): fixed allowlist (`fill.html`, `renderer.js`, `fill.js`), GET only, no traversal or listing, strict CSP (`default-src 'none'; script-src 'self'; connect-src 'self'; ...`), `nosniff`, `no-store`; new `uiDir` option; self-test section 1e and 15 deliberate mutations; `docs/API.md`; decision F-036.
 - T-072b: renderer initial values and notes (`ui/renderer.js`): `renderHtml`/`mount` accept `values` (initial control values, editable) and `notes` (escaped text under the label, `.vcf-note`); strict checks (`unknown-link-id`, `not-a-question`, `bad-values`, `bad-notes`, `bad-initial-value`); no options = byte-identical output; `ui/preview.html` regenerated; tests in `src/render/render-check.js`; decision F-032 addendum.
 - T-072a: `POST /prefill?formId=ID` in the HTTP API (`src/server/app.js`): simple prefill (T-071) of one form from a posted Bundle, source date and age on every value, in-progress response, read-only; shared `pickForm` helper; `docs/API.md`, `docs/PREFILL.md`.

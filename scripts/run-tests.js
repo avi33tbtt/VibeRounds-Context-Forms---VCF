@@ -25,6 +25,7 @@ const MODULES = [
   'src/runtime/safety.js',      // T-064
   'src/render/render-check.js', // T-036 (tests ui/renderer.js and the generated ui/preview.html)
   'src/runtime/prefill.js',     // T-071
+  'src/ui/ui-check.js',         // T-072d1 (static guard for ui/fill.html and ui/fill.js; later pieces add sections)
   'src/server/app.js',          // T-070 (HTTP API; starts temp servers on a loopback port chosen by the OS)
 ];
 
