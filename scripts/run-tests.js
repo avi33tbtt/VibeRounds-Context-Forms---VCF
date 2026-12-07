@@ -20,6 +20,7 @@ const MODULES = [
   'src/forms/versions.js',      // T-033 (new version of a released form, diff summary)
   'src/relationships/store.js', // T-050
   'src/relationships/review.js',// T-052b (command-line review)
+  'src/relationships/queries.js',// T-051 (graph queries, read-only)
   'src/release/package.js',     // T-053
   'src/runtime/bundle-check.js',// T-060
   'src/runtime/context.js',     // T-061
