@@ -32,7 +32,7 @@ Working name: **VCF** (Context Forms). Rename freely; the `vcf/` prefix in contr
 
 A small application with two jobs:
 
-1. **Create contextual elements as FHIR SDC forms.** A contextual element is a **terminology concept** (SNOMED CT, LOINC, ICD-10, RxNorm) and/or a **small FHIR SDC Questionnaire** whose items are bound to those concepts.
+1. **Create contextual elements as FHIR SDC forms.** A contextual element is a **terminology concept** (SNOMED CT, LOINC, RxNorm) and/or a **small FHIR SDC Questionnaire** whose items are bound to those concepts.
 2. **Map clinical relationships between them.** "Fever → suggests → Body temperature form." "Type 2 diabetes → suggests → HbA1c form." Each relationship is explicit, human-reviewed, versioned and explainable.
 
 Then the clinical context in a FHIR EMR can trigger the smallest relevant form, and the data captured flows (as FHIR) into the existing analytics apps.
@@ -97,7 +97,7 @@ FHIR EMR context  →  Relationship resolver  →  suggested SDC form(s)  →  f
 
 ### Item coding rule (from your 2026-12-06 spec)
 
-ICD-10 for diagnoses, LOINC for labs and measurements, RxNorm for drugs, SNOMED CT for everything else. Enforced by `mappings/item-kind-system.json` and the form validator. Because an EMR may send a diagnosis in ICD-10 *or* SNOMED, a relationship's trigger is a **set of codes (any system)**, not a single code.
+**SNOMED CT for diagnoses** (and everything else), LOINC for labs and measurements, RxNorm for drugs. **ICD is not used anywhere in VCF** (owner decision, 2026-12-07, F-023). Enforced by `mappings/item-kind-system.json` and the form validator. A relationship's trigger is still a **set of codes** (SNOMED CT, LOINC, RxNorm), not a single code, so one trigger can list several SNOMED concepts. A diagnosis an EMR sends only in a non-SNOMED code gives "insufficient context", never a guess.
 
 ### Relationship status (never mixed)
 
@@ -117,7 +117,7 @@ Questionnaire with typed items, `code`, `answerOption`, `enableWhen`, `required`
 
 ### Licensing
 
-LOINC: keep the notice in `NOTICE.md`. SNOMED CT: never commit a release; tiny demo subset plus a loader for your own licensed RF2. ICD-10 and RxNorm: demo subsets only. Renderer library licence checked in T-035.
+LOINC: keep the notice in `NOTICE.md`. SNOMED CT: never commit a release; tiny demo subset plus a loader for your own licensed RF2. RxNorm: demo subset only. Renderer library licence checked in T-035.
 
 ---
 
@@ -156,7 +156,8 @@ LOINC: keep the notice in `NOTICE.md`. SNOMED CT: never commit a release; tiny d
 - F-002: Scope is forms + relationships + SDC enablement only; analytics are consumed, never rebuilt.
 - F-003: A contextual element is a coded concept and/or a small SDC form; a form is a real SDC Questionnaire.
 - F-004: Only `reviewed` relationships suggest; suggestions are read-only; draft fires only in labelled demo mode.
-- F-005: Triggers are code sets (any system), so ICD-10 or SNOMED from the EMR both match.
+- F-005: Triggers are code sets of supported systems. (Changed by F-023: ICD-10 is no longer a supported system; the "ICD-10 or SNOMED both match" part is withdrawn.)
+- F-023 (T-020, owner change): diagnosis → SNOMED CT, not ICD. ICD-10 removed from the supported systems, item coding rule, demo content and examples; non-SNOMED diagnosis codes give "insufficient context". See DECISIONS.md.
 - F-006: Other repos are never edited; reused code goes to `vendor/` with provenance.
 - F-007: LLM drafts and proposes only; it is the last phase and never a runtime dependency.
 - F-008: v1 writes nothing to the EMR; output is suggestions, a QuestionnaireResponse and an extracted Bundle file.
@@ -186,8 +187,8 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 
 ### Phase 2: Terminology
 
-- [ ] **T-020 (M)** `src/terminology/`: lookup and text search over **demo subsets** for SNOMED CT, LOINC, ICD-10, RxNorm, plus a loader that reads your own licensed RF2 path and errors clearly if missing. Demo content for the first demonstrators: fever, type 2 diabetes, hypertension, body temperature, HbA1c (LOINC 4548-4), BP panel (85354-9, 8480-6, 8462-4). Verify every demo code against its source while building. *Done when:* lookups and search pass; every concept returns `{system, version}`.
-- [ ] **T-021 (S)** `mappings/item-kind-system.json` (diagnosis→ICD-10, lab/measurement→LOINC, drug→RxNorm, other→SNOMED CT) and a trigger-equivalence table so "fever" matches both its SNOMED and ICD-10 codes (F-005). *Done when:* selftest resolves a Condition in either system to the same trigger set.
+- [x] **T-020 (M)** `src/terminology/`: lookup and text search over **demo subsets** for SNOMED CT, LOINC, RxNorm (no ICD, F-023), plus a loader that reads your own licensed RF2 path and errors clearly if missing. Demo content for the first demonstrators: fever, type 2 diabetes, hypertension, body temperature, HbA1c (LOINC 4548-4), BP panel (85354-9, 8480-6, 8462-4). Verify every demo code against its source while building. *Done when:* lookups and search pass; every concept returns `{system, version}`.
+- [ ] **T-021 (S)** `mappings/item-kind-system.json` (done in T-011; diagnosis→SNOMED CT, lab/measurement→LOINC, drug→RxNorm, other→SNOMED CT) and a **trigger normaliser** (replaces the ICD/SNOMED equivalence table, F-023): resolve a FHIR Condition's codings to a trigger set using supported systems only; a Condition with no SNOMED coding gives "insufficient context". *Done when:* selftest resolves a SNOMED Condition to its trigger set and a Condition with only a non-SNOMED code to "insufficient context".
 
 ### Phase 3: Form authoring
 
@@ -264,6 +265,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-07 | T-020 + F-023 | pass | **Owner change: diagnosis → SNOMED CT, not ICD.** ICD-10 removed from `SYSTEMS` (`src/forms/schema.js`), `mappings/item-kind-system.json` (diagnosis→SNOMED), questionnaire selftest, `test-all-types` fixture (E11 → SNOMED 44054006), relationship example (ICD trigger dropped, re-sealed), `when.js` selftest, generated schemas, CONTRACTS, SDC-NOTES, NOTICE, README. New selftests refuse an ICD-10 concept and an ICD-10 item code. **T-020:** `src/terminology/index.js` (`lookup`, `search`, `demo`, `loadSnomedRf2`, `TerminologyError`) and `demo-subset.json` (10 concepts: fever, DM2, hypertension, body temperature, HbA1c, BP panel + systolic/diastolic, metformin, lisinopril). Search ranks exact, prefix, word, substring over display and synonyms. RF2 loader errors clearly and is tested on a tiny synthetic RF2 folder. Added to `npm test` (6/6). **Caveat: demo codes were NOT verified against SNOMED/LOINC/RxNorm sources (no access in this session); all are `unverified`.** T-020's "verify" sentence is only partly met: check codes before relying on them. T-021 rewritten (trigger normaliser instead of ICD equivalence). |
 | 2026-12-07 | T-013 | pass | `src/relationships/when.js` (`validateWhen`, `conceptsOf`, `formsOf`): closed grammar, leaves present/absent/value/age/recency/form-completed, combinators all/any/not. Selftest refuses 46 bad conditions and 56 forbidden-key checks (14 keys, leaf and top level, two letter cases), never mutates input, and checks the wiring: a free-form `when` in a relationship is refused by default. Relationship selftest updated (`bad-when` became `free-form-expression` / `not-object`; now 37 bad relationships). Added to `npm test` (5/5). F-022. |
 | 2026-12-07 | T-012 | pass | `src/relationships/schema.js` (`validateRelationship`, `validateSuggestion`, generated schemas), `docs/examples/relationship.json` (proposed, never a fake review) and `suggestion.json`, `docs/schemas/relationship|suggestion.schema.json`, CONTRACTS.md sections. Selftest refuses 35 bad relationships and 19 bad suggestions, each with the expected code, and checks schema drift; added to `npm test` (4/4). `schema.js` exports a shared `kit`; `gen-schemas.js` writes all 5 schemas. `when` is only "an object" until T-013. F-019 to F-021. |
 | 2026-12-07 | T-001 | pass | Scaffold: package.json, folders per §3, README, NOTICE, DECISIONS (F-001..F-008), CHANGES, .gitattributes, .gitignore, scripts/run-tests.js. `npm test` runs and passes (empty suite, 0/0). |

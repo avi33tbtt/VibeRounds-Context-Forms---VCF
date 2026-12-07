@@ -5,7 +5,7 @@
 
 VCF does two jobs:
 
-1. **Creates contextual elements as FHIR SDC forms**: coded concepts (SNOMED CT, LOINC, ICD-10, RxNorm) and small SDC Questionnaires whose items are bound to those concepts.
+1. **Creates contextual elements as FHIR SDC forms**: coded concepts (SNOMED CT, LOINC, RxNorm) and small SDC Questionnaires whose items are bound to those concepts.
 2. **Maps reviewed clinical relationships** between them ("Fever → suggests → Body temperature form"), versioned and explainable.
 
 Clinical context from a FHIR EMR can then trigger the smallest relevant form, and the captured data flows back out as a FHIR Bundle for the existing VibeRounds analytics apps.
@@ -14,7 +14,7 @@ VCF v1 is read-only toward the EMR: it returns suggestions and files, it never w
 
 ## Status
 
-See [`PLAN.md`](PLAN.md), the tracker. Current phase: Phase 0 (scaffold).
+See [`PLAN.md`](PLAN.md), the tracker. Current phase: Phase 2 (terminology).
 
 ## Run
 

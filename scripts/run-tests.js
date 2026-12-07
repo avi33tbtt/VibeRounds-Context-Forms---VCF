@@ -11,6 +11,7 @@ const MODULES = [
   'src/forms/questionnaire.js', // T-011
   'src/relationships/schema.js',// T-012
   'src/relationships/when.js',  // T-013
+  'src/terminology/index.js',   // T-020
 ];
 
 let failed = 0;

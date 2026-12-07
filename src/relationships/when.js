@@ -126,7 +126,7 @@ function selftest() {
   const combos = [
     { all: leaves.slice(0, 2) }, { any: leaves.slice(0, 2) }, { not: leaves[0] },
     { all: [{ any: [leaves[0], { not: leaves[1] }] }, leaves[2]] },
-    { all: [{ op: 'present', concept: 'http://hl7.org/fhir/sid/icd-10|R50.9' }, { not: { op: 'form-completed', formId: FORM, withinDays: 1 } }] },
+    { all: [{ op: 'present', concept: 'http://snomed.info/sct|386661006' }, { not: { op: 'form-completed', formId: FORM, withinDays: 1 } }] },
     deep(4), { all: Array.from({ length: 10 }, () => leaves[0]) }
   ];
   for (const x of combos) assert.deepStrictEqual(validateWhen(x).errors, [], 'combinator ' + JSON.stringify(x));

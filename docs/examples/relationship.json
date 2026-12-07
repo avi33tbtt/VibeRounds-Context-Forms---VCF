@@ -7,8 +7,7 @@
   "type": "suggests-form",
   "trigger": {
     "anyOf": [
-      "http://snomed.info/sct|386661006",
-      "http://hl7.org/fhir/sid/icd-10|R50.9"
+      "http://snomed.info/sct|386661006"
     ]
   },
   "form": {
@@ -24,5 +23,5 @@
     "source": "docs/examples (synthetic)"
   },
   "createdBy": "example-author",
-  "checksum": "sha256:e41019eb783dee4e24c00d34c8dda7c5f59e50f59496e11c7f576d2a8550fa2b"
+  "checksum": "sha256:773a5606908bf48d9b0b3ec531b8396c33c869f5a77abcd4d905f0ea140b9dba"
 }

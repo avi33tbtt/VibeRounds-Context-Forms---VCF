@@ -29,7 +29,7 @@ The SDC Implementation Guide URLs below were **confirmed on 2026-12-07 from HL7'
 
 ## VCF's own extension
 
-`urn:vcf:extension:item-kind` (`valueCode`: `diagnosis`, `lab`, `measurement`, `drug`, `other`). It is **not** from the IG. It declares what kind of thing an answerable item is, so the item coding rule can be checked (ICD-10 for diagnoses, LOINC for labs and measurements, RxNorm for drugs, SNOMED CT for everything else, from `mappings/item-kind-system.json`). Other systems ignore it. Decision F-015.
+`urn:vcf:extension:item-kind` (`valueCode`: `diagnosis`, `lab`, `measurement`, `drug`, `other`). It is **not** from the IG. It declares what kind of thing an answerable item is, so the item coding rule can be checked (SNOMED CT for diagnoses and everything else, LOINC for labs and measurements, RxNorm for drugs, from `mappings/item-kind-system.json`). Other systems ignore it. Decision F-015.
 
 ## What `src/forms/questionnaire.js` enforces (VCF v1)
 

@@ -45,7 +45,7 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "pattern": "^(http:\\/\\/snomed\\.info\\/sct|http:\\/\\/loinc\\.org|http:\\/\\/hl7\\.org\\/fhir\\/sid\\/icd-10|http:\\/\\/www\\.nlm\\.nih\\.gov\\/research\\/umls\\/rxnorm)\\|[^\\s|]{1,64}$"
+        "pattern": "^(http:\\/\\/snomed\\.info\\/sct|http:\\/\\/loinc\\.org|http:\\/\\/www\\.nlm\\.nih\\.gov\\/research\\/umls\\/rxnorm)\\|[^\\s|]{1,64}$"
       },
       "minItems": 1
     },
@@ -54,7 +54,7 @@
       "uniqueItems": true,
       "items": {
         "type": "string",
-        "pattern": "^(http:\\/\\/snomed\\.info\\/sct|http:\\/\\/loinc\\.org|http:\\/\\/hl7\\.org\\/fhir\\/sid\\/icd-10|http:\\/\\/www\\.nlm\\.nih\\.gov\\/research\\/umls\\/rxnorm)\\|[^\\s|]{1,64}$"
+        "pattern": "^(http:\\/\\/snomed\\.info\\/sct|http:\\/\\/loinc\\.org|http:\\/\\/www\\.nlm\\.nih\\.gov\\/research\\/umls\\/rxnorm)\\|[^\\s|]{1,64}$"
       }
     },
     "evidence": {

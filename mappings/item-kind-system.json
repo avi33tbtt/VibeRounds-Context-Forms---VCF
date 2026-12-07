@@ -2,7 +2,7 @@
   "format": "vcf/item-kind-system/1",
   "note": "Item coding rule (PLAN section 3). The primary code of a form item (item.code[0]) must come from the system mapped to the item's declared kind. Pulled forward from T-021 because T-011 needs it; T-021 still adds the trigger-equivalence table.",
   "kinds": {
-    "diagnosis": "http://hl7.org/fhir/sid/icd-10",
+    "diagnosis": "http://snomed.info/sct",
     "lab": "http://loinc.org",
     "measurement": "http://loinc.org",
     "drug": "http://www.nlm.nih.gov/research/umls/rxnorm",

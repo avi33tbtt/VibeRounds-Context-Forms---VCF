@@ -14,7 +14,6 @@ const crypto = require('crypto');
 const SYSTEMS = {
   snomed: 'http://snomed.info/sct',
   loinc: 'http://loinc.org',
-  icd10: 'http://hl7.org/fhir/sid/icd-10',
   rxnorm: 'http://www.nlm.nih.gov/research/umls/rxnorm'
 };
 const FORMATS = { concept: 'vcf/concept/1', form: 'vcf/form/1', package: 'vcf/package/1' };
@@ -253,6 +252,7 @@ function selftest() {
   const bad = [
     ['concept: missing code', validateConcept, concept, x => { delete x.code; }, 'missing-field'],
     ['concept: unknown system', validateConcept, concept, x => { x.system = 'http://example.org/made-up'; }, 'unknown-system'],
+    ['concept: ICD-10 is not a supported system (F-023)', validateConcept, concept, x => { x.system = 'http://hl7.org/fhir/sid/icd-10'; x.code = 'E11'; }, 'unknown-system'],
     ['concept: unknown status', validateConcept, concept, x => { x.status = 'approved'; }, 'unknown-status'],
     ['concept: code with a pipe', validateConcept, concept, x => { x.code = '83|10'; }, 'bad-code'],
     ['concept: id does not match system|code', validateConcept, concept, x => { x.id = 'http://loinc.org|0000-0'; }, 'id-mismatch'],

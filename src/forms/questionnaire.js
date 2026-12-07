@@ -244,6 +244,7 @@ function selftest() {
     ['not an R4 item type', 'temp', q => { item(q).type = 'number'; }, 'bad-item-type'],
     ['item type outside v1 (attachment)', 'temp', q => { item(q).type = 'attachment'; }, 'unsupported-item-type'],
     ['answerable item without code', 'temp', q => { delete item(q).code; }, 'code-required'],
+    ['ICD-10 item code refused (F-023)', 'temp', q => { item(q).code[0].system = 'http://hl7.org/fhir/sid/icd-10'; item(q).code[0].code = 'R50.9'; }, 'system-not-allowed'],
     ['code system not allowed', 'temp', q => { item(q).code[0].system = 'http://example.org/codes'; }, 'system-not-allowed'],
     ['code without code value', 'temp', q => { delete item(q).code[0].code; }, 'bad-coding'],
     ['lab item coded from SNOMED', 'a1c', q => { item(q).code[0].system = 'http://snomed.info/sct'; }, 'code-system-mismatch'],
@@ -289,7 +290,7 @@ function selftest() {
   assert.strictEqual(validateFormDeep(null).ok, false);
 
   // 4. the kinds mapping obeys the item coding rule from the plan
-  assert.deepStrictEqual(KINDS, { diagnosis: S.SYSTEMS.icd10, lab: S.SYSTEMS.loinc, measurement: S.SYSTEMS.loinc, drug: S.SYSTEMS.rxnorm, other: S.SYSTEMS.snomed });
+  assert.deepStrictEqual(KINDS, { diagnosis: S.SYSTEMS.snomed, lab: S.SYSTEMS.loinc, measurement: S.SYSTEMS.loinc, drug: S.SYSTEMS.rxnorm, other: S.SYSTEMS.snomed });
   assert.throws(() => loadKinds(path.join(root, 'package.json')), /unknown format/);
 
   // 5. the validator never changes its input

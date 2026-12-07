@@ -14,7 +14,6 @@ Every contract has a `format` field. Every object is closed: a field not listed 
 | --- | --- |
 | SNOMED CT | `http://snomed.info/sct` |
 | LOINC | `http://loinc.org` |
-| ICD-10 | `http://hl7.org/fhir/sid/icd-10` |
 | RxNorm | `http://www.nlm.nih.gov/research/umls/rxnorm` |
 
 A **concept id** is `<system URI>|<code>`, for example `http://loinc.org|8310-5`. A code has 1 to 64 characters, no whitespace and no `|`.

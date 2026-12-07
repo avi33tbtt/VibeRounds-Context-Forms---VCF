@@ -33,8 +33,8 @@
           ],
           "code": [
             {
-              "system": "http://hl7.org/fhir/sid/icd-10",
-              "code": "E11",
+              "system": "http://snomed.info/sct",
+              "code": "44054006",
               "display": "Diabetes present"
             }
           ]
