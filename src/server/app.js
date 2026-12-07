@@ -15,6 +15,8 @@
 //   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js), with a strict Content-Security-Policy (F-036)
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
+//   GET  /authoring/concepts?q=TEXT[&system=URI]   search the demo terminology (T-034)
+//   POST /authoring/build                 body: a form builder spec -> { form } or 422 with errors; writes nothing (T-034)
 //   POST /authoring/relationships         body: a creation spec -> relationships/drafts/<id>.json as "proposed" or "draft" (createRelationship, audited)
 //   There is no route that reviews, promotes, publishes, retires or releases anything (F-033).
 // Demo mode (--demo): draft forms and draft/proposed relationships are loaded too, and the runtime labels every such suggestion "DEMO (relationship not reviewed): " (F-004).
@@ -28,6 +30,8 @@ const path = require('path');
 const S = require('../forms/schema');
 const Q = require('../forms/questionnaire');
 const FS = require('../forms/store');
+const FB = require('../forms/builder');
+const T = require('../terminology/index.js');
 const RS = require('../relationships/store');
 const SG = require('../runtime/suggest');
 const CX = require('../runtime/context');
@@ -41,7 +45,7 @@ const MAX_BODY = 1000000;            // bytes accepted for a request body (a Bun
 const MAX_DRAIN = 10 * MAX_BODY;     // beyond this an over-long upload is cut off instead of drained
 const MAX_URL = 2000;
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
-const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
+const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8', 'builder.html': 'text/html; charset=utf-8', 'builder.js': 'text/javascript; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
 const UI_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
 const JSON_TYPE = /^application\/(?:fhir\+)?json\s*(?:;.*)?$/i;
 
@@ -235,6 +239,22 @@ function route(method, segs, ctx) {
   } };
 
   if (!allowAuthoring) return null;                       // authoring routes do not exist without the flag: an ordinary 404
+
+  if (n === 2 && a === 'authoring' && b === 'concepts') return { allow: ['GET'], authoring: true, run: async (req, url) => {   // T-034: search the demo terminology
+    const system = url.searchParams.get('system'), opts = system !== null ? { system } : {};
+    try { return { status: 200, body: { concepts: T.demo().search(url.searchParams.get('q') || '', opts) } }; }
+    catch (e) { if (e instanceof T.TerminologyError) throw new ApiError(400, e.code, e.message); throw e; }
+  } };
+
+  if (n === 2 && a === 'authoring' && b === 'build') return { allow: ['POST'], authoring: true, run: async req => {   // T-034: spec -> checked draft form; writes nothing
+    const spec = await readJson(req);
+    try { return { status: 200, body: { form: FB.buildForm(spec) } }; }
+    catch (e) {
+      if (e instanceof FB.BuilderError) throw new ApiError(422, e.code, e.message, { errors: e.errors });
+      if (e instanceof T.TerminologyError) throw new ApiError(400, e.code, e.message);
+      throw e;
+    }
+  } };
 
   if (n === 3 && a === 'authoring' && b === 'forms') return { allow: ['PUT'], authoring: true, run: async req => {
     needSlug(c);
@@ -619,7 +639,7 @@ async function selftest() {
       for (const bad of ['', 5, null, {}]) assert.throws(() => createServer({ uiDir: bad }), TypeError, 'uiDir ' + JSON.stringify(bad));
       const code = src.replace(/\/\/.*$/gm, '');
       assert.ok(/script-src 'self'/.test(UI_CSP) && !/unsafe-eval|unsafe-inline'?\s*[;]?[^;]*script-src/.test(UI_CSP) && !/script-src[^;]*unsafe/.test(UI_CSP) && !/https?:|\*/.test(UI_CSP), 'the CSP allows only own scripts and no remote origin');
-      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['fill.html', 'fill.js', 'renderer.js'], 'the allowlist is exactly these three names');
+      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['builder.html', 'builder.js', 'fill.html', 'fill.js', 'renderer.js'], 'the allowlist is exactly these five names');
       assert.ok(!/readdirSync\([^)]*uiDir|createReadStream|readFileSync\([^)]*(?:req|url|segs)/.test(code), 'no directory listing and no file read from a request value');
       assert.deepStrictEqual(snapshot(uroot), ubefore, 'serving files changes nothing in the store'); assert.deepStrictEqual(snapshot(uiTmp), uisnap, 'serving files changes nothing in the ui folder');
     } finally { for (const x of [real, fake, none, withAuth]) await new Promise(rs => x.close(rs)); }

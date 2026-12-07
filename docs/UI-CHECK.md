@@ -48,7 +48,24 @@ Step 8 uses the proposed demo relationship `relationships/drafts/dm2-hba1c.json`
 
 ## Form builder (T-034)
 
-(not written yet)
+**Use a scratch folder.** Saving a new draft into the repo's `forms/drafts/` makes `npm test` fail, because the starter-form test expects exactly the three starters there.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 1 | `node src/server/app.js --allow-authoring --demo --root ../vcf-scratch`, open `http://127.0.0.1:8080/ui/builder.html` | Page with the prototype banner. |
+| 2 | Form: id `body-temperature`, title `Body temperature`, version `1`, your name | |
+| 3 | Search `temperature`, press **Use** on LOINC `8310-5` | Code, system, text and kind `measurement` are filled in. |
+| 4 | Item id `body-temperature`, type `decimal`, tick Required, leave the unit empty, **Add item**, **Check and preview** | An error naming item "body-temperature" and the missing unit. No preview. |
+| 5 | **Remove** the item, repeat step 3, enter unit `Cel`, add it again, **Check and preview** | "The form passes the checks. Not saved." and the form JSON. |
+| 6 | **Save draft** | "Saved forms/drafts/body-temperature.json"; the file is in the scratch folder. |
+| 7 | Add a `boolean` item (kind `other`, any code), then a `string` item shown only when the boolean `=` `true`; **Check and preview** | The JSON has `enableWhen` with `answerBoolean: true`. |
+| 8 | Add a `choice` item (kind `other`) with options `a = Alpha` and `b = Beta`; **Check and preview** | The JSON has two `answerOption` entries. |
+| 9 | Restart without `--allow-authoring`, press **Search** after typing | "Authoring is off. Start the server with --allow-authoring." |
+| 10 | Narrow the window to about 390 px | No sideways scrolling. |
+
+| Date | Browser | By | Steps passed | Notes |
+| --- | --- | --- | --- | --- |
+| (not run yet) | | | | |
 
 ## Relationship mapper (T-052)
 
