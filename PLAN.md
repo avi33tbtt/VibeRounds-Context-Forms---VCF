@@ -1,0 +1,289 @@
+# VCF: VibeRounds Context Forms — PLAN & TRACKER
+
+> **This file is the tracker.** Claude reads it, does the next task, ticks it, and hands back a zip. Prototype. Synthetic data only. Not for clinical use. No patient data, ever.
+
+Working name: **VCF** (Context Forms). Rename freely; the `vcf/` prefix in contract formats follows the name.
+
+---
+
+## 0. HOW TO USE THIS FILE (instructions for Claude, and for you)
+
+**You (Avi) say:** `do next` (or `run tests`, or `do task T-012`)
+
+**Claude must, every session, in this order:**
+
+1. **Clone first.** Clone this repo and every repo in §2 marked "needed now" (shallow: `git clone --depth 1 <url>`). If a clone fails, say so and stop; do not guess file contents.
+2. **Read this file**, then `DECISIONS.md` and `CHANGES.md` (if present).
+3. **Pick the next task:** the first unticked task in the **Fast-track order (§7A)**, or if §7A is empty, the first unticked task in §7 (or the one you named). Do only that task.
+4. **Size check.** Each task is `S` (small) or `M` (medium). Never do more than `M` in one session. If it turns out bigger, split it (`T-012a`, `T-012b`), tick nothing, deliver only what is finished, and tell you.
+5. **Do the work** under the rules in §4.
+6. **Run the task's own check** (the "Done when" line). Report pass/fail honestly. Do not tick a task whose check failed.
+7. **Update this file:** tick `[x]`, add a line under §8 Log, add any new decision to §6 and `DECISIONS.md`.
+8. **Deliver a zip of only the changed/new files** (paths relative to repo root, including this PLAN.md), then **ask: "Run tests, or do next?"**
+9. Stop. Do not start the next task unasked.
+
+**You then:** unzip over the repo root, commit, push, and reply `do next` or `run tests`.
+
+**If limits are tight:** reply `do next small` and Claude picks the next `S` task.
+
+---
+
+## 1. GOAL
+
+A small application with two jobs:
+
+1. **Create contextual elements as FHIR SDC forms.** A contextual element is a **terminology concept** (SNOMED CT, LOINC, ICD-10, RxNorm) and/or a **small FHIR SDC Questionnaire** whose items are bound to those concepts.
+2. **Map clinical relationships between them.** "Fever → suggests → Body temperature form." "Type 2 diabetes → suggests → HbA1c form." Each relationship is explicit, human-reviewed, versioned and explainable.
+
+Then the clinical context in a FHIR EMR can trigger the smallest relevant form, and the data captured flows (as FHIR) into the existing analytics apps.
+
+```
+FHIR EMR context  →  Relationship resolver  →  suggested SDC form(s)  →  fill / prefill
+(Condition, Obs…)    (reviewed relationships    (small Questionnaire)     ↓
+                      only, deterministic)                          QuestionnaireResponse
+                                                                         ↓ extract
+                                              analytics apps  ←  FHIR Bundle (Observation…)
+```
+
+**Scope line (decided by owner, 2026-12-07):** forms + relationships + SDC enablement is enough. Analytics, cohort views, patient graph and the Marketplace already exist in sibling repos; VCF feeds them, it does not rebuild them.
+
+**Not goals:** a new analytics engine; a full EHR; writing to the EMR (v1 returns suggestions and files, it never writes); AI-decided clinical relationships; full SDC server conformance in v1.
+
+---
+
+## 2. REPOSITORIES
+
+### 2a. What exists today (checked from the public repos on 2026-12-07)
+
+| Repo | State | What VCF takes from it |
+| --- | --- | --- |
+| `VibeRounds-Clinical-Connectome-VCC-FHIR` | **Scaffold + foundations.** Done: contracts (concept/edge/signal-rule), edge class rules, Marketplace reader, package nodes. **Not built:** terminology loaders, FHIR extraction, resolver, signal engine, API, explorer UI (only a deploy stub). | Contract and review-state patterns, `when` condition grammar, immutable-release rule, vendoring script. Ideas, not runtime. |
+| `Vibe-Rounds---Marketplace` | Store in `ccis-market/1` format: 28 CCIS entries plus FHIR case/cohort packages, all draft and synthetic. No form artefact type. | Index/checksum layout for later publishing. |
+| `VibeRounds-Case-Based-Clinical-Analytics-App` and `VibeRounds-Clinical-Analytics-App` | Working apps with FHIR import (per your tracker notes). | The target consumers: VCF's extracted Bundle must import cleanly. |
+| `Vibe-Rounds---CCIS`, `---Clinical-Intelligence-Studio`, `---EMR-Enhancer-App` | Not re-read for this plan. | Read in T-002 before anything is copied. |
+
+**Honest gap:** the thing nobody has built yet is the middle: **concept-bound SDC form authoring, relationship authoring/review, and the suggestion runtime.** That is all of VCF. Everything else is reuse.
+
+### 2b. Repo table
+
+| Repo | Role | Needed |
+| --- | --- | --- |
+| this repo (new, name your choice) | Output goes here | always |
+| https://github.com/avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR | Contracts, grammar, vendor script, review-state ideas | now |
+| https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App | FHIR import (`import-core.js`), patient graph; consumer | now |
+| https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App | Cohort FHIR import; consumer | now |
+| https://github.com/avi33tbtt/Vibe-Rounds---Marketplace | Index/checksum layout; later publish target | later (Phase 9) |
+| https://github.com/avi33tbtt/Vibe-Rounds---Clinical-Intelligence-Studio | Publishing conventions, `DECISIONS.md` | read-only reference |
+| https://github.com/avi33tbtt/Vibe-Rounds---CCIS | Native format | read-only reference |
+| https://github.com/avi33tbtt/Vibe-Rounds---EMR-Enhancer-App | EMR-side pathway/form ideas | read-only reference |
+
+**Claude: copy ideas and small modules; never edit other repos. A reused file is copied into `vendor/` with a header giving source repo, path and commit (same as VCC-FHIR V-009).**
+
+---
+
+## 3. ARCHITECTURE (proposed, confirm in T-002)
+
+- **Stack:** Node ≥ 18, plain JavaScript (CommonJS), no framework, no database in v1. Every module has `--selftest`; `npm test` runs them all. Static HTML UI served by a tiny Node server. Same style as the sibling apps.
+- **Storage v1:** versioned JSON files. Drafts in `forms/drafts/`, `relationships/drafts/`; released content in `released/<id>/<version>.json`. **A released file never changes; a change is a new version.**
+- **Folders:** `src/terminology/`, `src/forms/` (builder, validator), `src/relationships/`, `src/runtime/` (context, suggest, prefill, extract), `src/server/`, `ui/`, `fixtures/`, `mappings/`, `docs/`, `vendor/`.
+
+### The three objects
+
+| Object | What it is | Contract |
+| --- | --- | --- |
+| **Concept** | A coded term. Trigger side of a relationship. | `vcf/concept/1` |
+| **Form** | A **valid FHIR SDC Questionnaire** wrapped with governance metadata. Items carry codes. Small by design (one clinical interaction). | `vcf/form/1` |
+| **Relationship** | `concept(s) [+ conditions] → form`, with rationale, evidence, status. | `vcf/relationship/1` |
+
+### Item coding rule (from your 2026-12-06 spec)
+
+ICD-10 for diagnoses, LOINC for labs and measurements, RxNorm for drugs, SNOMED CT for everything else. Enforced by `mappings/item-kind-system.json` and the form validator. Because an EMR may send a diagnosis in ICD-10 *or* SNOMED, a relationship's trigger is a **set of codes (any system)**, not a single code.
+
+### Relationship status (never mixed)
+
+`draft` → `proposed` → `reviewed` → `retired`. **Only `reviewed` relationships may produce suggestions.** Origin is recorded: `human`, `llm`, or `import`. An `llm`-origin relationship can never be `reviewed` without a named human reviewer, evidence and context. **Co-occurrence of two concepts never creates a relationship.**
+
+### Suggestion safety (non-negotiable)
+
+Suggestions are read-only, deterministic and explainable: relationship id + version, matched inputs, missing inputs, evidence, review status. Wording is "consider / available", never an order. Unknown concepts give "insufficient context", never a guess. Draft relationships fire only in an explicit, labelled demo mode.
+
+### LLM boundary
+
+The LLM may **draft** forms and **propose** relationships. It never evaluates relationships at runtime, never marks anything reviewed, and every LLM output goes through the same validators as human output. LLM work is the last phase (10) so the product works without it.
+
+### SDC scope in v1
+
+Questionnaire with typed items, `code`, `answerOption`, `enableWhen`, `required`, units, identifiers/versions, and observation-based extraction. **Prefill** is a simple "same code in the Bundle" match and is *not* called `$populate`. No `calculatedExpression`/CQL in v1 (backlog). Exact SDC extension URLs are confirmed against the SDC IG inside T-011, not assumed.
+
+### Licensing
+
+LOINC: keep the notice in `NOTICE.md`. SNOMED CT: never commit a release; tiny demo subset plus a loader for your own licensed RF2. ICD-10 and RxNorm: demo subsets only. Renderer library licence checked in T-035.
+
+---
+
+## 4. RULES FOR EVERY TASK
+
+1. Synthetic data only. No real patient data.
+2. Every new module gets a `--selftest` and is added to `npm test`.
+3. Every JSON contract has a `"format": "vcf/<thing>/1"` field and a validator.
+4. Hand-offs state exactly which files changed. Zip contains only those.
+5. No silent scope growth. New ideas go to §9 Backlog.
+6. No clinical validity claims. Demo content is labelled "draft / synthetic".
+7. Prefer reuse (vendored with provenance) over rewriting.
+8. Record non-obvious choices in `DECISIONS.md` (`F-001`, `F-002`, …).
+9. A form is a valid SDC Questionnaire, not "JSON that resembles one". Preserve item codes, `linkId`s, answer definitions, `enableWhen`, identifiers and versions.
+10. No secrets in the repo; any LLM key comes from an environment variable.
+
+---
+
+## 5. CONTRACTS TO DEFINE (Phase 1)
+
+- `vcf/concept/1`: `{system, code, display, version, status}`; id = `system|code`.
+- `vcf/form/1`: `{format, id, version, status, title, contextConcepts[], questionnaire, origin, provenance, createdBy, reviewedBy?, checksum}`; `questionnaire` is the SDC resource.
+- `vcf/relationship/1`: `{format, id, version, status, origin, type, trigger{anyOf[system|code], when?}, form{id, version?}, context, rationale, evidence[], provenance, createdBy, reviewedBy?}`; `type` ∈ `suggests-form`, `next-form`.
+- `vcf/package/1`: `{id, version, forms[], relationships[], checksum, status}`; the unit that is released.
+- `vcf/suggestion/1`: result object `{formId, formVersion, relationshipId, relationshipVersion, matched[], missing[], evidence[], reviewState, text}`.
+
+`when` grammar (closed, declarative, no code execution; copied from VCC-FHIR's signal-rule grammar): code present, code absent, value comparison, age range, recency window, **form completed within window** (suppresses duplicate suggestions).
+
+---
+
+## 6. DECISIONS LOG
+
+(Claude appends here and in `DECISIONS.md`)
+
+- F-001: Node/CommonJS, JSON-file storage, no DB in v1 (matches sibling apps).
+- F-002: Scope is forms + relationships + SDC enablement only; analytics are consumed, never rebuilt.
+- F-003: A contextual element is a coded concept and/or a small SDC form; a form is a real SDC Questionnaire.
+- F-004: Only `reviewed` relationships suggest; suggestions are read-only; draft fires only in labelled demo mode.
+- F-005: Triggers are code sets (any system), so ICD-10 or SNOMED from the EMR both match.
+- F-006: Other repos are never edited; reused code goes to `vendor/` with provenance.
+- F-007: LLM drafts and proposes only; it is the last phase and never a runtime dependency.
+- F-008: v1 writes nothing to the EMR; output is suggestions, a QuestionnaireResponse and an extracted Bundle file.
+
+---
+
+## 7. TASK LIST
+
+Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done when" is the acceptance check.
+
+### Phase 0: Scaffold
+
+- [ ] **T-001 (S)** Repo scaffold: `package.json` (`vcf`, node>=18, `npm test`), folders from §3, `README.md` (prototype banner), `NOTICE.md`, `DECISIONS.md` (F-001 to F-008), `CHANGES.md`, `.gitattributes` (`* -text`), `.gitignore`. *Done when:* `npm test` runs and passes (empty suite).
+- [ ] **T-002 (S)** Read the "needed now" repos plus the three read-only ones and write `docs/REUSE-MAP.md`: per reusable file what it does, inputs/outputs, copy/skip/reference. Include exactly which FHIR resources and elements the case app and cohort app importers accept (this fixes the extraction target in T-074). *Done when:* every file listed has path + commit + decision, and the importer input shape is written down.
+- [ ] **T-003 (S)** Vendor chosen modules (candidates: `import-core.js`, VCC's vendor script and `when` grammar) with provenance headers and `vendor/PROVENANCE.json`. *Done when:* selftest verifies every vendored file against its sha256.
+
+### Phase 1: Contracts
+
+- [ ] **T-010 (M)** `docs/CONTRACTS.md`, JSON Schemas and `src/forms/schema.js` for concept, form, package. *Done when:* selftest accepts good fixtures and rejects ≥10 named bad cases (missing code, duplicate id, unknown status, bad checksum…).
+- [ ] **T-011 (M)** Questionnaire (SDC) validator: unique `linkId`; every answerable item has `code` from an allowed system and the system matches `item-kind-system.json`; `enableWhen` targets an existing `linkId`; `url`/`version`/`status` present; units on quantity items; SDC profile declared; confirm the exact SDC extension URLs from the IG and record them in `docs/SDC-NOTES.md`. *Done when:* selftest rejects ≥10 bad Questionnaires and accepts the starter forms.
+- [ ] **T-012 (M)** `vcf/relationship/1` and `vcf/suggestion/1` contracts and validator. Rules: `proposed`/`draft` cannot carry `reviewedBy`; `reviewed` needs reviewer, evidence and non-empty context; `llm` origin cannot be `reviewed` without a human reviewer; trigger must be non-empty. *Done when:* selftest covers each rule with ≥10 bad cases.
+- [ ] **T-013 (S)** `when` grammar validator (closed, no free-form code), including "form completed within window". *Done when:* selftest rejects any free-form expression.
+
+### Phase 2: Terminology
+
+- [ ] **T-020 (M)** `src/terminology/`: lookup and text search over **demo subsets** for SNOMED CT, LOINC, ICD-10, RxNorm, plus a loader that reads your own licensed RF2 path and errors clearly if missing. Demo content for the first demonstrators: fever, type 2 diabetes, hypertension, body temperature, HbA1c (LOINC 4548-4), BP panel (85354-9, 8480-6, 8462-4). Verify every demo code against its source while building. *Done when:* lookups and search pass; every concept returns `{system, version}`.
+- [ ] **T-021 (S)** `mappings/item-kind-system.json` (diagnosis→ICD-10, lab/measurement→LOINC, drug→RxNorm, other→SNOMED CT) and a trigger-equivalence table so "fever" matches both its SNOMED and ICD-10 codes (F-005). *Done when:* selftest resolves a Condition in either system to the same trigger set.
+
+### Phase 3: Form authoring
+
+- [ ] **T-030 (M)** `src/forms/builder.js`: create a form; add concept-bound items (decimal with unit, integer, boolean, date/dateTime, string, coded choice); required; `enableWhen`; output a deterministic SDC Questionnaire. *Done when:* same inputs → byte-identical output; output passes T-011.
+- [ ] **T-031 (S)** Coded answer options (inline codes only; no external ValueSet expansion in v1). *Done when:* choice item validates and renders in preview.
+- [ ] **T-032 (S)** **Starter forms**, hand-built through the builder: Body temperature, HbA1c, Blood pressure. Each is one small interaction. *Done when:* all three pass T-011 and are stored as drafts.
+- [ ] **T-033 (S)** Form versioning: editing a released form creates a new version; diff summary between versions. *Done when:* selftest covers add/remove/changed item.
+- [ ] **T-034 (M)** UI 1: **Form builder** screen: concept search, add item, set type/unit/options/enableWhen, JSON preview, save draft, validation messages inline. *Done when:* `docs/UI-CHECK.md` section passes (build the temperature form from scratch in the UI).
+- [ ] **T-035 (S)** Decide the **renderer**: evaluate NLM LHC-Forms against a minimal in-house renderer (licence, offline use with no CDN at runtime, SDC features covered, size). Record as F-009. *Done when:* DECISIONS entry with a short comparison and the chosen option.
+- [ ] **T-036 (M)** Integrate the chosen renderer (vendored with provenance if a library) for **preview and fill**; produce a QuestionnaireResponse. *Done when:* the three starter forms render and a filled response validates structurally.
+
+### Phase 4: Store and release
+
+- [ ] **T-040 (M)** Store: `forms/drafts/`, `released/forms/<id>/<version>.json`, checksum, refuse overwrite. *Done when:* second publish of the same version fails; a new version succeeds.
+- [ ] **T-041 (S)** Append-only audit log for every status change (who, when, from→to). *Done when:* selftest proves entries cannot be edited or removed through the API.
+
+### Phase 5: Relationship authoring
+
+- [ ] **T-050 (M)** `src/relationships/`: create `proposed` relationships (trigger codes → form), promote to `reviewed` only with evidence, reviewer and context; retire; every change audited. *Done when:* selftest proves a proposed relationship cannot reach a release.
+- [ ] **T-051 (S)** Graph queries: forms for a concept, concepts for a form, forms with no reviewed relationship, concepts with several forms, duplicate or conflicting relationships. *Done when:* selftests.
+- [ ] **T-052 (M)** UI 2: **Relationship mapper**: pick trigger concepts, pick a form, set conditions, write rationale and evidence, set status; list view with filters (status, origin, form, concept) and a **Reviewed only / Show all** toggle (view filter only, as VCC-FHIR V-016). *Done when:* UI-CHECK passes: Fever → Body temperature authored, reviewed, and filtered correctly.
+- [ ] **T-053 (S)** `vcf/package/1` release: forms + relationships released together, immutable, checksummed; a `proposed` relationship or a form it points to that is not released blocks the release. *Done when:* selftest covers both blockers.
+
+### Phase 6: Suggestion runtime
+
+- [ ] **T-060 (S)** `fixtures/`: 6 synthetic FHIR R4 bundles: fever without temperature, fever with recent temperature, DM2 without HbA1c, DM2+HTN, HTN only, empty. *Done when:* all pass a basic Bundle structure check.
+- [ ] **T-061 (M)** `src/runtime/context.js`: Bundle → resolved context (active conditions as code sets in any system, latest value+date per Observation, existing QuestionnaireResponses). R4 first; R4B/R5 differences in `docs/FHIR-VERSIONS.md`. *Done when:* selftest on all fixtures.
+- [ ] **T-062 (M)** `src/runtime/suggest.js`: evaluate **reviewed** relationships against the context; return `vcf/suggestion/1` with matched/missing inputs and evidence. Suppress when the form was completed within its window. *Done when:* selftest: fever-without-temperature suggests the Body temperature form; fever-with-temperature does not; a proposed relationship never fires; unknown concept → "insufficient context".
+- [ ] **T-063 (S)** Explanation text ("consider / available", no order-like verbs). *Done when:* golden-file test plus a check that no output contains order-like verbs.
+- [ ] **T-064 (S)** Safety tests: input never mutated; draft relationships labelled and only in demo mode; retired never fire. *Done when:* tests pass.
+
+### Phase 7: Capture, API and EMR-facing pieces
+
+- [ ] **T-070 (M)** Read-only HTTP API: `POST /suggest` (bundle → suggestions), `GET /forms`, `GET /forms/:id/questionnaire` (SDC JSON), `GET /relationships`, `GET /health`. Authoring routes exist only with `--allow-authoring`, localhost, writing only to drafts (same pattern as VCC-FHIR V-015). *Done when:* smoke test with all fixtures; authoring routes are 404 without the flag.
+- [ ] **T-071 (S)** **Prefill**: copy values into form items from Bundle Observations with the same code (documented as simple prefill, not `$populate`). *Done when:* HbA1c form prefills from a fixture; empty items stay empty for the user.
+- [ ] **T-072 (M)** UI 3: **Fill page**: open a suggested form, prefilled, submit → QuestionnaireResponse (local file, nothing sent anywhere). *Done when:* UI-CHECK passes end to end from the Fever fixture.
+- [ ] **T-073 (M)** **Extract**: QuestionnaireResponse → FHIR Bundle of Observations (observation-based extraction using item codes and units), downloadable. *Done when:* temperature response yields one valid Observation with LOINC code, UCUM unit, value and date.
+- [ ] **T-074 (M)** CDS Hooks wrapper (`/cds-services`, `patient-view`): return **link cards** to the form, never write actions. *Done when:* response validates against the CDS Hooks shape with a sample prefetch.
+- [ ] **T-075 (S)** `docs/EMR-INTEGRATION.md`: how a FHIR EMR connects, SDC and FHIR version caveats, what is not supported.
+
+### Phase 8: Analytics bridge (consume, do not rebuild)
+
+- [ ] **T-080 (M)** Round-trip test: the extracted Bundle (T-073) is parsed by the **vendored importer** from the case app and appears in the patient graph input; same check against the cohort app importer. *Done when:* selftest passes for a DM2 HbA1c and a BP form; importer unchanged.
+- [ ] **T-081 (S)** `docs/ANALYTICS-BRIDGE.md`: how each analytics app consumes the Bundle; any needed change is written as a patch proposal, not applied. *Done when:* doc lists one concrete patch proposal or states none is needed.
+- [ ] **T-082 (S)** Second demonstrator on content the analytics apps already cover: **DM2 → HbA1c form → value visible in case analytics**. *Done when:* documented walk-through plus fixture proves the value reaches the importer.
+
+### Phase 9: Marketplace and Studio alignment
+
+- [ ] **T-090 (S)** `docs/ARTEFACT-PROPOSAL.md`: proposed artefact types `sdc-form` and `form-relationship` for `ccis-market/1` (Marketplace currently has no form type). Proposal only; no repo edited.
+- [ ] **T-091 (M)** Export a release as a **Marketplace-shaped folder** (`index.json` + `artefacts/<id>/<version>.json`, sha256 per file) in `export/`. *Done when:* the VCC-FHIR reader logic (vendored) verifies every file in the export.
+
+### Phase 10: LLM assistance (last, optional)
+
+- [ ] **T-100 (M)** Draft a form from a chosen concept via an LLM provider (key from environment variable; provider choice recorded as F-010). Output is `origin: llm`, `status: draft`, and must pass T-011. *Done when:* a valid draft is produced; an invalid one is rejected with the validator's reasons.
+- [ ] **T-101 (M)** LLM proposes relationships for a form or concept; output is `proposed` only, with a rationale, no evidence invented. *Done when:* none can be promoted without a human reviewer, evidence and context.
+- [ ] **T-102 (S)** Tests: LLM output never reaches a release without human review; prompts and outputs logged to the audit trail.
+
+### Phase 11: Release
+
+- [ ] **T-110 (S)** Full test run, fix failures, tidy README, `docs/KNOWN-LIMITS.md`.
+- [ ] **T-111 (S)** Tag `v0.1.0-demo`, `CHANGES.md` entry, first released package (Fever→Temperature, DM2→HbA1c, HTN→BP).
+
+### 7A. Fast-track order (shortest route to the Fever demonstrator, with hand-built forms first)
+
+`T-001 → T-002 → T-003 → T-010 → T-011 → T-012 → T-013 → T-020 → T-021 → T-030 → T-032 → T-040 → T-050 → T-053 → T-060 → T-061 → T-062 → T-063 → T-064 → T-035 → T-036 → T-070 → T-071 → T-072 → T-073 → T-080 → T-082 → T-034 → T-052`
+
+Rationale: this reaches "record fever → suggest temperature form → capture → extract → analytics importer" before the two authoring UIs. The builder and mapper screens (T-034, T-052) then make it usable by non-developers. Edit this list to change the order; when empty, Claude returns to §7 order.
+
+---
+
+## 8. LOG
+
+(Claude adds one line per finished task: date, task id, result, notes)
+
+| Date | Task | Result | Notes |
+| --- | --- | --- | --- |
+| 2026-12-07 | plan | created | Initial plan written from the VCC-FHIR PLAN.md format and the 2026-12-07 scope decision. No code yet. |
+
+---
+
+## 9. BACKLOG (not in scope yet)
+
+- `calculatedExpression` / FHIRPath / CQL in forms (e.g. BMI)
+- Full SDC `$populate`, `$extract` and adaptive-form operations
+- External ValueSet expansion via a terminology server
+- Two-person review (reviewer different from author)
+- SMART on FHIR launch and auth hardening
+- Pathway sequencing across several forms with conditional transitions (`next-form` is defined but only stored in v1)
+- Visual relationship graph (reuse the VCC-FHIR explorer once it exists)
+- Medication-started and abnormal-lab triggers (Observation/MedicationRequest as triggers)
+- Cohort-level suggestions ("population has no HbA1c in 12 months")
+- Real clinician identity for reviewers
+
+---
+
+## 10. QUICK COMMANDS FOR YOU
+
+- `do next`: next task
+- `do next small`: next `S` task
+- `do task T-0xx`: specific task
+- `run tests`: run `npm test`, report, no new work
+- `split T-0xx`: break a task into smaller pieces
+- `status`: summarise ticked/unticked per phase
