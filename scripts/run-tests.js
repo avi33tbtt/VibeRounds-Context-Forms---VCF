@@ -24,6 +24,7 @@ const MODULES = [
   'src/runtime/explain.js',     // T-063
   'src/runtime/safety.js',      // T-064
   'src/render/render-check.js', // T-036 (tests ui/renderer.js and the generated ui/preview.html)
+  'src/server/app.js',          // T-070 (HTTP API; starts temp servers on a loopback port chosen by the OS)
 ];
 
 let failed = 0;

@@ -1,0 +1,57 @@
+# VCF HTTP API (T-070)
+
+> **PROTOTYPE. Synthetic data only. Not for clinical use. No patient data, ever.**
+> The API is **read-only toward the EMR** (F-008): it returns suggestions and files; it never writes to an EMR.
+
+```
+node src/server/app.js [--port 8080] [--host 127.0.0.1] [--root DIR] [--demo] [--allow-authoring]
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--port N` | Port, 0-65535 (default 8080; 0 lets the OS choose). |
+| `--host H` | Interface (default `127.0.0.1`). Another interface is allowed for the read routes only. |
+| `--root DIR` | Repo root holding `forms/`, `released/`, `relationships/` (default: this repo). |
+| `--demo` | Also load draft forms and draft/proposed relationships. Every suggestion that depends on one is labelled `DEMO (relationship not reviewed): ` (F-004). Off by default. |
+| `--allow-authoring` | Adds the two authoring routes below. Needs a loopback `--host`. Off by default. |
+
+Files are read on every request: a new release or draft appears without a restart. Every response carries `X-VCF-Notice` and `Cache-Control: no-store`. No CORS headers are sent.
+
+## Read routes
+
+| Route | Returns |
+| --- | --- |
+| `GET /health` | `{ status: "ok" \| "degraded", mode: { demo, authoring }, counts, problems, ... }`. `degraded` means a stored file failed verification (checksum, contract, stray file). Always HTTP 200. |
+| `GET /forms` | `{ demo, forms: [{ id, version, status, demo, title, contextConcepts, versions }], unavailable }`. One entry per form id: the highest **released** version (a draft only if none is released and `--demo` is on). `unavailable` lists files that failed verification; they are never served. |
+| `GET /forms/:id/questionnaire[?version=N]` | The SDC Questionnaire (`application/fhir+json`). Headers `X-VCF-Status` (`released` or `draft (demo)`) and `X-VCF-Form-Version`. 404 if there is no usable form or version, 400 for a bad id or version. |
+| `GET /relationships` | `{ demo, relationships: [{ reviewState, demo, relationship }], unavailable }`. Only the latest version of each id that is verified and `reviewed`. Retired, proposed and draft relationships are not listed (drafts and proposed appear only with `--demo`, marked `demo: true`). |
+| `POST /suggest[?asOf=YYYY-MM-DD][&patientId=ID]` | Body: a FHIR R4 Bundle, `Content-Type: application/json` or `application/fhir+json`, at most 1,000,000 bytes. Returns the T-062 result: `{ status, reason?, asOf, demo, suggestions, suppressed, gaps, skipped }`. `asOf` defaults to today's UTC date (the only place the clock is read). |
+
+`POST /suggest` answers 200 with `status: "insufficient-context"` (and no suggestions) when the body is JSON but not a usable Bundle, or `patientId` is not in it. It answers 400 for bad JSON, a non-object body or a bad `asOf`/`patientId`, 415 for another content type, 413 for a body over the limit.
+
+```
+curl -s -X POST -H 'Content-Type: application/json' \
+  --data @fixtures/bundles/fever-no-temperature.json \
+  'http://127.0.0.1:8080/suggest?asOf=2026-12-07'
+```
+
+## Authoring routes (only with `--allow-authoring`; otherwise a plain 404)
+
+| Route | Effect |
+| --- | --- |
+| `PUT /authoring/forms/:id` | Body: a `vcf/form/1` with `status: "draft"` and the same `id`. Saved to `forms/drafts/<id>.json` (`saveDraft`: validated; a version that is already released is a 409 and is never touched). |
+| `POST /authoring/relationships` | Body: a creation spec (`createRelationship`). Saved to `relationships/drafts/<id>.json` as `proposed` (or `draft`) and audited. A spec with `status: "reviewed"`, `reviewedBy` or `checksum` is refused (422). 201 on success. |
+
+There is **no route that reviews, promotes, publishes, retires or releases** anything (F-033). A proposed relationship cannot fire unless `--demo` is on.
+
+## Guards
+
+- **Loopback only for authoring.** `--allow-authoring` refuses a non-loopback `--host`.
+- **Host header.** On a loopback host, a request whose `Host` is not `127.0.0.1:<port>`, `localhost:<port>` or `[::1]:<port>` gets 403 `bad-host` (DNS rebinding).
+- **Origin.** An authoring request with an `Origin` header must be the server's own origin, else 403 `bad-origin`.
+- **Content type.** Bodies must be JSON; a plain HTML form post is a 415.
+- **Errors** are `{ "error": { "code", "message" } }`. An unexpected failure is a plain 500 with no detail; the detail goes to the server log.
+
+## Not here yet
+
+Serving the `ui/` pages (T-072), prefill (T-071), extraction (T-073), CDS Hooks (T-074), authentication, HTTPS, HEAD/OPTIONS, rate limiting. The `docs/EMR-INTEGRATION.md` guide is T-075.

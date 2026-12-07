@@ -1,0 +1,579 @@
+#!/usr/bin/env node
+'use strict';
+// VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+//
+//   node src/server/app.js [--port 8080] [--host 127.0.0.1] [--root DIR] [--demo] [--allow-authoring]
+//
+// Read routes (always on):
+//   GET  /health                          status, mode, counts, store problems
+//   GET  /forms                           the available forms (latest usable version of each, with the list of versions)
+//   GET  /forms/:id/questionnaire[?version=N]   the SDC Questionnaire (application/fhir+json)
+//   GET  /relationships                   the relationships that may produce suggestions (reviewed, latest version, verified)
+//   POST /suggest[?asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle (application/json or application/fhir+json) -> the T-062 result
+// Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
+//   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
+//   POST /authoring/relationships         body: a creation spec -> relationships/drafts/<id>.json as "proposed" or "draft" (createRelationship, audited)
+//   There is no route that reviews, promotes, publishes, retires or releases anything (F-033).
+// Demo mode (--demo): draft forms and draft/proposed relationships are loaded too, and the runtime labels every such suggestion "DEMO (relationship not reviewed): " (F-004).
+//
+// The server reads files on every request, so a release or a new draft shows up without a restart. Only the request handler of the authoring
+// routes calls a writing function, and only the form store's saveDraft and the relationship store's createRelationship. No CORS headers are sent.
+// Self-test:  node src/server/app.js --selftest   (temp folders and a loopback port chosen by the OS; never touches the real forms/ or relationships/)
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const S = require('../forms/schema');
+const Q = require('../forms/questionnaire');
+const FS = require('../forms/store');
+const RS = require('../relationships/store');
+const SG = require('../runtime/suggest');
+
+const REPO_ROOT = path.join(__dirname, '..', '..');
+const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
+const NOTICE = 'PROTOTYPE. Synthetic data only. Not for clinical use.';
+const MAX_BODY = 1000000;            // bytes accepted for a request body (a Bundle or a form)
+const MAX_DRAIN = 10 * MAX_BODY;     // beyond this an over-long upload is cut off instead of drained
+const MAX_URL = 2000;
+const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
+const JSON_TYPE = /^application\/(?:fhir\+)?json\s*(?:;.*)?$/i;
+
+class ApiError extends Error {
+  constructor(status, code, message, extra) { super(message); this.status = status; this.code = code; if (extra) this.extra = extra; }
+}
+const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
+const errCode = e => (e && typeof e.code === 'string' ? e.code : 'error');
+
+// ---- data (read fresh on every request) -------------------------------------------------------------------------------
+function loadForms(root, demo) {
+  const entries = [], unavailable = [];
+  const base = path.join(root, 'released', 'forms');
+  if (fs.existsSync(base)) {
+    for (const d of fs.readdirSync(base, { withFileTypes: true }).filter(x => x.isDirectory()).map(x => x.name).sort()) {
+      if (!S.RE.slug.test(d)) { unavailable.push({ id: d, version: null, code: 'bad-id' }); continue; }
+      for (const v of FS.listVersions(d, { root })) {
+        try { entries.push({ form: FS.readReleased(d, v, { root }), source: 'released' }); }
+        catch (e) { unavailable.push({ id: d, version: v, code: errCode(e) }); }
+      }
+    }
+  }
+  const dir = path.join(root, 'forms', 'drafts');
+  if (demo && fs.existsSync(dir)) {
+    for (const n of fs.readdirSync(dir).filter(x => x.endsWith('.json')).sort()) {
+      const id = n.slice(0, -5);
+      try {
+        const form = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
+        if (!Q.validateFormDeep(form).ok || form.id !== id || form.status !== 'draft') throw new Error('invalid draft');
+        if (entries.some(e => e.form.id === id && e.form.version === form.version)) continue;
+        entries.push({ form, source: 'draft' });
+      } catch (e) { unavailable.push({ id, version: null, code: 'invalid-draft' }); }
+    }
+  }
+  return { entries, unavailable };
+}
+// the version shown for an id: the highest released one; only if none is released, the highest draft (demo mode)
+function bestOf(list) {
+  const released = list.filter(e => e.source === 'released');
+  const pool = released.length ? released : list;
+  return pool.reduce((a, b) => (b.form.version > a.form.version ? b : a));
+}
+function formSummaries(entries) {
+  return [...new Set(entries.map(e => e.form.id))].sort().map(id => {
+    const mine = entries.filter(e => e.form.id === id), pick = bestOf(mine);
+    return {
+      id, version: pick.form.version, status: pick.form.status, demo: pick.source === 'draft', title: pick.form.title, contextConcepts: pick.form.contextConcepts,
+      versions: mine.map(e => ({ version: e.form.version, status: e.form.status })).sort((a, b) => a.version - b.version)
+    };
+  });
+}
+function loadRelationships(root, demo) {
+  const items = RS.listReleasable({ root }).map(rel => ({ rel, demo: false })), unavailable = [];
+  if (demo) {
+    for (const id of RS.listDrafts({ root })) {
+      try { items.push({ rel: RS.readDraft(id, { root }), demo: true }); }
+      catch (e) { unavailable.push({ id, code: errCode(e) }); }
+    }
+  }
+  return { items, unavailable };
+}
+
+// ---- request plumbing -------------------------------------------------------------------------------------------------
+function send(res, status, body, extraHeaders) {
+  const text = JSON.stringify(body, null, 2) + '\n';
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(text), 'Cache-Control': 'no-store',
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'none'", 'X-VCF-Notice': NOTICE, ...extraHeaders
+  });
+  res.end(text);
+}
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = []; let size = 0, over = false, done = false;
+    const finish = (fn, v) => { if (!done) { done = true; fn(v); } };
+    req.on('data', c => {
+      size += c.length;
+      if (size > MAX_DRAIN) { over = true; finish(reject, new ApiError(413, 'too-large', `request body is larger than ${MAX_BODY} bytes`)); req.destroy(); return; }
+      if (size > MAX_BODY) over = true; else if (!over) chunks.push(c);
+    });
+    req.on('end', () => (over ? finish(reject, new ApiError(413, 'too-large', `request body is larger than ${MAX_BODY} bytes`)) : finish(resolve, Buffer.concat(chunks).toString('utf8'))));
+    req.on('error', e => finish(reject, e));
+  });
+}
+async function readJson(req) {
+  if (!JSON_TYPE.test(String(req.headers['content-type'] || ''))) throw new ApiError(415, 'unsupported-media-type', 'send Content-Type: application/json (or application/fhir+json)');
+  const raw = await readBody(req);
+  if (!raw.trim()) throw new ApiError(400, 'empty-body', 'the request body is empty');
+  let x; try { x = JSON.parse(raw); } catch (e) { throw new ApiError(400, 'bad-json', 'the request body is not valid JSON'); }
+  if (!isObj(x)) throw new ApiError(400, 'bad-body', 'the request body must be a JSON object');
+  return x;
+}
+function needSlug(id) { if (!S.RE.slug.test(id)) throw new ApiError(400, 'bad-id', 'the id must be a slug (lowercase letters, digits, hyphen)'); return id; }
+
+// ---- routes -----------------------------------------------------------------------------------------------------------
+function route(method, segs, ctx) {
+  const { root, demo, allowAuthoring } = ctx;
+  const [a, b, c] = segs, n = segs.length;
+
+  if (n === 1 && a === 'health') return { allow: ['GET'], run: async () => {
+    const f = loadForms(root, demo), r = loadRelationships(root, demo);
+    const problems = { forms: FS.verifyReleased({ root }), relationships: RS.verifyReviewed({ root }), unavailableForms: f.unavailable, unavailableRelationships: r.unavailable };
+    const bad = problems.forms.length + problems.relationships.length + f.unavailable.length + r.unavailable.length;
+    return { status: 200, body: {
+      status: bad ? 'degraded' : 'ok', name: PKG.name, version: PKG.version, notice: NOTICE, readOnlyTowardEmr: true,
+      mode: { demo, authoring: allowAuthoring }, counts: { forms: formSummaries(f.entries).length, relationships: r.items.length }, problems
+    } };
+  } };
+
+  if (n === 1 && a === 'forms') return { allow: ['GET'], run: async () => {
+    const f = loadForms(root, demo);
+    return { status: 200, body: { demo, forms: formSummaries(f.entries), unavailable: f.unavailable } };
+  } };
+
+  if (n === 3 && a === 'forms' && c === 'questionnaire') return { allow: ['GET'], run: async (req, url) => {
+    needSlug(b);
+    const mine = loadForms(root, demo).entries.filter(e => e.form.id === b);
+    let pick;
+    const v = url.searchParams.get('version');
+    if (v !== null) {
+      if (!/^[1-9][0-9]{0,8}$/.test(v)) throw new ApiError(400, 'bad-version', 'version must be a whole number from 1');
+      pick = mine.find(e => e.form.version === parseInt(v, 10));
+    } else if (mine.length) pick = bestOf(mine);
+    if (!pick) throw new ApiError(404, 'not-found', `no usable form "${b}"${v !== null ? ` version ${v}` : ''}`);
+    return { status: 200, body: pick.form.questionnaire, headers: { 'Content-Type': 'application/fhir+json; charset=utf-8', 'X-VCF-Status': pick.source === 'draft' ? 'draft (demo)' : 'released', 'X-VCF-Form-Version': String(pick.form.version) } };
+  } };
+
+  if (n === 1 && a === 'relationships') return { allow: ['GET'], run: async () => {
+    const r = loadRelationships(root, demo);
+    return { status: 200, body: { demo, relationships: r.items.map(i => ({ reviewState: i.rel.status, demo: i.demo, relationship: i.rel })), unavailable: r.unavailable } };
+  } };
+
+  if (n === 1 && a === 'suggest') return { allow: ['POST'], run: async (req, url) => {
+    const bundle = await readJson(req);
+    const asOf = url.searchParams.get('asOf') !== null ? url.searchParams.get('asOf') : ctx.now().toISOString().slice(0, 10);   // the clock is read here, at the edge; the runtime stays pure
+    const patientId = url.searchParams.get('patientId');
+    const f = loadForms(root, demo), r = loadRelationships(root, demo);
+    const options = { asOf, forms: f.entries.map(e => ({ id: e.form.id, version: e.form.version, status: e.form.status })), demo };
+    if (patientId !== null) options.patientId = patientId;
+    let result;
+    try { result = SG.suggestForBundle(bundle, r.items.map(i => i.rel), options); }
+    catch (e) { if (e instanceof TypeError) throw new ApiError(400, 'bad-option', e.message); throw e; }
+    return { status: 200, body: result };
+  } };
+
+  if (!allowAuthoring) return null;                       // authoring routes do not exist without the flag: an ordinary 404
+
+  if (n === 3 && a === 'authoring' && b === 'forms') return { allow: ['PUT'], authoring: true, run: async req => {
+    needSlug(c);
+    const form = await readJson(req);
+    if (form.id !== c) throw new ApiError(400, 'id-mismatch', `the path id "${c}" must equal the form's id`);
+    try { FS.saveDraft(form, { root }); }
+    catch (e) {
+      if (!(e instanceof FS.StoreError)) throw e;
+      throw new ApiError(e.code === 'version-released' ? 409 : 422, e.code, e.message, e.errors ? { errors: e.errors } : undefined);
+    }
+    return { status: 200, body: { saved: `forms/drafts/${form.id}.json`, id: form.id, version: form.version, status: form.status, checksum: form.checksum } };
+  } };
+
+  if (n === 2 && a === 'authoring' && b === 'relationships') return { allow: ['POST'], authoring: true, run: async req => {
+    const spec = await readJson(req);
+    let rel;
+    try { rel = RS.createRelationship(spec, { root, now: () => ctx.now().toISOString() }); }
+    catch (e) {
+      if (!(e instanceof RS.RelationshipError)) throw e;
+      throw new ApiError(['draft-exists', 'version-not-newer'].includes(e.code) ? 409 : 422, e.code, e.message, e.errors ? { errors: e.errors } : undefined);
+    }
+    return { status: 201, body: { saved: `relationships/drafts/${rel.id}.json`, relationship: rel }, headers: { Location: `/relationships` } };
+  } };
+
+  return null;
+}
+
+// ---- server -----------------------------------------------------------------------------------------------------------
+function createServer(options) {
+  const o = options === undefined ? {} : options;
+  if (!isObj(o)) throw new TypeError('options must be an object');
+  const { root = REPO_ROOT, demo = false, allowAuthoring = false, host = '127.0.0.1', now = () => new Date(), log = () => {} } = o;
+  if (typeof root !== 'string' || !root) throw new TypeError('root must be a folder path');
+  if (typeof demo !== 'boolean') throw new TypeError('demo must be true or false');
+  if (typeof allowAuthoring !== 'boolean') throw new TypeError('allowAuthoring must be true or false');
+  if (typeof host !== 'string' || !host) throw new TypeError('host must be a host name or address');
+  if (typeof now !== 'function' || typeof log !== 'function') throw new TypeError('now and log must be functions');
+  const loopback = LOOPBACK.includes(host);
+  if (allowAuthoring && !loopback) throw new TypeError('--allow-authoring needs a loopback host (127.0.0.1, ::1 or localhost)');
+  const ctx = { root, demo, allowAuthoring, now };
+
+  const server = http.createServer(async (req, res) => {
+    try {
+      if (typeof req.url !== 'string' || req.url.length > MAX_URL || !req.url.startsWith('/')) throw new ApiError(400, 'bad-url', 'bad request URL');
+      if (loopback) {          // DNS-rebinding guard: a loopback server answers only to its own loopback names
+        const port = req.socket.localPort, hostHeader = String(req.headers.host || '').toLowerCase();
+        if (!['127.0.0.1', 'localhost', '[::1]'].some(h => hostHeader === `${h}:${port}`)) throw new ApiError(403, 'bad-host', 'unexpected Host header');
+      }
+      const url = new URL(req.url, 'http://localhost');
+      let segs;
+      try { segs = url.pathname.split('/').slice(1).map(decodeURIComponent); } catch (e) { throw new ApiError(400, 'bad-url', 'bad percent-encoding in the path'); }
+      const r = route(req.method, segs, ctx);
+      if (!r) throw new ApiError(404, 'not-found', 'no such route');
+      if (!r.allow.includes(req.method)) { send(res, 405, { error: { code: 'method-not-allowed', message: `use ${r.allow.join(' or ')}` } }, { Allow: r.allow.join(', ') }); return; }
+      if (r.authoring && req.headers.origin !== undefined) {   // a browser page on another origin must not drive the authoring routes
+        const port = req.socket.localPort;
+        if (!['127.0.0.1', 'localhost', '[::1]'].some(h => req.headers.origin === `http://${h}:${port}`)) throw new ApiError(403, 'bad-origin', 'cross-origin request refused');
+      }
+      const out = await r.run(req, url);
+      send(res, out.status, out.body, out.headers);
+    } catch (e) {
+      if (e instanceof ApiError) {
+        send(res, e.status, { error: { code: e.code, message: e.message, ...(e.extra || {}) } }, e.status === 413 ? { Connection: 'close' } : undefined);
+      } else {
+        log(e);
+        if (!res.headersSent) send(res, 500, { error: { code: 'internal', message: 'internal error' } });
+        else res.end();
+      }
+    }
+  });
+  server.requestTimeout = 30000;
+  return server;
+}
+
+function start(options) {
+  const o = options || {};
+  const server = createServer(o);
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(o.port === undefined ? 8080 : o.port, o.host || '127.0.0.1', () => resolve(server));
+  });
+}
+
+function parseArgs(argv) {
+  const out = { port: 8080, host: '127.0.0.1', root: REPO_ROOT, demo: false, allowAuthoring: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i], val = () => { if (i + 1 >= argv.length) throw new Error(`${a} needs a value`); return argv[++i]; };
+    if (a === '--port') { const v = val(); if (!/^\d{1,5}$/.test(v) || parseInt(v, 10) > 65535) throw new Error('--port must be a number from 0 to 65535'); out.port = parseInt(v, 10); }
+    else if (a === '--host') out.host = val();
+    else if (a === '--root') out.root = path.resolve(val());
+    else if (a === '--demo') out.demo = true;
+    else if (a === '--allow-authoring') out.allowAuthoring = true;
+    else throw new Error(`unknown option ${a}`);
+  }
+  if (out.allowAuthoring && !LOOPBACK.includes(out.host)) throw new Error('--allow-authoring needs a loopback --host (127.0.0.1, ::1 or localhost)');
+  return out;
+}
+
+module.exports = { createServer, start, parseArgs, MAX_BODY };
+
+// ---- self-test --------------------------------------------------------------------------------------------------------
+async function selftest() {
+  const assert = require('assert');
+  const os = require('os');
+  const crypto = require('crypto');
+  const R = require('../relationships/schema');
+  const clone = x => JSON.parse(JSON.stringify(x));
+  const read = f => JSON.parse(fs.readFileSync(path.join(REPO_ROOT, f), 'utf8'));
+  const man = read('fixtures/bundles/manifest.json'), ASOF = man.asOf;
+  const SN = S.SYSTEMS.snomed, LN = S.SYSTEMS.loinc;
+  const FEVER = `${SN}|386661006`, DM2 = `${SN}|44054006`, HTN = `${SN}|38341003`, TEMP = `${LN}|8310-5`, A1C = `${LN}|4548-4`, SYS = `${LN}|8480-6`;
+  const STARTERS = ['body-temperature', 'hba1c', 'blood-pressure'];
+  const tmpDirs = [];
+  const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-api-')); tmpDirs.push(d); return d; };
+  const now = () => new Date(`${ASOF}T10:00:00.000Z`);
+
+  // content of the temp stores
+  const spec = (id, trigger, form, over = {}) => ({ id, trigger, form, rationale: 'Synthetic test relationship (draft / synthetic): not a clinical claim.', provenance: { source: 'server selftest (synthetic)' }, createdBy: 'test-author', ...over });
+  const REL_SPECS = [
+    spec('fever-suggests-body-temperature', { anyOf: [FEVER], when: { all: [{ op: 'absent', concept: TEMP }, { not: { op: 'form-completed', formId: 'body-temperature', withinDays: 1 } }] } }, { id: 'body-temperature', version: 1 }),
+    spec('dm2-suggests-hba1c', { anyOf: [DM2], when: { not: { op: 'recency', concept: A1C, state: 'within', days: 90 } } }, { id: 'hba1c' }),
+    spec('htn-suggests-blood-pressure', { anyOf: [HTN], when: { not: { op: 'recency', concept: SYS, state: 'within', days: 90 } } }, { id: 'blood-pressure', version: 1 })
+  ];
+  const review = (root, s) => {
+    RS.createRelationship(s, { root, now });
+    return RS.promoteToReviewed(s.id, { reviewedBy: 'dr-test-reviewer', evidence: [{ type: 'other', ref: 'synthetic test evidence' }], context: { setting: 'outpatient (synthetic test)' }, root, now });
+  };
+  function releasedRoot() {
+    const root = tmp();
+    for (const id of STARTERS) { FS.saveDraft(read(`forms/drafts/${id}.json`), { root }); FS.publishForm(id, { reviewedBy: 'dr-test-reviewer', root }); }
+    for (const s of REL_SPECS) review(root, s);
+    // a retired rule (reviewed v1, then retired v2) and a proposed rule: neither may ever be listed or fire when demo is off
+    review(root, spec('retired-dm2-blood-pressure', { anyOf: [DM2] }, { id: 'blood-pressure', version: 1 }));
+    RS.retireRelationship('retired-dm2-blood-pressure', { by: 'dr-test-reviewer', root, now });
+    RS.createRelationship(spec('proposed-fever-hba1c', { anyOf: [FEVER] }, { id: 'hba1c', version: 1 }), { root, now });
+    return root;
+  }
+  function demoRoot() {                       // drafts only: nothing released, one proposed relationship
+    const root = tmp();
+    for (const id of STARTERS) FS.saveDraft(read(`forms/drafts/${id}.json`), { root });
+    RS.createRelationship(spec('proposed-fever-body-temperature', { anyOf: [FEVER] }, { id: 'body-temperature', version: 1 }), { root, now });
+    return root;
+  }
+  const snapshot = (root, skip = []) => {     // every file: relative path -> sha256 (so a write, delete or rename anywhere shows)
+    const out = {};
+    const walk = d => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else { const rel = path.relative(root, p).split(path.sep).join('/'); if (!skip.some(s => rel === s || rel.startsWith(s + '/'))) out[rel] = crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex'); } } };
+    walk(root); return out;
+  };
+
+  // a tiny HTTP client that can set any Host header
+  const open = async opts => { const s = createServer({ now, ...opts }); await new Promise(r => s.listen(0, '127.0.0.1', r)); s.port = s.address().port; return s; };
+  const call = (server, method, p, { body, type, headers = {}, raw } = {}) => new Promise((resolve, reject) => {
+    const payload = raw !== undefined ? raw : body === undefined ? null : typeof body === 'string' ? body : JSON.stringify(body);
+    const h = { Host: `127.0.0.1:${server.port}`, ...headers };
+    if (payload !== null) { h['Content-Type'] = type === undefined ? 'application/json' : type; h['Content-Length'] = Buffer.byteLength(payload); }
+    const rq = http.request({ host: '127.0.0.1', port: server.port, method, path: p, headers: h }, res => {
+      const chunks = []; res.on('data', c => chunks.push(c));
+      res.on('end', () => { const text = Buffer.concat(chunks).toString('utf8'); let json = null; try { json = JSON.parse(text); } catch (e) { /* not JSON */ } resolve({ status: res.statusCode, headers: res.headers, text, json }); });
+    });
+    rq.on('error', reject);
+    if (payload !== null) rq.write(payload);
+    rq.end();
+  });
+  const errorCode = r => r.json && r.json.error && r.json.error.code;
+
+  const expected = { 'fever-no-temperature': ['body-temperature'], 'fever-recent-temperature': [], 'dm2-no-hba1c': ['hba1c'], 'dm2-htn': ['blood-pressure', 'hba1c'], 'htn-only': ['blood-pressure'], empty: [] };
+  assert.deepStrictEqual(man.bundles.map(m => m.file.replace('.json', '')).sort(), Object.keys(expected).sort(), 'all six fixtures are covered');
+  const bundleOf = n => read(`fixtures/bundles/${n}.json`);
+  const sg = (server, n, q = `?asOf=${ASOF}`) => call(server, 'POST', '/suggest' + q, { body: bundleOf(n) });
+
+  // 0. the real repo is not touched by this test, and the module has no writing code of its own
+  const realBefore = snapshot(REPO_ROOT, ['.git', 'node_modules']);
+  const src = fs.readFileSync(__filename, 'utf8').split('\n// ---- self-test')[0];
+  assert.ok(!/writeFile|appendFile|mkdir|rmSync|unlink|rename|createWriteStream|copyFile|chmod/.test(src.replace(/\/\/.*$/gm, '')), 'server code never writes files directly: authoring goes through the two store functions');
+  assert.ok(!/Access-Control|\bcors\b/i.test(src.replace(/\/\/.*$/gm, '')), 'no CORS headers are ever set');
+  assert.ok(!/\.promoteToReviewed|\.retireRelationship|\.reviseRelationship|\.publishForm|releasePackage/.test(src), 'no code path reviews, promotes, retires, publishes or releases');
+
+  // 1. read-only server over a released store
+  const root = releasedRoot();
+  const before = snapshot(root);
+  const srv = await open({ root });
+  try {
+    // 1a. health, forms, questionnaires, relationships
+    let r = await call(srv, 'GET', '/health');
+    assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'ok'); assert.strictEqual(r.json.name, 'vcf');
+    assert.deepStrictEqual(r.json.mode, { demo: false, authoring: false }); assert.strictEqual(r.json.readOnlyTowardEmr, true);
+    assert.deepStrictEqual(r.json.counts, { forms: 3, relationships: 3 }, 'retired and proposed relationships are not counted');
+    assert.ok(/synthetic/i.test(r.json.notice) && /not for clinical use/i.test(r.json.notice) && /synthetic/i.test(r.headers['x-vcf-notice']));
+    assert.strictEqual(r.headers['cache-control'], 'no-store'); assert.strictEqual(r.headers['x-content-type-options'], 'nosniff');
+    assert.ok(!Object.keys(r.headers).some(k => k.startsWith('access-control-')), 'no CORS headers');
+
+    r = await call(srv, 'GET', '/forms');
+    assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json.forms.map(f => f.id), ['blood-pressure', 'body-temperature', 'hba1c']); assert.deepStrictEqual(r.json.unavailable, []);
+    for (const f of r.json.forms) { assert.strictEqual(f.version, 1); assert.strictEqual(f.status, 'released'); assert.strictEqual(f.demo, false); assert.deepStrictEqual(f.versions, [{ version: 1, status: 'released' }]); assert.ok(f.title && Array.isArray(f.contextConcepts)); }
+
+    for (const id of STARTERS) {
+      const want = FS.readReleased(id, 1, { root }).questionnaire;
+      r = await call(srv, 'GET', `/forms/${id}/questionnaire`);
+      assert.strictEqual(r.status, 200, id); assert.ok(/^application\/fhir\+json/.test(r.headers['content-type'])); assert.deepStrictEqual(r.json, want, id + ': the stored Questionnaire, unchanged');
+      assert.strictEqual(r.json.resourceType, 'Questionnaire'); assert.strictEqual(r.headers['x-vcf-status'], 'released'); assert.strictEqual(r.headers['x-vcf-form-version'], '1');
+      assert.deepStrictEqual((await call(srv, 'GET', `/forms/${id}/questionnaire?version=1`)).json, want);
+    }
+    for (const [p, st, code] of [['/forms/hba1c/questionnaire?version=2', 404, 'not-found'], ['/forms/nope/questionnaire', 404, 'not-found'], ['/forms/hba1c/questionnaire?version=0', 400, 'bad-version'], ['/forms/hba1c/questionnaire?version=abc', 400, 'bad-version'],
+      ['/forms/hba1c/questionnaire?version=1.5', 400, 'bad-version'], ['/forms/hba1c/questionnaire?version=-1', 400, 'bad-version'], ['/forms/Bad_Id/questionnaire', 400, 'bad-id'], ['/forms/..%2f..%2fpackage/questionnaire', 400, 'bad-id'],
+      ['/forms/%E0%A4%A/questionnaire', 400, 'bad-url'], ['/forms/hba1c/questionnaire/', 404, 'not-found'], ['/forms/', 404, 'not-found'], ['/nope', 404, 'not-found'], ['/', 404, 'not-found'], ['/forms/hba1c', 404, 'not-found']]) {
+      r = await call(srv, 'GET', p); assert.strictEqual(r.status, st, p); assert.strictEqual(errorCode(r), code, p);
+    }
+
+    r = await call(srv, 'GET', '/relationships');
+    assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json.relationships.map(x => x.relationship.id), ['dm2-suggests-hba1c', 'fever-suggests-body-temperature', 'htn-suggests-blood-pressure']);
+    for (const x of r.json.relationships) { assert.strictEqual(x.reviewState, 'reviewed'); assert.strictEqual(x.demo, false); assert.deepStrictEqual(R.validateRelationship(x.relationship).errors, []); assert.ok(x.relationship.reviewedBy && x.relationship.evidence.length); }
+
+    // 1b. suggestions: all six fixtures; same answer as calling the runtime directly on the same stored data
+    const rels = RS.listReleasable({ root }), forms = STARTERS.map(id => ({ id, version: 1, status: 'released' }));
+    const SGR = require('../runtime/suggest');
+    for (const name of Object.keys(expected)) {
+      r = await sg(srv, name);
+      assert.strictEqual(r.status, 200, name); assert.strictEqual(r.json.status, 'ok', name); assert.strictEqual(r.json.demo, false);
+      assert.deepStrictEqual(r.json.suggestions.map(s => s.formId).sort(), expected[name], name);
+      r.json.suggestions.forEach(s => { assert.deepStrictEqual(R.validateSuggestion(s).errors, []); assert.strictEqual(s.demo, false); assert.strictEqual(s.reviewState, 'reviewed'); assert.ok(!s.text.startsWith('DEMO')); });
+      assert.deepStrictEqual(r.json, SGR.suggestForBundle(bundleOf(name), rels, { asOf: ASOF, forms, demo: false }), name + ': the API adds nothing and drops nothing');
+      assert.deepStrictEqual((await sg(srv, name, '')).json, r.json, name + ': the default asOf is the (injected) clock date at the edge');
+      assert.deepStrictEqual((await call(srv, 'POST', `/suggest?asOf=${ASOF}`, { body: bundleOf(name), type: 'application/fhir+json; charset=utf-8' })).json, r.json, name + ': fhir+json accepted');
+    }
+    r = await sg(srv, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions.map(s => s.relationshipId), ['fever-suggests-body-temperature'], 'the proposed and the retired rule never fire');
+    r = await sg(srv, 'fever-recent-temperature'); assert.strictEqual(r.json.suppressed.length, 1, 'suppression is reported, not hidden');
+    r = await sg(srv, 'dm2-htn', `?asOf=${ASOF}&patientId=nobody`); assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'insufficient-context'); assert.deepStrictEqual(r.json.suggestions, []);
+    r = await call(srv, 'POST', '/suggest', { body: {} }); assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'insufficient-context'); assert.deepStrictEqual(r.json.suggestions, [], 'a non-Bundle object gives insufficient context, never a guess');
+
+    // 1c. bad requests
+    for (const [label, args, st, code] of [
+      ['not JSON', ['POST', '/suggest', { raw: '{nope' }], 400, 'bad-json'], ['empty', ['POST', '/suggest', { raw: '  ' }], 400, 'empty-body'], ['array', ['POST', '/suggest', { raw: '[]' }], 400, 'bad-body'],
+      ['string', ['POST', '/suggest', { raw: '"x"' }], 400, 'bad-body'], ['null', ['POST', '/suggest', { raw: 'null' }], 400, 'bad-body'], ['wrong type', ['POST', '/suggest', { body: {}, type: 'text/plain' }], 415, 'unsupported-media-type'],
+      ['form type', ['POST', '/suggest', { body: {}, type: 'application/x-www-form-urlencoded' }], 415, 'unsupported-media-type'], ['bad asOf', ['POST', `/suggest?asOf=nonsense`, { body: bundleOf('empty') }], 400, 'bad-option'],
+      ['empty asOf', ['POST', `/suggest?asOf=`, { body: bundleOf('empty') }], 400, 'bad-option'], ['empty patientId', ['POST', `/suggest?asOf=${ASOF}&patientId=`, { body: bundleOf('empty') }], 400, 'bad-option'],
+      ['too large', ['POST', '/suggest', { raw: JSON.stringify({ resourceType: 'Bundle', pad: 'x'.repeat(MAX_BODY + 10) }) }], 413, 'too-large']]) {
+      r = await call(srv, ...args); assert.strictEqual(r.status, st, label); assert.strictEqual(errorCode(r), code, label); assert.ok(!/at .*\.js:\d+/.test(r.text), label + ': no stack trace');
+    }
+    r = await call(srv, 'POST', '/suggest'); assert.strictEqual(r.status, 415, 'no body, no content type');
+    assert.strictEqual((await sg(srv, 'empty')).status, 200, 'the server still works after the errors');
+
+    // 1d. methods, hosts, no CORS, no HEAD, nothing under /authoring
+    for (const [m, p, allow] of [['GET', '/suggest', 'POST'], ['PUT', '/suggest', 'POST'], ['DELETE', '/suggest', 'POST'], ['POST', '/health', 'GET'], ['DELETE', '/health', 'GET'], ['POST', '/forms', 'GET'], ['PUT', '/forms', 'GET'], ['POST', '/relationships', 'GET'], ['PUT', '/relationships', 'GET'], ['DELETE', '/forms/hba1c/questionnaire', 'GET'], ['OPTIONS', '/suggest', 'POST'], ['HEAD', '/health', 'GET'], ['PATCH', '/relationships', 'GET']]) {
+      r = await call(srv, m, p, m === 'GET' || m === 'HEAD' || m === 'OPTIONS' ? {} : { body: {} }); assert.strictEqual(r.status, 405, m + ' ' + p); assert.strictEqual(r.headers.allow, allow, m + ' ' + p); assert.ok(!Object.keys(r.headers).some(k => k.startsWith('access-control-')));
+    }
+    for (const host of ['evil.example', `evil.example:${srv.port}`, '127.0.0.1.evil.example', `localhost.evil.example:${srv.port}`, '0.0.0.0:' + srv.port]) {
+      r = await call(srv, 'GET', '/health', { headers: { Host: host } }); assert.strictEqual(r.status, 403, 'host ' + JSON.stringify(host)); assert.strictEqual(errorCode(r), 'bad-host');
+    }
+    assert.strictEqual((await call(srv, 'GET', '/health', { headers: { Host: `localhost:${srv.port}` } })).status, 200); assert.strictEqual((await call(srv, 'GET', '/health', { headers: { Host: `[::1]:${srv.port}` } })).status, 200);
+    const unknown = await call(srv, 'GET', '/authoring/forms/hba1c');
+    for (const [m, p, body] of [['GET', '/authoring/forms/hba1c'], ['PUT', '/authoring/forms/hba1c', read('forms/drafts/hba1c.json')], ['POST', '/authoring/relationships', REL_SPECS[0]], ['DELETE', '/authoring/forms/hba1c'], ['POST', '/authoring/relationships/x/promote', {}], ['POST', '/authoring', {}], ['PUT', '/authoring/relationships', {}]]) {
+      r = await call(srv, m, p, body === undefined ? {} : { body });
+      assert.strictEqual(r.status, 404, `${m} ${p} is a plain 404 without --allow-authoring`); assert.deepStrictEqual(r.json, unknown.json, `${m} ${p}: the same answer as any unknown route`);
+    }
+    assert.deepStrictEqual(snapshot(root), before, 'nothing on disk changed after every read, error and refused write above');
+  } finally { await new Promise(r => srv.close(r)); }
+
+  // 2. a new release or draft shows up without a restart; a tampered file is reported and never served
+  {
+    const rt = releasedRoot(), s = await open({ root: rt });
+    try {
+      assert.strictEqual((await call(s, 'GET', '/forms')).json.forms.length, 3);
+      const f = FS.readReleased('hba1c', 1, { root: rt }), v2 = clone(f); v2.version = 2; v2.questionnaire.version = '2'; v2.title = 'HbA1c (v2, synthetic)'; delete v2.checksum; v2.status = 'draft'; delete v2.reviewedBy;
+      FS.saveDraft(S.seal(v2), { root: rt }); FS.publishForm('hba1c', { reviewedBy: 'dr-test-reviewer', root: rt });
+      let r = await call(s, 'GET', '/forms'); const h = r.json.forms.find(x => x.id === 'hba1c');
+      assert.strictEqual(h.version, 2); assert.deepStrictEqual(h.versions.map(x => x.version), [1, 2]); assert.strictEqual(h.title, 'HbA1c (v2, synthetic)');
+      assert.strictEqual((await call(s, 'GET', '/forms/hba1c/questionnaire')).headers['x-vcf-form-version'], '2'); assert.strictEqual((await call(s, 'GET', '/forms/hba1c/questionnaire?version=1')).headers['x-vcf-form-version'], '1');
+      // tamper with the released body-temperature file
+      const file = path.join(rt, 'released', 'forms', 'body-temperature', '1.json'); fs.chmodSync(file, 0o644);
+      const t = JSON.parse(fs.readFileSync(file, 'utf8')); t.title = 'tampered'; fs.writeFileSync(file, JSON.stringify(t, null, 2));
+      r = await call(s, 'GET', '/forms'); assert.deepStrictEqual(r.json.forms.map(x => x.id), ['blood-pressure', 'hba1c']); assert.deepStrictEqual(r.json.unavailable.map(x => [x.id, x.version]), [['body-temperature', 1]]);
+      assert.strictEqual((await call(s, 'GET', '/forms/body-temperature/questionnaire')).status, 404, 'a tampered form is never served');
+      r = await call(s, 'GET', '/health'); assert.strictEqual(r.json.status, 'degraded'); assert.ok(r.json.problems.forms.some(p => p.file.includes('body-temperature')));
+      r = await sg(s, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions, [], 'a suggestion for a form that cannot be served is not made');
+      // a hand-placed relationship file with a bad checksum is not listed and does not fire
+      const rf = path.join(rt, 'relationships', 'reviewed', 'dm2-suggests-hba1c', '1.json'); fs.chmodSync(rf, 0o644);
+      const x = JSON.parse(fs.readFileSync(rf, 'utf8')); x.rationale += ' edited'; fs.writeFileSync(rf, JSON.stringify(x, null, 2));
+      r = await call(s, 'GET', '/relationships'); assert.ok(!r.json.relationships.some(y => y.relationship.id === 'dm2-suggests-hba1c'));
+      assert.deepStrictEqual((await sg(s, 'dm2-no-hba1c')).json.suggestions, [], 'a tampered relationship never fires');
+      // junk in the stores: stray files and bad names are reported, the rest keeps working
+      fs.writeFileSync(path.join(rt, 'released', 'forms', 'hba1c', 'notes.txt'), 'x'); fs.mkdirSync(path.join(rt, 'released', 'forms', 'Bad_Name'));
+      r = await call(s, 'GET', '/forms'); assert.ok(r.json.unavailable.some(u => u.code === 'bad-id')); assert.strictEqual((await call(s, 'GET', '/health')).status, 200);
+    } finally { await new Promise(r => s.close(r)); }
+  }
+
+  // 3. demo mode: drafts only appear when the server is started with it, and every suggestion is labelled
+  {
+    const rd = demoRoot(), plain = await open({ root: rd }), demo = await open({ root: rd, demo: true });
+    try {
+      let r = await call(plain, 'GET', '/forms'); assert.deepStrictEqual(r.json.forms, []); assert.strictEqual((await call(plain, 'GET', '/forms/hba1c/questionnaire')).status, 404, 'a draft form is not served without demo');
+      assert.deepStrictEqual((await call(plain, 'GET', '/relationships')).json.relationships, []); assert.deepStrictEqual((await sg(plain, 'fever-no-temperature')).json.suggestions, []);
+      r = await call(demo, 'GET', '/forms'); assert.deepStrictEqual(r.json.forms.map(f => [f.id, f.status, f.demo]), [['blood-pressure', 'draft', true], ['body-temperature', 'draft', true], ['hba1c', 'draft', true]]);
+      r = await call(demo, 'GET', '/forms/hba1c/questionnaire'); assert.strictEqual(r.status, 200); assert.strictEqual(r.headers['x-vcf-status'], 'draft (demo)');
+      r = await call(demo, 'GET', '/relationships'); assert.deepStrictEqual(r.json.relationships.map(x => [x.relationship.id, x.reviewState, x.demo]), [['proposed-fever-body-temperature', 'proposed', true]]);
+      assert.strictEqual((await call(demo, 'GET', '/health')).json.mode.demo, true);
+      r = await sg(demo, 'fever-no-temperature'); assert.strictEqual(r.json.demo, true); assert.strictEqual(r.json.suggestions.length, 1);
+      const s = r.json.suggestions[0]; assert.strictEqual(s.demo, true); assert.strictEqual(s.reviewState, 'proposed'); assert.ok(s.text.startsWith('DEMO (relationship not reviewed): ')); assert.deepStrictEqual(R.validateSuggestion(s).errors, []);
+      assert.deepStrictEqual((await sg(demo, 'empty')).json.suggestions, []);
+    } finally { await new Promise(r => plain.close(r)); await new Promise(r => demo.close(r)); }
+  }
+
+  // 4. authoring routes: only with the flag, only drafts, nothing released or reviewed can change
+  {
+    const ra = releasedRoot(), s = await open({ root: ra, allowAuthoring: true });
+    try {
+      assert.strictEqual((await call(s, 'GET', '/health')).json.mode.authoring, true);
+      const frozen = ['released', 'relationships/reviewed'];
+      const guarded = () => { const o = snapshot(ra); for (const k of Object.keys(o)) if (!(k.startsWith('released/') || k.startsWith('relationships/reviewed/'))) delete o[k]; return o; };
+      const lockedBefore = guarded(); assert.ok(Object.keys(lockedBefore).length > 6);
+      const f1 = read('forms/drafts/hba1c.json');
+      // forms
+      let r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f1 }); assert.strictEqual(r.status, 409); assert.strictEqual(errorCode(r), 'version-released', 'a released version is never overwritten');
+      const v2 = clone(f1); v2.version = 2; v2.questionnaire.version = '2'; v2.title = 'HbA1c (draft v2, synthetic)'; delete v2.checksum; const f2 = S.seal(v2);
+      r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2 }); assert.strictEqual(r.status, 200, r.text); assert.deepStrictEqual([r.json.saved, r.json.version, r.json.status], ['forms/drafts/hba1c.json', 2, 'draft']);
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(ra, 'forms', 'drafts', 'hba1c.json'), 'utf8')), f2, 'the draft is on disk as sent');
+      assert.strictEqual((await call(s, 'GET', '/forms')).json.forms.find(f => f.id === 'hba1c').version, 1, 'a saved draft is not served as a form (no demo)');
+      r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2 }); assert.strictEqual(r.status, 200, 'a draft can be saved again (it is a draft)');
+      const rel1 = { ...f2, status: 'released', reviewedBy: 'someone' }; delete rel1.checksum;
+      for (const [label, p, body, st, code] of [
+        ['path id differs', '/authoring/forms/hba1c', { ...f2, id: 'other-form' }, 400, 'id-mismatch'], ['bad id in path', '/authoring/forms/Bad_Id', f2, 400, 'bad-id'], ['not a draft', '/authoring/forms/hba1c', S.seal(rel1), 422, 'not-a-draft'],
+        ['not a form', '/authoring/forms/hba1c', { id: 'hba1c' }, 422, 'invalid-form'], ['bad checksum', '/authoring/forms/hba1c', { ...f2, checksum: 'sha256:' + '0'.repeat(64) }, 422, 'invalid-form'], ['traversal id', '/authoring/forms/..%2f..%2fetc', f2, 400, 'bad-id']]) {
+        r = await call(s, 'PUT', p, { body }); assert.strictEqual(r.status, st, label); assert.strictEqual(errorCode(r), code, label);
+      }
+      r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, type: 'text/plain' }); assert.strictEqual(r.status, 415);
+      r = await call(s, 'PUT', '/authoring/forms/hba1c', { raw: '{' }); assert.strictEqual(errorCode(r), 'bad-json');
+      r = await call(s, 'POST', '/authoring/forms/hba1c', { body: f2 }); assert.strictEqual(r.status, 405); assert.strictEqual(r.headers.allow, 'PUT');
+      r = await call(s, 'GET', '/authoring/relationships'); assert.strictEqual(r.status, 405); assert.strictEqual(r.headers.allow, 'POST');
+      // relationships
+      const auditBefore = RS.readAudit({ root: ra }).length;
+      const newSpec = spec('fever-suggests-hba1c-test', { anyOf: [FEVER] }, { id: 'hba1c', version: 1 });
+      r = await call(s, 'POST', '/authoring/relationships', { body: newSpec }); assert.strictEqual(r.status, 201, r.text);
+      assert.strictEqual(r.json.relationship.status, 'proposed'); assert.ok(!('reviewedBy' in r.json.relationship)); assert.deepStrictEqual(R.validateRelationship(r.json.relationship).errors, []);
+      assert.ok(fs.existsSync(path.join(ra, 'relationships', 'drafts', 'fever-suggests-hba1c-test.json'))); assert.ok(!fs.existsSync(path.join(ra, 'relationships', 'reviewed', 'fever-suggests-hba1c-test')));
+      assert.strictEqual(RS.readAudit({ root: ra }).length, auditBefore + 1, 'one audit line for the creation'); assert.strictEqual(RS.readAudit({ root: ra }).pop().action, 'create');
+      for (const [label, body, st, code] of [
+        ['same id again', newSpec, 409, 'draft-exists'], ['born reviewed', spec('born-reviewed', { anyOf: [FEVER] }, { id: 'hba1c' }, { status: 'reviewed' }), 422, 'bad-initial-status'], ['reviewer smuggled in', spec('smuggled', { anyOf: [FEVER] }, { id: 'hba1c' }, { reviewedBy: 'me' }), 422, 'unknown-field'],
+        ['checksum smuggled in', spec('smuggled2', { anyOf: [FEVER] }, { id: 'hba1c' }, { checksum: 'sha256:' + '0'.repeat(64) }), 422, 'unknown-field'], ['no creator', spec('nobody', { anyOf: [FEVER] }, { id: 'hba1c' }, { createdBy: '' }), 422, 'person-required'],
+        ['empty trigger', spec('empty-trigger', { anyOf: [] }, { id: 'hba1c' }), 422, null], ['bad id', spec('Bad Id', { anyOf: [FEVER] }, { id: 'hba1c' }), 422, 'bad-id'],
+        ['older than reviewed', spec('dm2-suggests-hba1c', { anyOf: [DM2] }, { id: 'hba1c' }, { version: 1 }), 409, 'version-not-newer']]) {
+        r = await call(s, 'POST', '/authoring/relationships', { body }); assert.strictEqual(r.status, st, label + ' ' + r.text); if (code) assert.strictEqual(errorCode(r), code, label);
+      }
+      assert.deepStrictEqual(guarded(), lockedBefore, 'released forms and reviewed relationships are byte-identical after all authoring calls');
+      assert.deepStrictEqual(Object.keys(snapshot(ra)).filter(k => !frozen.some(f => k.startsWith(f + '/'))).sort().filter(k => !/^(relationships\/(drafts|audit)|forms\/drafts)/.test(k)), [], 'writes landed only in forms/drafts and relationships/drafts + audit');
+      // the new proposed relationship never fires with demo off; the reviewed set is unchanged
+      r = await sg(s, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions.map(x => x.relationshipId), ['fever-suggests-body-temperature']);
+      assert.strictEqual((await call(s, 'GET', '/relationships')).json.relationships.length, 3);
+      // browser guards on the authoring routes
+      r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, headers: { Origin: 'http://evil.example' } }); assert.strictEqual(r.status, 403); assert.strictEqual(errorCode(r), 'bad-origin');
+      r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, headers: { Origin: 'null' } }); assert.strictEqual(r.status, 403);
+      r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, headers: { Origin: `http://127.0.0.1:${s.port + 1}` } }); assert.strictEqual(r.status, 403, 'another port is another origin');
+      r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, headers: { Origin: `http://127.0.0.1:${s.port}` } }); assert.strictEqual(r.status, 200, 'same origin is fine');
+      r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, headers: { Host: 'evil.example' } }); assert.strictEqual(r.status, 403); assert.strictEqual(errorCode(r), 'bad-host');
+      r = await call(s, 'POST', '/authoring/relationships', { body: spec('x-origin', { anyOf: [FEVER] }, { id: 'hba1c' }), headers: { Origin: 'http://evil.example' } }); assert.strictEqual(r.status, 403);
+      assert.ok(!fs.existsSync(path.join(ra, 'relationships', 'drafts', 'x-origin.json')), 'a refused request writes nothing');
+      assert.deepStrictEqual(guarded(), lockedBefore);
+    } finally { await new Promise(r => s.close(r)); }
+  }
+
+  // 4b. an unexpected failure gives a plain 500 with no detail, is logged, and the server keeps serving
+  {
+    const logged = [], s = await open({ root, now: () => { throw new Error('boom secret detail'); }, log: e => logged.push(e) });
+    try {
+      const r = await call(s, 'POST', '/suggest', { body: bundleOf('empty') });
+      assert.strictEqual(r.status, 500); assert.strictEqual(errorCode(r), 'internal'); assert.deepStrictEqual(Object.keys(r.json.error).sort(), ['code', 'message']);
+      assert.ok(!/boom|secret|\.js|at /.test(r.text), 'no message, path or stack in the response'); assert.strictEqual(logged.length, 1); assert.ok(/boom/.test(logged[0].message), 'the detail goes to the log');
+      assert.strictEqual((await call(s, 'GET', '/health')).status, 200, 'the server keeps serving');
+      assert.strictEqual((await call(s, 'POST', `/suggest?asOf=${ASOF}`, { body: bundleOf('empty') })).status, 200, 'a request that does not need the clock still works');
+    } finally { await new Promise(r => s.close(r)); }
+  }
+
+  // 5. options and command line
+  for (const [label, o] of [['demo not boolean', { demo: 'true' }], ['demo 1', { demo: 1 }], ['authoring not boolean', { allowAuthoring: 'yes' }], ['authoring on a public host', { allowAuthoring: true, host: '0.0.0.0' }], ['authoring on a LAN host', { allowAuthoring: true, host: '192.168.1.5' }],
+    ['root empty', { root: '' }], ['root number', { root: 5 }], ['now not a function', { now: '2026-12-07' }], ['options not an object', []], ['host empty', { host: '' }]]) assert.throws(() => createServer(o), TypeError, label);
+  assert.doesNotThrow(() => createServer({ allowAuthoring: true, host: 'localhost' }).close()); assert.doesNotThrow(() => createServer({ host: '0.0.0.0' }).close());
+  assert.deepStrictEqual(parseArgs([]), { port: 8080, host: '127.0.0.1', root: REPO_ROOT, demo: false, allowAuthoring: false });
+  assert.deepStrictEqual(parseArgs(['--port', '0', '--demo', '--allow-authoring', '--root', '/tmp/x']), { port: 0, host: '127.0.0.1', root: path.resolve('/tmp/x'), demo: true, allowAuthoring: true });
+  for (const a of [['--port'], ['--port', 'abc'], ['--port', '70000'], ['--port', '-1'], ['--bogus'], ['--host'], ['--allow-authoring', '--host', '0.0.0.0'], ['extra']]) assert.throws(() => parseArgs(a), Error, JSON.stringify(a));
+  assert.strictEqual(parseArgs(['--host', '0.0.0.0']).host, '0.0.0.0', 'read-only serving on another interface is allowed');
+  const started = await start({ root, port: 0 }); assert.ok(started.address().port > 0); await new Promise(r => started.close(r));
+
+  // 6. the real repo was not changed by any of this
+  assert.deepStrictEqual(snapshot(REPO_ROOT, ['.git', 'node_modules']), realBefore, 'the self-test leaves the real repo untouched');
+  for (const d of tmpDirs) fs.rmSync(d, { recursive: true, force: true });
+  console.log('server selftest OK');
+}
+
+if (require.main === module) {
+  if (process.argv.includes('--selftest')) {
+    selftest().catch(e => { console.error(e); process.exit(1); });
+  } else {
+    let opts;
+    try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`error: ${e.message}\nusage: node src/server/app.js [--port N] [--host H] [--root DIR] [--demo] [--allow-authoring]`); process.exit(2); }
+    start({ ...opts, log: e => console.error(e) }).then(s => {
+      console.log(`VCF API on http://${opts.host}:${s.address().port}  (read-only toward the EMR; demo ${opts.demo ? 'ON' : 'off'}; authoring ${opts.allowAuthoring ? 'ON (drafts only)' : 'off'})\n${NOTICE}`);
+    }).catch(e => { console.error(`error: cannot start: ${e.message}`); process.exit(1); });
+  }
+}
