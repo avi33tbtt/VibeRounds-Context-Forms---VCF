@@ -188,6 +188,7 @@ LOINC: keep the notice in `NOTICE.md`. SNOMED CT: never commit a release; tiny d
 - F-044 (T-073b): `POST /extract` (read-only, 422 with the runtime's code on refusal), `/prefill` also returns `patientId`, Fill page offers a local **Download Observations** link (stale answers dropped; no patient in the file = a message, no link). See DECISIONS.md.
 - F-046 (T-080b): the cohort app's inline Observation mapping vendored as a snippet (`vendor/cohort-app/observation-case.snippet.js`, cohort `server.js` l.20-36 and 801-811, commit `7533914`), run through a wrapper with a recording `emit`; its rows must equal the case app's and the shared helper texts must be identical. See DECISIONS.md.
 - F-045 (T-080a, owner decision on Q1): option (a): the case app's `mapResource` and helpers vendored as a line-range snippet with sha256; tests the mapping, not the DB insert. See DECISIONS.md.
+- F-051 (T-041): form and package changes logged in `forms/audit.jsonl`; append and read only, not tamper-proof. See DECISIONS.md.
 - F-050 (T-052b): review is a command-line step with `--confirm` (F-033 kept); owner can change. See DECISIONS.md.
 - F-049 (T-052a): mapper page authors draft/proposed only; review (T-052b) needs an owner decision on F-033. See DECISIONS.md.
 - F-048 (T-034): builder page sends a spec to authoring-only routes; server validates; no groups, one condition per item. See DECISIONS.md.
@@ -231,7 +232,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 ### Phase 4: Store and release
 
 - [x] **T-040 (M)** Store: `forms/drafts/`, `released/forms/<id>/<version>.json`, checksum, refuse overwrite. *Done when:* second publish of the same version fails; a new version succeeds.
-- [ ] **T-041 (S)** Append-only audit log for every status change (who, when, from→to). *Done when:* selftest proves entries cannot be edited or removed through the API.
+- [~] **T-041 (S)** *(built 2026-12-08, selftests NOT run)* Append-only audit log for every status change (who, when, from→to). *Done when:* selftest proves entries cannot be edited or removed through the API.
 
 ### Phase 5: Relationship authoring
 
@@ -312,6 +313,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-08 | T-041 | built, NOT run | **Audit log.** `src/audit.js`, wired into `saveDraft`, `publishForm` and `releasePackage`; server selftest allows the new file; F-051. Only `node --check` was run. |
 | 2026-12-08 | T-033 | built, NOT run | **Form versioning.** `src/forms/versions.js` (`newVersion`, `diffForms`, `summarize`, command line; in `npm test`). Item order alone is not reported in the diff. Only `node --check` was run. |
 | 2026-12-08 | T-031 | built, NOT run | **Coded answer options.** Inline options already built and validated; added a `duplicate-answer-option` check, a rendered preview in the builder page, and tests in `questionnaire.js` and `builder-check.js`. Only `node --check` was run. |
 | 2026-12-08 | T-052b | built, NOT run | **Command-line review.** `src/relationships/review.js` (in `npm test`), UI-CHECK steps 8-10, F-050. Only `node --check` was run. No relationship was reviewed. The fast-track list (§7A) has no task after this one. |

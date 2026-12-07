@@ -17,6 +17,7 @@ const S = require('./schema');
 const Q = require('./questionnaire');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
+const AUDIT = require('../audit');
 
 class StoreError extends Error {
   constructor(code, message, errors) { super(`${code}: ${message}`); this.name = 'StoreError'; this.code = code; if (errors) this.errors = errors; }
@@ -43,8 +44,11 @@ function saveDraft(form, { root = REPO_ROOT } = {}) {
   if (form.status !== 'draft') throw new StoreError('not-a-draft', `only a draft can be saved here (status is "${form.status}"); release goes through publishForm`);
   needId(form.id);
   if (fs.existsSync(releasedFile(root, form.id, form.version))) throw new StoreError('version-released', `${form.id} version ${form.version} is already released; make a new version`);
+  let before = null;
+  try { before = JSON.parse(fs.readFileSync(draftFile(root, form.id), 'utf8')).version; } catch (e) { /* no readable draft yet */ }
   fs.mkdirSync(draftsDir(root), { recursive: true });
   fs.writeFileSync(draftFile(root, form.id), text(form));
+  if (before !== form.version) AUDIT.append(root, { kind: 'form', id: form.id, version: form.version, from: null, to: 'draft', by: form.createdBy });   // a new draft version (T-041)
   return form;
 }
 
@@ -82,6 +86,7 @@ function publishForm(id, { reviewedBy, root = REPO_ROOT } = {}) {
   fs.mkdirSync(releasedDir(root, id), { recursive: true });
   try { fs.writeFileSync(target, text(released), { flag: 'wx', mode: 0o444 }); }     // exclusive create: never overwrites
   catch (e) { if (e.code === 'EEXIST') throw new StoreError('already-released', `${id} version ${draft.version} is already released`); throw e; }
+  AUDIT.append(root, { kind: 'form', id, version: released.version, from: 'draft', to: 'released', by: released.reviewedBy });
   return released;
 }
 

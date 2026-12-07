@@ -23,6 +23,7 @@ const FS = require('../forms/store');
 const RS = require('../relationships/store');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
+const AUDIT = require('../audit');
 
 class ReleaseError extends Error {
   constructor(code, message, blockers) { super(`${code}: ${message}`); this.name = 'ReleaseError'; this.code = code; if (blockers) this.blockers = blockers; }
@@ -133,13 +134,14 @@ function checkRelease(spec, { root = REPO_ROOT } = {}) {
   return blockers.length ? { ok: false, blockers } : { ok: true, blockers: [], package: pkg };
 }
 
-function releasePackage(spec, { root = REPO_ROOT } = {}) {
+function releasePackage(spec, { root = REPO_ROOT, by = 'not stated' } = {}) {
   const r = checkRelease(spec, { root });
   if (!r.ok) throw new ReleaseError(r.blockers[0].code, `release blocked: ${[...new Set(r.blockers.map(b => b.code))].join(', ')}`, r.blockers);
   const pkg = r.package;
   fs.mkdirSync(pkgDir(root, pkg.id), { recursive: true });
   try { fs.writeFileSync(pkgFile(root, pkg.id, pkg.version), text(pkg), { flag: 'wx', mode: 0o444 }); }     // exclusive create: never overwrites
   catch (e) { if (e.code === 'EEXIST') throw new ReleaseError('already-released', `package ${pkg.id} version ${pkg.version} is already released`, [{ code: 'already-released', ref: `package ${pkg.id} v${pkg.version}`, message: 'already released' }]); throw e; }
+  AUDIT.append(root, { kind: 'package', id: pkg.id, version: pkg.version, from: null, to: 'released', by });
   return pkg;
 }
 

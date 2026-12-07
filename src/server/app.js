@@ -734,7 +734,7 @@ async function selftest() {
         r = await call(s, 'POST', '/authoring/relationships', { body }); assert.strictEqual(r.status, st, label + ' ' + r.text); if (code) assert.strictEqual(errorCode(r), code, label);
       }
       assert.deepStrictEqual(guarded(), lockedBefore, 'released forms and reviewed relationships are byte-identical after all authoring calls');
-      assert.deepStrictEqual(Object.keys(snapshot(ra)).filter(k => !frozen.some(f => k.startsWith(f + '/'))).sort().filter(k => !/^(relationships\/(drafts|audit)|forms\/drafts)/.test(k)), [], 'writes landed only in forms/drafts and relationships/drafts + audit');
+      assert.deepStrictEqual(Object.keys(snapshot(ra)).filter(k => !frozen.some(f => k.startsWith(f + '/'))).sort().filter(k => !/^(relationships\/(drafts|audit)|forms\/(drafts|audit))/.test(k)), [], 'writes landed only in forms/drafts and relationships/drafts + audit');
       // the new proposed relationship never fires with demo off; the reviewed set is unchanged
       r = await sg(s, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions.map(x => x.relationshipId), ['fever-suggests-body-temperature']);
       assert.strictEqual((await call(s, 'GET', '/relationships')).json.relationships.length, 3);
