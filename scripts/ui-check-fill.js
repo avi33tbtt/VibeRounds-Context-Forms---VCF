@@ -153,13 +153,13 @@ const text = (page, sel) => page.locator(sel).innerText();
       return 'status: ' + (await status());
     });
 
-    await step(11, 'only same-origin /ui, /suggest, /prefill, /forms requests (steps 2-9)', async () => {
+    await step(11, 'only same-origin /ui, /suggest, /prefill, /extract, /forms requests (steps 2-9)', async () => {
       const origin = new URL(url).origin;
       const bad = requests.filter(r => {
         if (r.url.startsWith('data:')) return false;
         const u = new URL(r.url);
         if (u.origin !== origin) return true;
-        return !/^\/(ui\/|suggest$|prefill$|forms\/)/.test(u.pathname) && u.pathname !== '/favicon.ico';
+        return !/^\/(ui\/|suggest$|prefill$|extract$|forms\/)/.test(u.pathname) && u.pathname !== '/favicon.ico';
       });
       expect(bad.length === 0, 'unexpected: ' + bad.map(r => r.method + ' ' + r.url).join(', '));
       expect(consoleErrors.filter(e => !/favicon/i.test(e)).length === 0, 'console errors: ' + consoleErrors.join(' | '));

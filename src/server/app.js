@@ -11,6 +11,7 @@
 //   GET  /relationships                   the relationships that may produce suggestions (reviewed, latest version, verified)
 //   POST /suggest[?asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle (application/json or application/fhir+json) -> the T-062 result
 //   POST /prefill?formId=ID[&version=N&asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle -> the T-071 prefill result for that form (simple prefill, nothing stored, F-035)
+//   POST /extract?formId=ID[&version=N&subject=Patient/ID]   body: a completed QuestionnaireResponse -> Bundle of Observations (T-073b, F-044; simple extraction, nothing stored)
 //   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js), with a strict Content-Security-Policy (F-036)
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
@@ -31,6 +32,7 @@ const RS = require('../relationships/store');
 const SG = require('../runtime/suggest');
 const CX = require('../runtime/context');
 const PF = require('../runtime/prefill');
+const EX = require('../runtime/extract');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -204,10 +206,25 @@ function route(method, segs, ctx) {
     const now = ctx.now(), asOf = url.searchParams.get('asOf') !== null ? url.searchParams.get('asOf') : now.toISOString().slice(0, 10);   // the clock is read here, at the edge
     const patientId = url.searchParams.get('patientId');
     const copts = { asOf }; if (patientId !== null) copts.patientId = patientId;
-    let result;
-    try { result = PF.prefill(pick.form.questionnaire, CX.resolveContext(bundle, copts), { authored: now.toISOString() }); }
+    let result, ctxOut;
+    try { ctxOut = CX.resolveContext(bundle, copts); result = PF.prefill(pick.form.questionnaire, ctxOut, { authored: now.toISOString() }); }
     catch (e) { if (e instanceof TypeError) throw new ApiError(400, 'bad-option', e.message); throw e; }
-    return { status: 200, body: { demo, form: { id: pick.form.id, version: pick.form.version, status: pick.source === 'draft' ? 'draft (demo)' : 'released' }, asOf, ...result } };
+    const pid = ctxOut && ctxOut.status === 'ok' && ctxOut.patient && typeof ctxOut.patient.id === 'string' && ctxOut.patient.id ? ctxOut.patient.id : null;   // lets the Fill page name the subject for /extract (F-044)
+    return { status: 200, body: { demo, form: { id: pick.form.id, version: pick.form.version, status: pick.source === 'draft' ? 'draft (demo)' : 'released' }, asOf, patientId: pid, ...result } };
+  } };
+
+  if (n === 1 && a === 'extract') return { allow: ['POST'], run: async (req, url) => {   // T-073b, F-044: read-only, same guards as /prefill
+    const formId = url.searchParams.get('formId');
+    if (formId === null) throw new ApiError(400, 'missing-form', 'formId is required');
+    const pick = pickForm(root, demo, formId, url.searchParams.get('version'));       // the form is checked before the body is read
+    const response = await readJson(req);
+    const subject = url.searchParams.get('subject');
+    let result;
+    try { result = EX.extract(pick.form.questionnaire, response, subject !== null ? { subject } : {}); }
+    catch (e) { if (e instanceof TypeError) throw new ApiError(400, 'bad-option', e.message); throw e; }
+    const info = { demo, form: { id: pick.form.id, version: pick.form.version, status: pick.source === 'draft' ? 'draft (demo)' : 'released' } };
+    if (result.status === 'refused') throw new ApiError(422, result.code || 'refused', typeof result.message === 'string' ? result.message : 'the response cannot be extracted', { ...info, ...(Array.isArray(result.errors) ? { errors: result.errors } : {}) });
+    return { status: 200, body: { ...info, ...result } };
   } };
 
   if (n === 2 && a === 'ui' && Object.prototype.hasOwnProperty.call(UI_FILES, b)) return { allow: ['GET'], run: async () => {   // fixed allowlist: the name is looked up, never joined from the request
@@ -471,7 +488,7 @@ async function selftest() {
       assert.strictEqual(p0.value, 8.2, 'the latest HbA1c reading wins'); assert.ok(/^2026-08-20/.test(p0.source.date)); assert.strictEqual(p0.source.ageDays, 109, 'the age is returned so the screen can show it');
       assert.strictEqual(r.json.raw[p0.linkId], '8.2'); assert.strictEqual(r.json.response.status, 'in-progress', 'a prefilled response is never completed'); assert.ok(r.json.response.authored.startsWith(ASOF), 'authored comes from the injected clock');
       const want = PFR.prefill(FS.readReleased('hba1c', 1, { root }).questionnaire, CXR.resolveContext(withA1c, { asOf: ASOF }), { authored: now().toISOString() });
-      const { demo: _d, form: _f, asOf: _a, ...rest } = r.json; assert.deepStrictEqual(rest, want, 'the API adds nothing and drops nothing');
+      const { demo: _d, form: _f, asOf: _a, patientId: _p, ...rest } = r.json; assert.strictEqual(typeof _p, 'string', 'patientId is the one added field (F-044)'); assert.deepStrictEqual(rest, want, 'the API adds nothing and drops nothing');
       assert.deepStrictEqual((await call(srv, 'POST', `/prefill?formId=hba1c&version=1&asOf=${ASOF}`, { body: withA1c, type: 'application/fhir+json' })).json, r.json, 'version pin and fhir+json give the same answer');
       assert.deepStrictEqual((await call(srv, 'POST', '/prefill?formId=hba1c', { body: withA1c })).json.asOf, ASOF, 'the default asOf is the (injected) clock date at the edge');
       r = await pf('dm2-no-hba1c', 'hba1c');
@@ -494,6 +511,43 @@ async function selftest() {
       }
       const prePrefill = JSON.stringify((await call(srv, 'GET', '/forms')).json);
       await pf(null, 'hba1c', '', withA1c); assert.strictEqual(JSON.stringify((await call(srv, 'GET', '/forms')).json), prePrefill, 'prefill changes nothing');
+
+      // 1c3. extract (T-073b, F-044): completed response -> Observation Bundle through the API; same answer as the runtime; refusals are 422 with the runtime's code; nothing is written
+      {
+        const RN = require('../../ui/renderer'), EXR = require('../runtime/extract');
+        const qT = FS.readReleased('body-temperature', 1, { root }).questionnaire, qH = FS.readReleased('hba1c', 1, { root }).questionnaire;
+        const num = q => { const f = it => (it.type === 'decimal' ? it : (it.item || []).map(f).find(Boolean)); return q.item.map(f).find(Boolean); };
+        const mk = (q, v, st) => { const b = RN.buildResponse(q, { [num(q).linkId]: v }, { authored: now().toISOString(), ...(st ? { status: st } : {}) }); assert.ok(b.ok, 'test response builds'); return b.response; };
+        const done = mk(qT, '38.5'), ex = (form, qs, body, o = {}) => call(srv, 'POST', `/extract?formId=${form}${qs}`, { body, ...o });
+        const preExtract = JSON.stringify((await call(srv, 'GET', '/forms')).json);
+        r = await ex('body-temperature', '&subject=Patient/p1', done);
+        assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'ok'); assert.strictEqual(r.json.demo, false); assert.deepStrictEqual(r.json.form, { id: 'body-temperature', version: 1, status: 'released' });
+        const ob = r.json.bundle.entry[0].resource; assert.strictEqual(ob.resourceType, 'Observation'); assert.strictEqual(ob.code.coding[0].code, '8310-5'); assert.strictEqual(ob.valueQuantity.value, 38.5); assert.strictEqual(ob.subject.reference, 'Patient/p1');
+        const wantEx = EXR.extract(FS.readReleased('body-temperature', 1, { root }).questionnaire, done, { subject: 'Patient/p1' });
+        const { demo: _d2, form: _f2, ...restEx } = r.json; assert.deepStrictEqual(restEx, wantEx, 'the API adds nothing and drops nothing');
+        assert.deepStrictEqual((await ex('body-temperature', '&version=1&subject=Patient/p1', done, { type: 'application/fhir+json' })).json, r.json, 'version pin and fhir+json give the same answer');
+        for (const [label, args, st, code] of [
+          ['no subject anywhere', ['body-temperature', '', done], 422, 'no-subject'], ['bad subject', ['body-temperature', '&subject=nobody', done], 422, 'no-subject'],
+          ['in-progress response', ['body-temperature', '&subject=Patient/p1', mk(qT, '38.5', 'in-progress')], 422, 'not-final'],
+          ['response for another form', ['body-temperature', '&subject=Patient/p1', mk(qH, '7.0')], 422, 'wrong-form'],
+          ['not a response', ['body-temperature', '&subject=Patient/p1', { resourceType: 'Patient' }], 422, 'bad-response'],
+          ['no formId', null, 400, 'missing-form'], ['bad id', ['Bad_Id', '', done], 400, 'bad-id'], ['unknown form', ['nope', '', done], 404, 'not-found'],
+          ['unknown version', ['body-temperature', '&version=2', done], 404, 'not-found'], ['bad version', ['body-temperature', '&version=0', done], 400, 'bad-version']]) {
+          r = args === null ? await call(srv, 'POST', '/extract', { body: done }) : await ex(...args);
+          assert.strictEqual(r.status, st, label); assert.strictEqual(errorCode(r), code, label); assert.ok(!/at .*\.js:\d+/.test(r.text), label + ': no stack trace');
+          if (st === 422) assert.deepStrictEqual(r.json.error.form, { id: 'body-temperature', version: 1, status: 'released' }, label + ': a refusal still names the form');
+        }
+        for (const [label, args, st, code] of [
+          ['not JSON', ['POST', '/extract?formId=body-temperature', { raw: '{nope' }], 400, 'bad-json'], ['empty body', ['POST', '/extract?formId=body-temperature', { raw: ' ' }], 400, 'empty-body'], ['array', ['POST', '/extract?formId=body-temperature', { raw: '[]' }], 400, 'bad-body'],
+          ['wrong type', ['POST', '/extract?formId=body-temperature', { body: {}, type: 'text/plain' }], 415, 'unsupported-media-type'],
+          ['too large', ['POST', '/extract?formId=body-temperature', { raw: JSON.stringify({ resourceType: 'QuestionnaireResponse', pad: 'x'.repeat(MAX_BODY + 10) }) }], 413, 'too-large'],
+          ['GET', ['GET', '/extract?formId=body-temperature'], 405, 'method-not-allowed'], ['PUT', ['PUT', '/extract?formId=body-temperature', { body: {} }], 405, 'method-not-allowed'], ['trailing slash', ['POST', '/extract/?formId=body-temperature', { body: {} }], 404, 'not-found']]) {
+          r = await call(srv, ...args); assert.strictEqual(r.status, st, label); assert.strictEqual(errorCode(r), code, label); assert.ok(!/at .*\.js:\d+/.test(r.text), label + ': no stack trace');
+        }
+        assert.strictEqual(JSON.stringify((await call(srv, 'GET', '/forms')).json), preExtract, 'extract changes nothing');
+        r = await pf('fever-no-temperature', 'body-temperature'); assert.strictEqual(typeof r.json.patientId, 'string', '/prefill names the patient so the page can pass a subject'); assert.ok(r.json.patientId.length > 0);
+        r = await call(srv, 'POST', `/prefill?formId=body-temperature&asOf=${ASOF}`, { body: {} }); assert.strictEqual(r.json.patientId, null, 'no patient: null, never a guess');
+      }
     }
 
     // 1d. methods, hosts, no CORS, no HEAD, nothing under /authoring

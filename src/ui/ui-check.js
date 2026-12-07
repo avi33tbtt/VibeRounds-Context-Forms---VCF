@@ -769,6 +769,95 @@ async function runOpenSection(env) {
   }
 }
 
+// ---- 9. T-073b: Observations download after a response is built (real server, recording renderer, stubs, mutations) -------------------
+const EXTRACT_MUTATIONS = [
+  ['subject left out of the request',   "'&subject=' + encodeURIComponent('Patient/' + subject)", "''"],
+  ['no-subject message dropped',        'say(NO_SUBJECT); return Promise.resolve();',             'return Promise.resolve();'],
+  ['stale answer guard off',            'if (my !== exToken) return;',                            ''],
+  ['server message swallowed',          '{ say(serverMessage(r.body, r.status)); return; }',      '{ return; }'],
+  ['unreachable not shown',             'if (r === null) { say(UNREACHABLE); return; }',          'if (r === null) { return; }'],
+  ['message not escaped',               "'<p class=\"vcf-note\">' + esc(t) + '</p>'",              "'<p class=\"vcf-note\">' + t + '</p>'"]
+];
+async function extractSuite(F, env) {
+  const must = (cond, msg) => assert.ok(cond, msg);
+  const T = env.texts, respOf = d => d.els['vcf-response'].innerHTML;
+  const real = (p, init) => fetch(env.base + p, init);
+  const mk = (fetchFn, R) => { const d = fakeDoc(); F.createFillApp({ doc: d, fetch: fetchFn, renderer: R }).start(); return d; };
+  const slow = ms => new Promise(r => setTimeout(r, ms));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const questionnaire = await (await real('/forms/body-temperature/questionnaire?version=1')).json();
+  const num = q => { const f = it => (it.type === 'decimal' ? it : (it.item || []).map(f).find(Boolean)); return q.item.map(f).find(Boolean); };
+  const built = REAL_RENDERER.buildResponse(questionnaire, { [num(questionnaire).linkId]: '38.5' }, { authored: '2026-12-08T10:00:00.000Z' });
+  must(built.ok, 'the test response builds');
+  const resp = built.response;
+  const post = (path, body) => real(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+  const pid = (await (await post('/prefill?formId=body-temperature&version=1', T.feverNo)).json()).patientId;
+  must(typeof pid === 'string' && pid !== '', '/prefill names the patient of the Fever bundle');
+  const open = async (d, text) => { await choose(d, text); await click(d, 'body-temperature', 1); };
+
+  // 1. real server: the link carries exactly the Bundle the server extracts
+  { const rec = recorder(env.base), R = recRenderer(), d = mk(rec.fetch, R);
+    await open(d, T.feverNo);
+    must(R.calls.length === 1 && typeof R.calls[0].o.onResponse === 'function', 'mount receives onResponse');
+    must(respOf(d) === '', 'no link before a response exists');
+    await R.calls[0].o.onResponse(resp);
+    const call = rec.calls[rec.calls.length - 1];
+    must(call.method === 'POST' && call.path === '/extract?formId=body-temperature&version=1&subject=' + encodeURIComponent('Patient/' + pid), 'the extract request names form, version and subject: ' + call.path);
+    must(call.body === JSON.stringify(resp) && call.type === 'application/json', 'only the built response is sent');
+    must(rec.calls.every(c => /^\/[^/]/.test(c.path)), 'every request goes to the page\'s own origin');
+    const m = respOf(d).match(/<a class="vcf-download-obs" download="observations-body-temperature\.json" href="data:application\/json;charset=utf-8,([^"]*)">Download Observations \(local file\)<\/a>/);
+    must(m, 'a local download link is shown: ' + respOf(d).slice(0, 200));
+    const shown = JSON.parse(decodeURIComponent(m[1]));
+    const want = await (await post('/extract?formId=body-temperature&version=1&subject=' + encodeURIComponent('Patient/' + pid), JSON.stringify(resp))).json();
+    must(same(shown, want.bundle) && shown.entry[0].resource.valueQuantity.value === 38.5 && shown.entry[0].resource.subject.reference === 'Patient/' + pid, 'the link holds the server\'s Observation Bundle');
+    await choose(d, null); must(respOf(d) === '', 'a new file clears the link');
+  }
+  // 2. no patient in the file: said, and nothing is requested
+  { const rec = recorder(env.base), R = recRenderer(), d = mk(rec.fetch, R);
+    await open(d, T.twoPatients);
+    const before = rec.calls.length;
+    await R.calls[0].o.onResponse(resp);
+    must(rec.calls.length === before, 'no /extract request without a subject');
+    must(respOf(d).includes('The file names no patient') && !respOf(d).includes('vcf-download-obs'), 'the missing subject is said, no link');
+    must(env.orderLikeWords(respOf(d)).length === 0, 'the wording has no order-like word');
+  }
+  // 3. server refusal, hostile message, unreachable, odd answers
+  const stubbed = async (over, check) => {
+    const R = recRenderer(), d = mk(async (p, init) => (p.startsWith('/extract') ? over(p, init) : real(p, init)), R);
+    await open(d, T.feverNo); await R.calls[0].o.onResponse(resp); check(respOf(d), d);
+  };
+  const reply = (status, body) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+  await stubbed(reply(422, { error: { code: 'not-final', message: 'only a completed response can be extracted' } }), h => must(h.includes('only a completed response can be extracted') && !h.includes('vcf-download-obs'), '422 shows the server\'s message only'));
+  await stubbed(reply(422, { error: { code: 'x', message: '<img src=x onerror=alert(1)>' } }), h => must(!h.includes('<img') && h.includes('&lt;img'), 'a hostile message is escaped'));
+  await stubbed(reply(500, 'Error at /srv/app.js:12:3\n  at x'), h => must(h.includes('status 500') && !h.includes('/srv/app.js'), 'a non-JSON answer shows a fixed sentence, no stack'));
+  await stubbed(async () => { throw new TypeError('fetch failed'); }, h => must(h.includes('Cannot reach the VCF server.') && !h.includes('vcf-download-obs'), 'unreachable is said'));
+  await stubbed(reply(200, { status: 'nothing-to-extract' }), h => must(h.includes('No Observations could be made') && !h.includes('vcf-download-obs'), 'nothing to extract is said'));
+  await stubbed(reply(200, 'not json'), h => must(h.includes('No Observations could be made'), 'a 200 that is not JSON is not a link'));
+  // 4. two responses in a row: only the latest answer is shown
+  { let n = 0; const R = recRenderer();
+    const d = mk(async (p, init) => {
+      if (!p.startsWith('/extract')) return real(p, init);
+      const my = ++n; if (my === 1) await slow(80);
+      return new Response(JSON.stringify({ status: 'ok', bundle: { resourceType: 'Bundle', type: 'collection', marker: my === 1 ? 'first-answer' : 'second-answer', entry: [] } }), { status: 200 });
+    }, R);
+    await open(d, T.feverNo);
+    const a = R.calls[0].o.onResponse(resp), b = R.calls[0].o.onResponse(resp);
+    await Promise.all([a, b]);
+    must(respOf(d).includes('second-answer') && !respOf(d).includes('first-answer'), 'a slow earlier answer never replaces the latest one');
+  }
+}
+async function runExtractSection(env) {
+  const src = fs.readFileSync(path.join(ROOT, 'ui', 'fill.js'), 'utf8');
+  await extractSuite(loadFill(src), env);
+  assert.ok(EXTRACT_MUTATIONS.length >= 6);
+  for (const [name, find, replace] of EXTRACT_MUTATIONS) {
+    assert.strictEqual(src.split(find).length - 1, 1, `mutation "${name}": the text to change must occur exactly once in ui/fill.js`);
+    let caught = false;
+    try { await extractSuite(loadFill(src.replace(find, () => replace)), env); } catch (e) { caught = true; }
+    assert.ok(caught, `mutation "${name}" was not caught`);
+  }
+}
+
 async function withAppServer(fn) {
   const os = require('os');
   const { createServer } = require('../server/app.js');
@@ -882,6 +971,9 @@ async function selftest() {
 
   // 8. T-072d5: open a suggestion -> prefill -> questionnaire -> form (real server, recording renderer, real renderer refusal, mutations)
   await withAppServer(runOpenSection);
+
+  // 9. T-073b: Observations download after a response is built (real server, recording renderer, stubs, 6 mutations)
+  await withAppServer(runExtractSection);
 
   console.log('ui-check selftest OK');
 }

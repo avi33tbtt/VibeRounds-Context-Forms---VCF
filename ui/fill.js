@@ -30,6 +30,8 @@
   var MAX_BYTES = 1000000;   // the server's own limit for a posted Bundle (docs/API.md)
   var DEMO_LABEL = 'DEMO';
   var UNREACHABLE = 'Cannot reach the VCF server.';
+  var NO_SUBJECT = 'The file names no patient, so no Observations file is offered.';
+  var NO_OBS = 'No Observations could be made from this response.';
 
   function isObj(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
   function str(x) { return typeof x === 'string' ? x : typeof x === 'number' && isFinite(x) ? String(x) : ''; }
@@ -234,10 +236,12 @@
     if (typeof opts.fetch !== 'function') throw new TypeError('fetch must be a function');
     function el(id) { var e = doc.getElementById(id); if (!e) throw new TypeError('missing element #' + id); return e; }
     var fileEl = el('vcf-file'), statusEl = el('vcf-status'), sugEl = el('vcf-suggestions'), formEl = el('vcf-form'), respEl = el('vcf-response');
-    var bundleText = null, token = 0, openToken = 0;   // the bundle text lives here and nowhere else; openToken guards stale form answers (d5)
+    var bundleText = null, token = 0, openToken = 0, exToken = 0, subjectId = null;   // the bundle text lives here and nowhere else; openToken guards stale form answers (d5)
 
     function setStatus(t) { statusEl.textContent = t; }
     function clearForm() {
+      exToken++;   // an Observations answer asked for before this point is dropped (T-073b)
+      subjectId = null;
       formEl.innerHTML = '';
       respEl.innerHTML = '';
     }
@@ -283,6 +287,28 @@
     }
     function parsed(body) { var j; try { j = JSON.parse(body); } catch (e) { j = null; } return j; }
 
+    // T-073b, F-044: after a response is built, ask the server to extract Observations and offer them as a local data: link
+    function offerObservations(resp, formId, ver) {
+      var my = ++exToken, subject = subjectId;
+      function say(t) { if (my === exToken) respEl.innerHTML = '<p class="vcf-note">' + esc(t) + '</p>'; }
+      respEl.innerHTML = '';
+      if (typeof subject !== 'string' || subject === '') { say(NO_SUBJECT); return Promise.resolve(); }
+      return ask(function () {
+        return opts.fetch('/extract?formId=' + encodeURIComponent(formId) + (typeof ver === 'number' ? '&version=' + ver : '') + '&subject=' + encodeURIComponent('Patient/' + subject),
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(resp) });
+      }).then(function (r) {
+        if (my !== exToken) return;
+        if (r === null) { say(UNREACHABLE); return; }
+        if (r.status !== 200) { say(serverMessage(r.body, r.status)); return; }
+        var j = parsed(r.body);
+        if (!isObj(j) || j.status !== 'ok' || !isObj(j.bundle)) { say(NO_OBS); return; }
+        var skipped = Array.isArray(j.skipped) ? j.skipped.length : 0;
+        respEl.innerHTML = '<p><a class="vcf-download-obs" download="observations-' + esc(String(formId).replace(/[^A-Za-z0-9._-]/g, '-')) + '.json" href="data:application/json;charset=utf-8,' +
+          encodeURIComponent(JSON.stringify(j.bundle, null, 2)) + '">Download Observations (local file)</a></p>' +
+          (skipped ? '<p class="vcf-note">' + esc(skipped + (skipped === 1 ? ' item was' : ' items were') + ' not extracted.') + '</p>' : '');
+      }).catch(function () { say('Something went wrong on this page.'); });
+    }
+
     function openForm(sel) {
       var my = ++openToken, stale = function () { return my !== openToken; };
       clearForm();
@@ -302,6 +328,7 @@
         var j = parsed(pr.body);
         if (!isObj(j)) { setStatus('The server answered in a way this page does not understand.'); return; }
         vm = prefillView(j);
+        subjectId = typeof j.patientId === 'string' && j.patientId !== '' ? j.patientId : null;
         var ver = isObj(j.form) && typeof j.form.version === 'number' ? j.form.version : sel.formVersion;   // the version the prefill really used
         // /prefill returns only the canonical of the form, so the Questionnaire itself comes from its own route
         return ask(function () {
@@ -316,7 +343,7 @@
           formEl.innerHTML = prefillSummaryHtml(vm) + '<div class="vcf-mount"></div>';
           var holder = formEl.querySelector('.vcf-mount');
           try {
-            rend.mount(holder, qr, { values: ro.values, notes: ro.notes, onResponse: function () { setStatus('Response ready. Saved nowhere: use the download link.'); } });
+            rend.mount(holder, qr, { values: ro.values, notes: ro.notes, onResponse: function (resp) { setStatus('Response ready. Saved nowhere: use the download link.'); return offerObservations(resp, sel.formId, ver); } });
             shown = true;
           } catch (e) {
             clearForm();   // no half-built form

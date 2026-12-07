@@ -22,8 +22,10 @@
 | 8 | Choose `fixtures/prefill/dm2-with-hba1c.json`. This bundle has no Fever relationship, so no card appears; to open the HbA1c form, use the browser console is **not** needed: skip this step unless a reviewed DM2 -> HbA1c relationship exists (T-082). | (skipped for now) |
 | 9 | Choose a file that is not a FHIR Bundle (e.g. `package.json`) | A plain message, no request is made (browser network tab shows none). |
 | 10 | Stop the server, choose a file again | "Cannot reach the VCF server." |
-| 11 | In the browser's network tab: every request during steps 2-7 | Only `/ui/...`, `/suggest`, `/prefill`, `/forms/...` on the same origin. Nothing else. |
+| 11 | In the browser's network tab: every request during steps 2-7 | Only `/ui/...`, `/suggest`, `/prefill`, `/extract`, `/forms/...` on the same origin. Nothing else. |
 | 12 | Narrow the window to about 390 px wide | Everything stays readable; no sideways scrolling of the page. |
+| 13 | (T-073b) Repeat steps 2-4 (Fever file, open the form, enter `38.5`, Submit) | Under the response a **Download Observations (local file)** link appears. The network tab shows one `POST /extract?formId=body-temperature&version=1&subject=Patient%2F...` on the same origin. |
+| 14 | (T-073b) Click the Observations link | A `.json` file is saved: a `collection` Bundle with one Observation (LOINC `8310-5`, value `38.5`, unit `Cel`, subject `Patient/<id>`, `effectiveDateTime` = the response's `authored`). |
 
 ### Scripted run (optional)
 

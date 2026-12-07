@@ -72,9 +72,13 @@ node src/runtime/extract.js --form forms/drafts/body-temperature.json --response
 
 `--form` takes a `vcf/form/1` file or a bare Questionnaire. Without `--out` the Bundle is printed. `--out` never overwrites an existing file. Exit code 1 when nothing was extracted (the reason is printed), 2 for bad usage.
 
-## Not built (T-073b and backlog)
+## HTTP route and Fill page (T-073b, F-044)
 
-An HTTP route (`POST /extract`) and a download link on the Fill page (T-073b); category for other item kinds; coded answers as `valueCodeableConcept`; panel Observations; unit conversion.
+`POST /extract?formId=ID[&version][&subject=Patient/ID]` (`docs/API.md`) runs `extract` on the posted response; a refusal is a 422 with the runtime's code. After a response is built, the Fill page sends it (and only it) to this route with the subject taken from the `patientId` that `/prefill` returned, and shows **Download Observations (local file)** (a `data:` link, nothing saved on the server). If the file names no patient the page says so and offers no link.
+
+## Not built (backlog)
+
+Category for other item kinds; coded answers as `valueCodeableConcept`; panel Observations; unit conversion.
 
 ## Tests
 
