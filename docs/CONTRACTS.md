@@ -135,6 +135,18 @@ Review rules:
 
 Limits: `days` and `withinDays` 1 to 3650; ages 0 to 130 whole years. `concept` ids are `<system URI>|<code>` in any known system, except `value`, which needs LOINC.
 
+**How the runtime evaluates it (T-062, `src/runtime/suggest.js`, decision F-029).** Each leaf is true, false or *unknown*; `all`/`any`/`not` use three-valued (Kleene) logic. Only true fires; false suppresses; unknown is reported as a gap and never guessed.
+
+| Leaf | True / false | Unknown when |
+| --- | --- | --- |
+| `present` / `absent` | Looks in the active-condition triggers and the latest observations. | The concept is a drug (medications are not read in v1), or a SNOMED CT concept is not found while a condition in the record has no SNOMED CT code. |
+| `value` | Compares the latest value. No record is **false** (so `not(value ...)` is true with no record: guard with `present` when that matters). Bounds are exact; no unit conversion. | The latest value is not a number, or its unit is not exactly the leaf's `unit`. |
+| `age` | Whole years on the evaluation date, bounds inclusive. | The age is not known (no birth date, or no evaluation date). |
+| `recency` | Reads **observations only**. Counts whole UTC calendar days between the evaluation date and the record date: `within n` is 0 to n days, `older-than n` is more than n days. No record is false for both states (use `absent`, or `any` of `absent` and `older-than`, for "none or old"). A condition concept has no observation record, so it is false. | The latest record is undated, dated after the evaluation date, or there is no evaluation date. |
+| `form-completed` | Any version of the form, response status `completed` or `amended`, same day arithmetic. No completed response is false. | A completed response is undated or dated after the evaluation date and none is within the window, or there is no evaluation date. |
+
+The evaluation date is the `asOf` the caller gave `resolveContext`; the clock is never read. Time zones are converted to UTC before the date is taken.
+
 Anything else is refused. Strings, functions, non-objects and any object with a key such as `expr`, `expression`, `code`, `script`, `js`, `eval`, `function`, `fn`, `sql`, `jsonLogic`, `cql`, `fhirpath`, `regex`, `lambda` (any letter case) give `free-form-expression`. Unknown operators give `unknown-op`, unknown keys `unknown-field` or `unknown-property`. There is no code to execute. `conceptsOf` and `formsOf` list the concepts and forms a condition uses, for the runtime's matched / missing report (T-062).
 
 ## vcf/suggestion/1 (T-012)
@@ -154,6 +166,45 @@ The result object of the runtime. Transient: it has no `checksum` and is never s
 | `text` | 1 to 1000 characters. A demo text must start with `DEMO (relationship not reviewed): ` |
 
 "Insufficient context" is **not** a suggestion. The runtime (T-062) returns it as a separate result with no form. Order-like verbs in `text` are checked by T-063.
+
+## Suggestion runtime (T-062)
+
+`src/runtime/suggest.js`. Pure: no clock, no I/O, inputs never mutated. Decisions F-028 and F-029.
+
+```
+suggest(context, relationships, { forms, demo? })                              -> result
+suggestForBundle(bundle, relationships, { forms, demo?, asOf?, patientId? })   -> result   (resolveContext, then suggest)
+evaluateWhen(when, context)                                                    -> { value, trace, matched, missing }
+```
+
+`context` comes from `resolveContext` (T-061). `relationships` is the list to consider (the release gate or a package supplies it in T-070). `forms` is required: the forms that may be suggested, as `{ id, version, status? }` (a form with status `retired` is never offered, `draft` only with `demo: true`; no status means the caller vouches for it). Bad options throw `TypeError`; bad data never throws.
+
+```
+result = {
+  status: "ok" | "insufficient-context", reason?,
+  asOf, demo,
+  suggestions: [vcf/suggestion/1],            // sorted by formId, then relationshipId
+  suppressed:  [{ relationshipId, relationshipVersion, formId, code: "when-false", message, trace }],
+  gaps:        [{ source, code, message }],   // "Condition/<id>" unsupported-condition-code, "relationship:<id>@<v>" when-undecided
+  skipped:     [{ relationshipId, relationshipVersion, code, message }]
+}
+```
+
+A relationship fires only if all of these hold, checked in this order:
+
+1. It passes `validateRelationship` (contract and checksum), else `skipped: invalid-relationship`.
+2. It is the highest version of its id (`superseded` otherwise, even if the newest version is retired or invalid) and its id@version is listed once (`duplicate`).
+3. Status is `reviewed`. `draft` and `proposed` fire only with `demo: true` and are then labelled (`demo: true`, `DEMO (relationship not reviewed): ` text); otherwise `not-reviewed`. `retired` is `retired`, always.
+4. Type is `suggests-form` (`next-form` is `next-form-not-evaluated`).
+5. At least one `trigger.anyOf` code is among the context's active-condition triggers (SNOMED CT only, F-027). Not triggered: no entry at all.
+6. The form is available (`form-unavailable` otherwise). An unpinned `form.id` resolves to the highest available version.
+7. `trigger.when`, if present, is true. False goes to `suppressed` with a leaf-by-leaf `trace`; unknown goes to `gaps`.
+
+`matched` is the trigger codes found plus the concepts found on the path that makes `when` true; `missing` is the concepts not found on that path (never overlapping `matched`).
+
+`status` is `insufficient-context` when the context is unusable (not a resolved context, several patients, not a Bundle), or when nothing was suggested and there is at least one gap (a condition with no SNOMED CT code, or a `when` that could not be decided). An empty record is plain `ok` with no suggestions. With at least one suggestion the status is `ok` and the gaps are still listed.
+
+There is **no implicit suppression**: a form already completed suppresses a suggestion only through `not(form-completed ...)` in the relationship's own `when`. The `text` is a minimal placeholder; T-063 owns the wording.
 
 ## Checksum
 

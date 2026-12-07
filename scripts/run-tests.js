@@ -20,6 +20,7 @@ const MODULES = [
   'src/release/package.js',     // T-053
   'src/runtime/bundle-check.js',// T-060
   'src/runtime/context.js',     // T-061
+  'src/runtime/suggest.js',     // T-062
 ];
 
 let failed = 0;

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-062: suggestion runtime (`src/runtime/suggest.js`): reviewed relationships + resolved context -> `vcf/suggestion/1`, with `suppressed`, `gaps` and `skipped` explanations; three-valued `when` evaluation; docs.
 - T-061: context resolver (`src/runtime/context.js`): Bundle -> active conditions (SNOMED triggers), latest value per concept, existing QuestionnaireResponses, with an `excluded` list; `docs/FHIR-VERSIONS.md`.
 - T-060: six synthetic FHIR R4 test bundles (`fixtures/bundles/`) with a manifest, and a strict Bundle structure check (`src/runtime/bundle-check.js`).
 - T-053: package release (`src/release/package.js`): forms + reviewed relationships released together as an immutable, checksummed package; proposed relationships and unreleased forms block it.
