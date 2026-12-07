@@ -12,12 +12,15 @@ const { execFileSync } = require('child_process');
 const END = '// ---- end of vendored header ----\n';
 const FORMAT = 'vcf/vendor-provenance/1';
 const REPOS = {
-  case: { name: 'VibeRounds-Case-Based-Clinical-Analytics-App', slug: 'avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App' }
+  case: { name: 'VibeRounds-Case-Based-Clinical-Analytics-App', slug: 'avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App' },
+  cohort: { name: 'VibeRounds-Clinical-Analytics-App', slug: 'avi33tbtt/VibeRounds-Clinical-Analytics-App' }
 };
 const FILES = [
   { repo: 'case', src: 'import-core.js', dest: 'vendor/case-app/import-core.js', why: 'T-061/T-080 Bundle, array and single-resource parsing (docs/REUSE-MAP.md section 3a)' },
   // F-045 (Q1 = option a): only the element mapping, as a line-range snippet; server.js itself needs Express and pg and is never vendored whole.
-  { repo: 'case', src: 'server.js', lines: [[225, 240], [258, 287]], dest: 'vendor/case-app/map-resource.snippet.js', why: 'T-080 the real FHIR element mapping (stripRef, cleanStr, safeDate, safeTs, safeNum, safeJson, mapResource), REUSE-MAP Q1' }
+  { repo: 'case', src: 'server.js', lines: [[225, 241], [258, 287]], dest: 'vendor/case-app/map-resource.snippet.js', why: 'T-080 the real FHIR element mapping (stripRef, cleanStr, safeDate, safeTs, safeNum, safeJson, mapResource), REUSE-MAP Q1' },
+  // T-080b: the cohort app has the same mapping inline in its import route (not exported): the helpers and the Observation case only.
+  { repo: 'cohort', src: 'server.js', lines: [[20, 36], [801, 811]], dest: 'vendor/cohort-app/observation-case.snippet.js', why: 'T-080b the cohort app\'s Observation mapping (inline in POST /api/import-fhir) and its helpers' }
 ];
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 

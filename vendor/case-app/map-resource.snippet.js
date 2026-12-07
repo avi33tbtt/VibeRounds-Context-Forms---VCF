@@ -1,9 +1,9 @@
 // VENDORED FILE. DO NOT EDIT BY HAND.
 // Source repo: https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App
 // Source path: server.js
-// Source lines: 225-240, 258-287 (a snippet; the sha256 below is of the snippet, the whole file's is in vendor/PROVENANCE.json)
+// Source lines: 225-241, 258-287 (a snippet; the sha256 below is of the snippet, the whole file's is in vendor/PROVENANCE.json)
 // Source commit: 07b64c65fbf597dc3c169c7aac3f61d0ca391e3e
-// Source sha256: 117922e31a73a45cece3d4ce378cdd682599bf0d386d27c8e64138f7aefdf799
+// Source sha256: 3addfa5c0eae63faa70d438c3f3d958bafc6bc846027044169d6f838e3514f28
 // Prototype, synthetic data only. See vendor/PROVENANCE.json and docs/REUSE-MAP.md.
 // ---- end of vendored header ----
 const stripRef = (r) => (typeof r === 'string' && r) ? r.replace(/^urn:uuid:/, '').replace(/^Patient\//, '') : null;
@@ -22,6 +22,7 @@ const safeTs = (v) => {
   return t ? `${d} ${t[1]}` : d;
 };
 const safeNum = (v) => { if (v === null || v === undefined || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
+const safeJson = (o) => JSON.stringify(o).replace(/\\u0000/g, '');
 // One FHIR resource -> [defKey, values, counterName], or null for resource types the app does not store.
 function mapResource(resource, resourceId, jsonContent, batchId) {
   const subj = () => stripRef(resource.subject?.reference) || stripRef(resource.patient?.reference) || 'unknown';

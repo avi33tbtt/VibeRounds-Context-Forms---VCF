@@ -7,7 +7,9 @@
 //     -> vendor/case-app/import-core.js (parseJsonText, toEntries, summarize)
 //     -> vendor/case-app/map-resource.snippet.js (the case app's own mapResource: the table row it would write)
 // Both vendored files are loaded as they are (the snippet is evaluated with a tiny wrapper that only adds a return; nothing in it is edited).
-// Not covered here: the real database insert, the patient graph screen, and the cohort app (T-080b). F-045.
+// T-080b adds the COHORT app: its mapping is inline in its import route, so vendor/cohort-app/observation-case.snippet.js (its helpers and its
+// Observation case, as they are) is wrapped in a small function with a recording `emit`; the rows must equal the case app's, and the two helper texts must be identical.
+// Not covered here: the real database insert, the API gates, the patient graph screen. F-045.
 //
 //   node src/bridge/roundtrip.js --selftest
 const fs = require('fs');
@@ -19,6 +21,15 @@ function loadSnippet() {   // the vendored mapping, body after the header, evalu
   const text = fs.readFileSync(path.join(ROOT, 'vendor', 'case-app', 'map-resource.snippet.js'), 'utf8');
   const body = text.slice(text.indexOf(END) + END.length);
   return new Function(body + '\nreturn { mapResource, stripRef, safeDate, safeTs, safeNum };')();   // eslint-disable-line no-new-func
+}
+async function cohortRows(resources) {   // the cohort app's Observation case run on each resource: the [table, values] it would emit
+  const text = fs.readFileSync(path.join(ROOT, 'vendor', 'cohort-app', 'observation-case.snippet.js'), 'utf8');
+  const body = text.slice(text.indexOf(END) + END.length), at = body.indexOf("case 'Observation': {");
+  if (at < 0) throw new Error('cohort snippet: Observation case not found');
+  const run = new Function(body.slice(0, at) + "\nreturn async function (resource, resourceId, jsonContent, importBatchId, emit, importedCounts) { const resourceType = resource.resourceType; switch (resourceType) {\n" + body.slice(at) + "\n default: } };")();   // eslint-disable-line no-new-func
+  const out = [], counts = { observations: 0 };
+  for (const r of resources) await run(r, r.id, JSON.stringify(r), 'batch-test', async (t, v) => { out.push([t, v]); }, counts);
+  return { rows: out, counts, helpers: body.slice(0, at) };
 }
 const importer = () => require(path.join(ROOT, 'vendor', 'case-app', 'import-core.js'));
 
@@ -40,7 +51,7 @@ function importRows(record, extractedBundle) {
   return { parsed, entries, summary: sum, rows, M };
 }
 
-function selftest() {
+async function selftest() {
   const assert = require('assert');
   const EX = require('../runtime/extract');
   const RN = require('../../ui/renderer');
@@ -56,6 +67,15 @@ function selftest() {
   const M0 = loadSnippet();
   ok(typeof M0.mapResource === 'function' && M0.safeTs('2026-12-08T10:00:00.000Z') === '2026-12-08 10:00:00', 'the vendored mapping loads and runs');
   ok(M0.mapResource({ resourceType: 'Basic' }, 'x', '{}', 'b') === null, 'a type the case app does not store gives null');
+
+  // the two apps' helper functions are the same text (so equal rows are not an accident of different parsing)
+  { const cs = fs.readFileSync(path.join(ROOT, 'vendor', 'case-app', 'map-resource.snippet.js'), 'utf8'), ch = fs.readFileSync(path.join(ROOT, 'vendor', 'cohort-app', 'observation-case.snippet.js'), 'utf8');
+    const strip = t => t.slice(t.indexOf(END) + END.length);
+    const helpersCase = strip(cs).split('\n').filter(l => /^const (stripRef|cleanStr|safeNum|safeJson) =/.test(l)).join('\n'), helpersCohort = strip(ch).split('\n').filter(l => /^const (stripRef|cleanStr|safeNum|safeJson) =/.test(l)).join('\n');
+    ok(helpersCase.length > 100 && helpersCase === helpersCohort, 'one-line helpers are identical in both apps');
+    const block = (t, name) => { const a = t.indexOf('const ' + name + ' ='), b = t.indexOf('\nconst ', a + 1); return t.slice(a, b); };
+    ok(block(strip(cs), 'safeDate') === block(strip(ch), 'safeDate') && block(strip(cs), 'safeTs') === block(strip(ch), 'safeTs'), 'safeDate and safeTs are identical in both apps');
+    const pc = read('vendor/PROVENANCE.json'); ok(pc.files.some(f => f.path === 'vendor/cohort-app/observation-case.snippet.js'), 'cohort snippet is in PROVENANCE'); }
 
   // fill a starter form, extract, import
   const cases = [
@@ -88,6 +108,11 @@ function selftest() {
       ok(v[7] === '2026-12-08 10:00:00', `${c.name}: effective_date is the response's authored`);
       ok(v[8] && JSON.parse(v[8]).id === v[0] && v[9] === 'batch-test', `${c.name}: json_content and batch id carried`);
     }
+    // T-080b: the cohort app maps the same Observations to the same rows
+    const co = await cohortRows(r.entries.map(e => e.resource).filter(x => x.resourceType === 'Observation'));
+    const coMine = co.rows.filter(x => String(x[1][0]).startsWith('vcf-'));
+    ok(co.rows.every(x => x[0] === 'observation') && co.counts.observations === co.rows.length, `${c.name}: cohort app writes only to its observation table`);
+    ok(coMine.length === mine.length && JSON.stringify(coMine.map(x => x[1])) === JSON.stringify(mine.map(x => x[1])), `${c.name}: cohort rows equal the case app's rows`);
     // deterministic: the same response gives the same rows
     ok(JSON.stringify(importRows(record, EX.extract(q, built.response, { subject: `Patient/${pid}` }).bundle).rows) === JSON.stringify(r.rows), `${c.name}: same response, same rows`);
   }
@@ -107,8 +132,8 @@ function selftest() {
   console.log(`roundtrip selftest OK (${n} checks)`);
 }
 
-module.exports = { loadSnippet, importRows, itemByCode };
+module.exports = { loadSnippet, importRows, itemByCode, cohortRows };
 if (require.main === module) {
-  if (process.argv.includes('--selftest')) selftest();
+  if (process.argv.includes('--selftest')) selftest().catch(e => { console.error(e); process.exit(1); });
   else console.log('usage: node src/bridge/roundtrip.js --selftest');
 }

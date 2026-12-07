@@ -17,11 +17,11 @@
       "repo": "avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App",
       "sourcePath": "server.js",
       "commit": "07b64c65fbf597dc3c169c7aac3f61d0ca391e3e",
-      "sourceSha256": "117922e31a73a45cece3d4ce378cdd682599bf0d386d27c8e64138f7aefdf799",
+      "sourceSha256": "3addfa5c0eae63faa70d438c3f3d958bafc6bc846027044169d6f838e3514f28",
       "sourceLines": [
         [
           225,
-          240
+          241
         ],
         [
           258,
@@ -29,9 +29,30 @@
         ]
       ],
       "fullSourceSha256": "80ab217667ac1dab44a0570fb631d6f9f60f30919b61f83ad771ef9c3ec30213",
-      "vendoredSha256": "8e7dc018ec344cf7a462d84e56b2b203e838563516c0fe16e44f0c96653cd9d2",
-      "bytes": 4393,
+      "vendoredSha256": "dc1852455a197bc47aaf1466652bf81a355aeb226198d4e417c1a7bcfc3468c5",
+      "bytes": 4460,
       "why": "T-080 the real FHIR element mapping (stripRef, cleanStr, safeDate, safeTs, safeNum, safeJson, mapResource), REUSE-MAP Q1"
+    },
+    {
+      "path": "vendor/cohort-app/observation-case.snippet.js",
+      "repo": "avi33tbtt/VibeRounds-Clinical-Analytics-App",
+      "sourcePath": "server.js",
+      "commit": "7533914d0cb33e2e4125653257c15aa42a1bb148",
+      "sourceSha256": "9aa44444146ce2689ccdcf7d6c7bad7a13bb80ea2d15f1d60a8a6162592c64bc",
+      "sourceLines": [
+        [
+          20,
+          36
+        ],
+        [
+          801,
+          811
+        ]
+      ],
+      "fullSourceSha256": "7e1283160643e90268c263b41855b8921d13f31e88f529d45ece590e1aabf345",
+      "vendoredSha256": "ce35351f9e6973eacf2cf9417c001fe7ea50764a02b120fa80de7e3084932761",
+      "bytes": 2197,
+      "why": "T-080b the cohort app's Observation mapping (inline in POST /api/import-fhir) and its helpers"
     }
   ]
 }

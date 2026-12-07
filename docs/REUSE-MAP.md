@@ -146,7 +146,8 @@ Recommendation (T-003 confirms):
 | Source | Vendor path | Why |
 | --- | --- | --- |
 | case `import-core.js` | `vendor/case-app/import-core.js` | Bundle/array/single-resource parsing for T-061 and T-080. |
-| case `server.js` lines 225-240 and 258-287 (snippet) | `vendor/case-app/map-resource.snippet.js` | The real element mapping (`mapResource` and its helpers) for T-080. Q1 decided: option (a), F-045. |
+| case `server.js` lines 225-241 and 258-287 (snippet) | `vendor/case-app/map-resource.snippet.js` | The real element mapping (`mapResource` and its helpers) for T-080. Q1 decided: option (a), F-045. |
+| cohort `server.js` lines 20-36 and 801-811 (snippet) | `vendor/cohort-app/observation-case.snippet.js` | The cohort app's inline Observation mapping and helpers, for T-080b (F-046). |
 
 Plus, **adapted** into VCF's own `scripts/` (not vendored): `vendor-copy.js` and `verify.js`.
 
