@@ -31,4 +31,4 @@ Everything else stays empty and is listed under `leftEmpty` with one of these re
 - The response is always `in-progress`. It is never `completed`, and the runtime does not count it as a completed form (tested), so prefilling can never suppress a suggestion.
 - Values are never converted: 66 mmol/mol is not turned into a percentage.
 - Nothing is read from the clock; `authored` is passed in. Inputs are never changed.
-- Not wired into the HTTP API yet (no `/prefill` route); T-072 decides how the Fill page asks for it.
+- Wired into the HTTP API by T-072a: `POST /prefill?formId=ID` (body: a Bundle) returns this result for one form; see `docs/API.md` and F-035.

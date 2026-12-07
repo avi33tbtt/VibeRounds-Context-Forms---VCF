@@ -10,6 +10,7 @@
 //   GET  /forms/:id/questionnaire[?version=N]   the SDC Questionnaire (application/fhir+json)
 //   GET  /relationships                   the relationships that may produce suggestions (reviewed, latest version, verified)
 //   POST /suggest[?asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle (application/json or application/fhir+json) -> the T-062 result
+//   POST /prefill?formId=ID[&version=N&asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle -> the T-071 prefill result for that form (simple prefill, nothing stored, F-035)
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
 //   POST /authoring/relationships         body: a creation spec -> relationships/drafts/<id>.json as "proposed" or "draft" (createRelationship, audited)
@@ -27,6 +28,8 @@ const Q = require('../forms/questionnaire');
 const FS = require('../forms/store');
 const RS = require('../relationships/store');
 const SG = require('../runtime/suggest');
+const CX = require('../runtime/context');
+const PF = require('../runtime/prefill');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -128,6 +131,18 @@ async function readJson(req) {
 }
 function needSlug(id) { if (!S.RE.slug.test(id)) throw new ApiError(400, 'bad-id', 'the id must be a slug (lowercase letters, digits, hyphen)'); return id; }
 
+function pickForm(root, demo, id, v) {
+  needSlug(id);
+  const mine = loadForms(root, demo).entries.filter(e => e.form.id === id);
+  let pick;
+  if (v !== null) {
+    if (!/^[1-9][0-9]{0,8}$/.test(v)) throw new ApiError(400, 'bad-version', 'version must be a whole number from 1');
+    pick = mine.find(e => e.form.version === parseInt(v, 10));
+  } else if (mine.length) pick = bestOf(mine);
+  if (!pick) throw new ApiError(404, 'not-found', `no usable form "${id}"${v !== null ? ` version ${v}` : ''}`);
+  return pick;
+}
+
 // ---- routes -----------------------------------------------------------------------------------------------------------
 function route(method, segs, ctx) {
   const { root, demo, allowAuthoring } = ctx;
@@ -149,15 +164,7 @@ function route(method, segs, ctx) {
   } };
 
   if (n === 3 && a === 'forms' && c === 'questionnaire') return { allow: ['GET'], run: async (req, url) => {
-    needSlug(b);
-    const mine = loadForms(root, demo).entries.filter(e => e.form.id === b);
-    let pick;
-    const v = url.searchParams.get('version');
-    if (v !== null) {
-      if (!/^[1-9][0-9]{0,8}$/.test(v)) throw new ApiError(400, 'bad-version', 'version must be a whole number from 1');
-      pick = mine.find(e => e.form.version === parseInt(v, 10));
-    } else if (mine.length) pick = bestOf(mine);
-    if (!pick) throw new ApiError(404, 'not-found', `no usable form "${b}"${v !== null ? ` version ${v}` : ''}`);
+    const pick = pickForm(root, demo, b, url.searchParams.get('version'));
     return { status: 200, body: pick.form.questionnaire, headers: { 'Content-Type': 'application/fhir+json; charset=utf-8', 'X-VCF-Status': pick.source === 'draft' ? 'draft (demo)' : 'released', 'X-VCF-Form-Version': String(pick.form.version) } };
   } };
 
@@ -177,6 +184,20 @@ function route(method, segs, ctx) {
     try { result = SG.suggestForBundle(bundle, r.items.map(i => i.rel), options); }
     catch (e) { if (e instanceof TypeError) throw new ApiError(400, 'bad-option', e.message); throw e; }
     return { status: 200, body: result };
+  } };
+
+  if (n === 1 && a === 'prefill') return { allow: ['POST'], run: async (req, url) => {
+    const formId = url.searchParams.get('formId');
+    if (formId === null) throw new ApiError(400, 'missing-form', 'formId is required');
+    const pick = pickForm(root, demo, formId, url.searchParams.get('version'));       // the form is checked before the body is read
+    const bundle = await readJson(req);
+    const now = ctx.now(), asOf = url.searchParams.get('asOf') !== null ? url.searchParams.get('asOf') : now.toISOString().slice(0, 10);   // the clock is read here, at the edge
+    const patientId = url.searchParams.get('patientId');
+    const copts = { asOf }; if (patientId !== null) copts.patientId = patientId;
+    let result;
+    try { result = PF.prefill(pick.form.questionnaire, CX.resolveContext(bundle, copts), { authored: now.toISOString() }); }
+    catch (e) { if (e instanceof TypeError) throw new ApiError(400, 'bad-option', e.message); throw e; }
+    return { status: 200, body: { demo, form: { id: pick.form.id, version: pick.form.version, status: pick.source === 'draft' ? 'draft (demo)' : 'released' }, asOf, ...result } };
   } };
 
   if (!allowAuthoring) return null;                       // authoring routes do not exist without the flag: an ordinary 404
@@ -421,6 +442,42 @@ async function selftest() {
     r = await call(srv, 'POST', '/suggest'); assert.strictEqual(r.status, 415, 'no body, no content type');
     assert.strictEqual((await sg(srv, 'empty')).status, 200, 'the server still works after the errors');
 
+    // 1c2. prefill (T-072a, F-035): simple prefill through the API; same answer as the runtime called directly; nothing is written
+    {
+      const PFR = require('../runtime/prefill'), CXR = require('../runtime/context');
+      const withA1c = read('fixtures/prefill/dm2-with-hba1c.json');
+      const pf = (n, form, q = '', b) => call(srv, 'POST', `/prefill?formId=${form}&asOf=${ASOF}${q}`, { body: b || bundleOf(n) });
+      r = await pf(null, 'hba1c', '', withA1c);
+      assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'ok'); assert.strictEqual(r.json.demo, false); assert.deepStrictEqual(r.json.form, { id: 'hba1c', version: 1, status: 'released' }); assert.strictEqual(r.json.asOf, ASOF);
+      assert.strictEqual(r.json.prefilled.length, 1); const p0 = r.json.prefilled[0];
+      assert.strictEqual(p0.value, 8.2, 'the latest HbA1c reading wins'); assert.ok(/^2026-08-20/.test(p0.source.date)); assert.strictEqual(p0.source.ageDays, 109, 'the age is returned so the screen can show it');
+      assert.strictEqual(r.json.raw[p0.linkId], '8.2'); assert.strictEqual(r.json.response.status, 'in-progress', 'a prefilled response is never completed'); assert.ok(r.json.response.authored.startsWith(ASOF), 'authored comes from the injected clock');
+      const want = PFR.prefill(FS.readReleased('hba1c', 1, { root }).questionnaire, CXR.resolveContext(withA1c, { asOf: ASOF }), { authored: now().toISOString() });
+      const { demo: _d, form: _f, asOf: _a, ...rest } = r.json; assert.deepStrictEqual(rest, want, 'the API adds nothing and drops nothing');
+      assert.deepStrictEqual((await call(srv, 'POST', `/prefill?formId=hba1c&version=1&asOf=${ASOF}`, { body: withA1c, type: 'application/fhir+json' })).json, r.json, 'version pin and fhir+json give the same answer');
+      assert.deepStrictEqual((await call(srv, 'POST', '/prefill?formId=hba1c', { body: withA1c })).json.asOf, ASOF, 'the default asOf is the (injected) clock date at the edge');
+      r = await pf('dm2-no-hba1c', 'hba1c');
+      assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json.prefilled, []); assert.strictEqual(r.json.response, null, 'nothing known: nothing filled, no response'); assert.ok(r.json.leftEmpty.some(x => x.reason === 'no-observation'));
+      r = await pf('dm2-htn', 'blood-pressure'); assert.strictEqual(r.status, 200); assert.ok(r.json.prefilled.length >= 1 && r.json.prefilled.every(x => x.source.ageDays > 365), 'an old reading is filled but shows its age');
+      r = await pf('fever-recent-temperature', 'body-temperature'); assert.strictEqual(r.json.prefilled.length, 1);
+      r = await pf('empty', 'hba1c'); assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json.prefilled, []);
+      r = await pf(null, 'hba1c', '&patientId=nobody', withA1c); assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'insufficient-context'); assert.deepStrictEqual(r.json.prefilled, [], 'another patient\'s data is never used');
+      r = await call(srv, 'POST', '/prefill?formId=hba1c', { body: {} }); assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'insufficient-context'); assert.deepStrictEqual(r.json.prefilled, []);
+      for (const [label, args, st, code] of [
+        ['no formId', ['POST', `/prefill?asOf=${ASOF}`, { body: bundleOf('empty') }], 400, 'missing-form'], ['bad id', ['POST', '/prefill?formId=Bad_Id', { body: bundleOf('empty') }], 400, 'bad-id'],
+        ['traversal', ['POST', '/prefill?formId=..%2f..%2fpackage', { body: bundleOf('empty') }], 400, 'bad-id'], ['unknown form', ['POST', '/prefill?formId=nope', { body: bundleOf('empty') }], 404, 'not-found'],
+        ['unknown version', ['POST', '/prefill?formId=hba1c&version=2', { body: bundleOf('empty') }], 404, 'not-found'], ['bad version', ['POST', '/prefill?formId=hba1c&version=0', { body: bundleOf('empty') }], 400, 'bad-version'],
+        ['bad asOf', ['POST', '/prefill?formId=hba1c&asOf=nonsense', { body: bundleOf('empty') }], 400, 'bad-option'], ['empty patientId', ['POST', '/prefill?formId=hba1c&patientId=', { body: bundleOf('empty') }], 400, 'bad-option'],
+        ['not JSON', ['POST', '/prefill?formId=hba1c', { raw: '{nope' }], 400, 'bad-json'], ['empty body', ['POST', '/prefill?formId=hba1c', { raw: ' ' }], 400, 'empty-body'], ['array', ['POST', '/prefill?formId=hba1c', { raw: '[]' }], 400, 'bad-body'],
+        ['wrong type', ['POST', '/prefill?formId=hba1c', { body: {}, type: 'text/plain' }], 415, 'unsupported-media-type'],
+        ['too large', ['POST', '/prefill?formId=hba1c', { raw: JSON.stringify({ resourceType: 'Bundle', pad: 'x'.repeat(MAX_BODY + 10) }) }], 413, 'too-large'],
+        ['GET', ['GET', '/prefill?formId=hba1c'], 405, 'method-not-allowed'], ['PUT', ['PUT', '/prefill?formId=hba1c', { body: {} }], 405, 'method-not-allowed'], ['trailing slash', ['POST', '/prefill/?formId=hba1c', { body: {} }], 404, 'not-found']]) {
+        r = await call(srv, ...args); assert.strictEqual(r.status, st, label); assert.strictEqual(errorCode(r), code, label); assert.ok(!/at .*\.js:\d+/.test(r.text), label + ': no stack trace');
+      }
+      const prePrefill = JSON.stringify((await call(srv, 'GET', '/forms')).json);
+      await pf(null, 'hba1c', '', withA1c); assert.strictEqual(JSON.stringify((await call(srv, 'GET', '/forms')).json), prePrefill, 'prefill changes nothing');
+    }
+
     // 1d. methods, hosts, no CORS, no HEAD, nothing under /authoring
     for (const [m, p, allow] of [['GET', '/suggest', 'POST'], ['PUT', '/suggest', 'POST'], ['DELETE', '/suggest', 'POST'], ['POST', '/health', 'GET'], ['DELETE', '/health', 'GET'], ['POST', '/forms', 'GET'], ['PUT', '/forms', 'GET'], ['POST', '/relationships', 'GET'], ['PUT', '/relationships', 'GET'], ['DELETE', '/forms/hba1c/questionnaire', 'GET'], ['OPTIONS', '/suggest', 'POST'], ['HEAD', '/health', 'GET'], ['PATCH', '/relationships', 'GET']]) {
       r = await call(srv, m, p, m === 'GET' || m === 'HEAD' || m === 'OPTIONS' ? {} : { body: {} }); assert.strictEqual(r.status, 405, m + ' ' + p); assert.strictEqual(r.headers.allow, allow, m + ' ' + p); assert.ok(!Object.keys(r.headers).some(k => k.startsWith('access-control-')));
@@ -477,6 +534,10 @@ async function selftest() {
       assert.strictEqual((await call(demo, 'GET', '/health')).json.mode.demo, true);
       r = await sg(demo, 'fever-no-temperature'); assert.strictEqual(r.json.demo, true); assert.strictEqual(r.json.suggestions.length, 1);
       const s = r.json.suggestions[0]; assert.strictEqual(s.demo, true); assert.strictEqual(s.reviewState, 'proposed'); assert.ok(s.text.startsWith('DEMO (relationship not reviewed): ')); assert.deepStrictEqual(R.validateSuggestion(s).errors, []);
+      assert.deepStrictEqual((await sg(demo, 'empty')).json.suggestions, []);
+      const pfb = read('fixtures/prefill/dm2-with-hba1c.json');         // prefill: a draft form is usable only in demo mode, and is labelled
+      r = await call(plain, 'POST', `/prefill?formId=hba1c&asOf=${ASOF}`, { body: pfb }); assert.strictEqual(r.status, 404, 'a draft form is not prefilled without demo');
+      r = await call(demo, 'POST', `/prefill?formId=hba1c&asOf=${ASOF}`, { body: pfb }); assert.strictEqual(r.status, 200); assert.strictEqual(r.json.demo, true); assert.strictEqual(r.json.form.status, 'draft (demo)'); assert.strictEqual(r.json.prefilled.length, 1);
       assert.deepStrictEqual((await sg(demo, 'empty')).json.suggestions, []);
     } finally { await new Promise(r => plain.close(r)); await new Promise(r => demo.close(r)); }
   }

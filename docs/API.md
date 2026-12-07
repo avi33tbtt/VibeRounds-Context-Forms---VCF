@@ -26,6 +26,7 @@ Files are read on every request: a new release or draft appears without a restar
 | `GET /forms/:id/questionnaire[?version=N]` | The SDC Questionnaire (`application/fhir+json`). Headers `X-VCF-Status` (`released` or `draft (demo)`) and `X-VCF-Form-Version`. 404 if there is no usable form or version, 400 for a bad id or version. |
 | `GET /relationships` | `{ demo, relationships: [{ reviewState, demo, relationship }], unavailable }`. Only the latest version of each id that is verified and `reviewed`. Retired, proposed and draft relationships are not listed (drafts and proposed appear only with `--demo`, marked `demo: true`). |
 | `POST /suggest[?asOf=YYYY-MM-DD][&patientId=ID]` | Body: a FHIR R4 Bundle, `Content-Type: application/json` or `application/fhir+json`, at most 1,000,000 bytes. Returns the T-062 result: `{ status, reason?, asOf, demo, suggestions, suppressed, gaps, skipped }`. `asOf` defaults to today's UTC date (the only place the clock is read). |
+| `POST /prefill?formId=ID[&version=N][&asOf=YYYY-MM-DD][&patientId=ID]` | Body: a FHIR R4 Bundle (same rules and size limit as `/suggest`). Returns `{ demo, form: { id, version, status }, asOf, status, reason?, questionnaire, prefilled, leftEmpty, raw, response }`: the T-071 result for the chosen form (latest usable version unless `version` is given; a draft form only with `--demo`, shown as `draft (demo)`). Every prefilled item carries `source.date` and `source.ageDays`; `response` is always `in-progress`. `formId` is required (400 `missing-form`), unknown form/version 404, bad id/version 400. The form is checked before the body is read. `asOf` and `authored` come from the clock only here, at the edge. Writes nothing (F-035). |
 
 `POST /suggest` answers 200 with `status: "insufficient-context"` (and no suggestions) when the body is JSON but not a usable Bundle, or `patientId` is not in it. It answers 400 for bad JSON, a non-object body or a bad `asOf`/`patientId`, 415 for another content type, 413 for a body over the limit.
 
@@ -54,4 +55,4 @@ There is **no route that reviews, promotes, publishes, retires or releases** any
 
 ## Not here yet
 
-Serving the `ui/` pages (T-072), prefill (T-071), extraction (T-073), CDS Hooks (T-074), authentication, HTTPS, HEAD/OPTIONS, rate limiting. The `docs/EMR-INTEGRATION.md` guide is T-075.
+Serving the `ui/` pages (T-072c), extraction (T-073), CDS Hooks (T-074), authentication, HTTPS, HEAD/OPTIONS, rate limiting. The `docs/EMR-INTEGRATION.md` guide is T-075.
