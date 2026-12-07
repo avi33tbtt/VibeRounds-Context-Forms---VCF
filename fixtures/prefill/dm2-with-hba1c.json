@@ -1,0 +1,135 @@
+{
+  "resourceType": "Bundle",
+  "id": "fx-dm2-with-hba1c",
+  "meta": {
+    "tag": [
+      {
+        "system": "urn:vcf:tag",
+        "code": "synthetic",
+        "display": "Synthetic test data, not a real patient"
+      }
+    ]
+  },
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "http://example.org/fhir/Patient/pt-dm2-a",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "pt-dm2-a",
+        "gender": "male",
+        "birthDate": "1968-03-21"
+      }
+    },
+    {
+      "fullUrl": "http://example.org/fhir/Condition/cond-dm2-a",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "cond-dm2-a",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "44054006",
+              "display": "Diabetes mellitus type 2"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/pt-dm2-a"
+        },
+        "onsetDateTime": "2019-03-12"
+      }
+    },
+    {
+      "fullUrl": "http://example.org/fhir/Observation/obs-a1c-old",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "obs-a1c-old",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "4548-4",
+              "display": "Hemoglobin A1c/Hemoglobin.total in Blood"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/pt-dm2-a"
+        },
+        "effectiveDateTime": "2026-03-10",
+        "valueQuantity": {
+          "value": 6.9,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        }
+      }
+    },
+    {
+      "fullUrl": "http://example.org/fhir/Observation/obs-a1c-latest",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "obs-a1c-latest",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "4548-4",
+              "display": "Hemoglobin A1c/Hemoglobin.total in Blood"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/pt-dm2-a"
+        },
+        "effectiveDateTime": "2026-08-20",
+        "valueQuantity": {
+          "value": 8.2,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        }
+      }
+    }
+  ]
+}
