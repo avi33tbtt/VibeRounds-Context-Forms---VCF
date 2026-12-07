@@ -4,7 +4,9 @@
  * Shape (F-037): a pure core (no DOM, no network, no clock) plus a thin wiring part that takes `doc` and `fetch`
  * as arguments, so Node can test it with a real server and a tiny fake `doc`. Tests live in src/ui/ui-check.js, not here.
  *
- *   createFillApp({ doc, fetch, onOpen?, maxBytes? }) -> { start() }   (T-072d4, F-040) file chosen -> POST /suggest -> suggestions; "Open form" -> onOpen({ formId, formVersion, bundleText })
+ *   createFillApp({ doc, fetch, onOpen?, renderer?, maxBytes? }) -> { start() }   (T-072d4, F-040) file chosen -> POST /suggest -> suggestions; "Open form" -> onOpen({ formId, formVersion, bundleText })
+ *       without `onOpen`, "Open form" does POST /prefill (stored bundle text) + GET /forms/:id/questionnaire, shows the prefill summary and
+ *       mounts the form with VCFRenderer (or `opts.renderer`) with { values, notes, onResponse } (T-072d5, F-041)
  *   start(doc)                      browser entry: createFillApp with the page's own fetch; does nothing without a document (Node)
  *   parseBundleText(text, opts?)    -> { ok, bundle? , error? { code, message } }   never throws (T-072d2)
  *       opts.maxBytes (default 1,000,000, the server's limit); codes: not-text, empty, too-big, not-json, not-an-object, not-a-bundle
@@ -27,6 +29,7 @@
   'use strict';
   var MAX_BYTES = 1000000;   // the server's own limit for a posted Bundle (docs/API.md)
   var DEMO_LABEL = 'DEMO';
+  var UNREACHABLE = 'Cannot reach the VCF server.';
 
   function isObj(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
   function str(x) { return typeof x === 'string' ? x : typeof x === 'number' && isFinite(x) ? String(x) : ''; }
@@ -231,14 +234,17 @@
     if (typeof opts.fetch !== 'function') throw new TypeError('fetch must be a function');
     function el(id) { var e = doc.getElementById(id); if (!e) throw new TypeError('missing element #' + id); return e; }
     var fileEl = el('vcf-file'), statusEl = el('vcf-status'), sugEl = el('vcf-suggestions'), formEl = el('vcf-form'), respEl = el('vcf-response');
-    var onOpen = typeof opts.onOpen === 'function' ? opts.onOpen : function () {};
-    var bundleText = null, token = 0;   // the bundle text lives here and nowhere else
+    var bundleText = null, token = 0, openToken = 0;   // the bundle text lives here and nowhere else; openToken guards stale form answers (d5)
 
     function setStatus(t) { statusEl.textContent = t; }
-    function clearAll() {
-      sugEl.innerHTML = '';
+    function clearForm() {
       formEl.innerHTML = '';
       respEl.innerHTML = '';
+    }
+    function clearAll() {
+      openToken++;   // an answer for a form that was asked for before this point is dropped
+      sugEl.innerHTML = '';
+      clearForm();
       bundleText = null;
     }
 
@@ -260,7 +266,7 @@
           return res.text().then(function (body) { return { status: res.status, body: body }; });
         }).then(function (r) { return r; }, function () { return null; }).then(function (r) {
           if (stale()) return;
-          if (r === null) { setStatus('Cannot reach the VCF server.'); return; }
+          if (r === null) { setStatus(UNREACHABLE); return; }
           if (r.status !== 200) { setStatus(serverMessage(r.body, r.status)); return; }
           var j; try { j = JSON.parse(r.body); } catch (e) { j = null; }
           sugEl.innerHTML = suggestionsHtml(suggestionsView(j));
@@ -269,12 +275,66 @@
       }, function () { if (!stale()) setStatus('The file could not be read.'); }).catch(function () { if (!stale()) setStatus('Something went wrong on this page.'); });
     }
 
+    // ---- wiring part 2: open a suggestion -> prefill -> questionnaire -> form (T-072d5, F-041) ----
+    function ask(send) {   // send() makes one request with a literal "/..." path (the F-037 rule) -> { status, body }, or null when the server cannot be reached (never rejects)
+      return Promise.resolve().then(send).then(function (res) {
+        return res.text().then(function (body) { return { status: res.status, body: body }; });
+      }).then(function (r) { return r; }, function () { return null; });
+    }
+    function parsed(body) { var j; try { j = JSON.parse(body); } catch (e) { j = null; } return j; }
+
+    function openForm(sel) {
+      var my = ++openToken, stale = function () { return my !== openToken; };
+      clearForm();
+      var text = bundleText;
+      if (text === null || !isObj(sel) || typeof sel.formId !== 'string' || sel.formId === '') return Promise.resolve();
+      var rend = isObj(opts.renderer) ? opts.renderer : (typeof VCFRenderer !== 'undefined' ? VCFRenderer : null);
+      if (!rend || typeof rend.mount !== 'function') { setStatus('The form display is not available on this page.'); return Promise.resolve(); }
+      setStatus('Opening the form…');
+      var vm = null, shown = false;
+      return ask(function () {
+        return opts.fetch('/prefill?formId=' + encodeURIComponent(sel.formId) + (typeof sel.formVersion === 'number' ? '&version=' + sel.formVersion : ''),
+          { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
+      }).then(function (pr) {
+        if (stale()) return;
+        if (pr === null) { setStatus(UNREACHABLE); return; }
+        if (pr.status !== 200) { setStatus(serverMessage(pr.body, pr.status)); return; }
+        var j = parsed(pr.body);
+        if (!isObj(j)) { setStatus('The server answered in a way this page does not understand.'); return; }
+        vm = prefillView(j);
+        var ver = isObj(j.form) && typeof j.form.version === 'number' ? j.form.version : sel.formVersion;   // the version the prefill really used
+        // /prefill returns only the canonical of the form, so the Questionnaire itself comes from its own route
+        return ask(function () {
+          return opts.fetch('/forms/' + encodeURIComponent(sel.formId) + '/questionnaire' + (typeof ver === 'number' ? '?version=' + ver : ''), { method: 'GET' });
+        }).then(function (qa) {
+          if (stale()) return;
+          if (qa === null) { setStatus(UNREACHABLE); return; }
+          if (qa.status !== 200) { setStatus(serverMessage(qa.body, qa.status)); return; }
+          var qr = parsed(qa.body);
+          if (!isObj(qr)) { setStatus('The server answered in a way this page does not understand.'); return; }
+          var ro = vm.status === 'ok' ? rendererOptions(vm) : { values: {}, notes: {} };   // an unusable answer gives an empty form, never guessed values
+          formEl.innerHTML = prefillSummaryHtml(vm) + '<div class="vcf-mount"></div>';
+          var holder = formEl.querySelector('.vcf-mount');
+          try {
+            rend.mount(holder, qr, { values: ro.values, notes: ro.notes, onResponse: function () { setStatus('Response ready. Saved nowhere: use the download link.'); } });
+            shown = true;
+          } catch (e) {
+            clearForm();   // no half-built form
+            setStatus('The form could not be shown' + (e && e.name === 'RendererError' && typeof e.code === 'string' ? ' (' + e.code + '): ' + String(e.message) : '.'));
+            return;
+          }
+          setStatus(vm.status === 'ok' && vm.rows.length ? 'Form ready. Prefilled values are listed above (please check them).' : 'Form ready. Nothing was prefilled.');
+        });
+      }).catch(function () { if (!stale()) { if (!shown) clearForm(); setStatus('Something went wrong on this page.'); } });
+    }
+    var onOpen = typeof opts.onOpen === 'function' ? opts.onOpen : openForm;
+
     function onClick(ev) {
       var t = ev && ev.target;
       while (t && !(typeof t.getAttribute === 'function' && t.getAttribute('data-form-id') !== null)) t = t.parentNode;
       if (!t || bundleText === null) return;
       var v = t.getAttribute('data-form-version');
-      onOpen({ formId: t.getAttribute('data-form-id'), formVersion: /^[0-9]+$/.test(v || '') ? Number(v) : v, bundleText: bundleText });
+      return onOpen({ formId: t.getAttribute('data-form-id'), formVersion: /^[0-9]+$/.test(v || '') ? Number(v) : v, bundleText: bundleText });
     }
 
     return { start: function () { fileEl.addEventListener('change', onFile); sugEl.addEventListener('click', onClick); } };

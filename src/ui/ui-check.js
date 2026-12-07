@@ -4,6 +4,7 @@
 // Section 5 (T-072d2, F-038): the pure suggestions view of ui/fill.js (parseBundleText, suggestionsView, suggestionsHtml) with mutation checks.
 // Section 6 (T-072d3, F-039): the pure prefill view (prefillView, prefillSummaryHtml, rendererOptions) with mutation checks.
 // Section 7 (T-072d4, F-040): createFillApp (file -> POST /suggest -> suggestions) against the real server, a minimal fake doc and a real fetch, with mutation checks.
+// Section 8 (T-072d5, F-041): opening a suggestion (POST /prefill + GET questionnaire -> summary + VCFRenderer.mount) against the real server, a recording renderer and the real renderer's refusals, with mutation checks.
 //   node src/ui/ui-check.js --selftest
 // Rules for ui/fill.html and ui/fill.js (the page is served with script-src 'self', F-036; these rules keep it that way):
 //   no eval(, no new Function, no document.write, no string setTimeout/setInterval, no inline <script>, no on...= attributes,
@@ -426,7 +427,8 @@ function fakeDoc() {
   for (const id of ids) {
     const e = { id, files: [], listeners: {}, parentNode: null, _text: '', _html: '',
       get textContent() { return e._text; }, set textContent(v) { e._text = String(v); if (id === 'vcf-status') log.statuses.push(String(v)); },
-      get innerHTML() { return e._html; }, set innerHTML(v) { if (id === 'vcf-status') log.statusHtmlWrites++; e._html = String(v); },
+      get innerHTML() { return e._html; }, set innerHTML(v) { if (id === 'vcf-status') log.statusHtmlWrites++; e._html = String(v); e._mount = null; },
+      querySelector(sel) { return sel === '.vcf-mount' && e._html.includes('class="vcf-mount"') ? (e._mount = e._mount || { isMount: true }) : null; },
       addEventListener(t, f) { (e.listeners[t] = e.listeners[t] || []).push(f); },
       dispatch(t, ev) { return Promise.all((e.listeners[t] || []).map(f => f(ev))); },
       getAttribute() { return null; } };
@@ -600,6 +602,173 @@ async function runAppSection(env) {
   }
 }
 
+// ---- T-072d5: open a suggestion -> prefill -> questionnaire -> form (F-041) ----------------------------------------------
+const REAL_RENDERER = require('../../ui/renderer.js');
+function twoPatients(emptyText) {   // the empty bundle plus a second Patient: the server cannot say whose data to use (insufficient-context)
+  const b = JSON.parse(emptyText), p2 = JSON.parse(JSON.stringify(b.entry[0]));
+  p2.resource.id = 'pt-second'; if (p2.fullUrl) p2.fullUrl = 'urn:uuid:pt-second';
+  b.entry.push(p2); return JSON.stringify(b);
+}
+const click = (d, formId, version) => d.els['vcf-suggestions'].dispatch('click', { target: { parentNode: null,
+  getAttribute: n => n === 'data-form-id' ? formId : n === 'data-form-version' ? (version === undefined ? '' : String(version)) : null } });
+function recRenderer(o = {}) { const calls = []; return { calls, mount(root, q, opts) { calls.push({ root, q, o: opts }); if (o.throws) throw o.throws; return {}; } }; }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function openSuite(F, env) {
+  const must = (cond, msg) => assert.ok(cond, msg);
+  const T = env.texts, statusOf = d => d.els['vcf-status'].textContent, formOf = d => d.els['vcf-form'].innerHTML, respOf = d => d.els['vcf-response'].innerHTML;
+  const seen = new Set(), keep = d => d.log.statuses.forEach(x => seen.add(x));
+  const makeOpen = (fetchFn, renderer) => { const d = fakeDoc(); F.createFillApp({ doc: d, fetch: fetchFn, renderer }).start(); return d; };
+  const real = (p, init) => fetch(env.base + p, init);
+  const route = over => async (p, init) => { for (const [pre, fn] of over) if (p.startsWith(pre)) return fn(p, init); return real(p, init); };
+  const json = (status, body) => async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status });
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const direct = async (formId, text) => (await real('/prefill?formId=' + formId + '&version=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text })).json();
+
+  // 1. body temperature from the Fever bundle: the three requests, an empty form in a labelled demo state
+  { const rec = recorder(env.base), R = recRenderer(), d = makeOpen(rec.fetch, R);
+    await choose(d, T.feverNo);
+    await click(d, 'body-temperature', 1);
+    must(rec.calls.map(c => c.method + ' ' + c.path).join('|') === 'POST /suggest|POST /prefill?formId=body-temperature&version=1|GET /forms/body-temperature/questionnaire?version=1', 'the three requests, in order');
+    must(rec.calls[1].body === T.feverNo && rec.calls[1].type === 'application/json', 'only the stored bundle text is sent to /prefill');
+    must(rec.calls.every(c => /^\/[^/]/.test(c.path)), 'every request goes to the page\'s own origin');
+    must(R.calls.length === 1 && R.calls[0].q.resourceType === 'Questionnaire' && R.calls[0].q.url === 'urn:vcf:questionnaire:body-temperature', 'mount receives the form\'s Questionnaire');
+    must(same(R.calls[0].o.values, {}) && same(R.calls[0].o.notes, {}), 'no observation: empty values and notes');
+    must(formOf(d).includes('draft (demo)') && formOf(d).includes('Nothing was prefilled.') && formOf(d).includes('class="vcf-mount"'), 'the labelled DEMO state and the summary are shown above the form');
+    must(R.calls[0].root === d.els['vcf-form'].querySelector('.vcf-mount'), 'the form is mounted in its own holder, not over the summary');
+    must(statusOf(d) === 'Form ready. Nothing was prefilled.', 'status: form ready, nothing prefilled');
+    R.calls[0].o.onResponse({});
+    must(statusOf(d) === 'Response ready. Saved nowhere: use the download link.', 'onResponse sets the status');
+    keep(d);
+  }
+  // 2. HbA1c from the DM2 file: value 8.2 and a note built from the server's own source date and age (no hard-coded age)
+  { const rec = recorder(env.base), R = recRenderer(), d = makeOpen(rec.fetch, R);
+    await choose(d, T.dm2Hba1c);
+    await click(d, 'hba1c', 1);
+    const src = (await direct('hba1c', T.dm2Hba1c)).prefilled[0].source;
+    must(typeof src.ageDays === 'number' && src.date && src.observationId, 'the server gives a source with date, age and id');
+    must(R.calls.length === 1 && R.calls[0].q.url === 'urn:vcf:questionnaire:hba1c', 'mount receives the HbA1c Questionnaire');
+    must(same(R.calls[0].o.values, { hba1c: '8.2' }), 'mount receives the value 8.2');
+    must(R.calls[0].o.notes.hba1c === `Prefilled from Observation ${src.observationId}, ${src.date}, ${src.ageDays} days old: please check`, 'the note is built from the server\'s own date and age');
+    must(formOf(d).includes('Prefilled values (please check)') && formOf(d).includes(src.date) && formOf(d).includes('>' + src.ageDays + '<'), 'the summary shows date and age');
+    must(statusOf(d) === 'Form ready. Prefilled values are listed above (please check them).', 'status: prefilled');
+    const html = REAL_RENDERER.renderHtml(R.calls[0].q, { values: R.calls[0].o.values, notes: R.calls[0].o.notes });
+    must(html.includes('8.2') && html.includes('vcf-note'), 'the real renderer accepts exactly what the page passed');
+    keep(d);
+  }
+  // 3. unknown form and unknown version: the server's own message, no form, no mount
+  for (const [id, ver, msg] of [['nope', undefined, 'no usable form "nope"'], ['hba1c', 9, 'no usable form "hba1c" version 9']]) {
+    const R = recRenderer(), d = makeOpen(recorder(env.base).fetch, R);
+    await choose(d, T.dm2Hba1c); await click(d, id, ver);
+    must(statusOf(d) === msg && formOf(d) === '' && R.calls.length === 0, `404 for ${id} ${ver}: shown as the server's message, no form`);
+  }
+  // 4. a bundle the server cannot read as one patient: the form is shown empty with the stated reason, never guessed values
+  { const R = recRenderer(), d = makeOpen(recorder(env.base).fetch, R);
+    await choose(d, T.twoPatients); await click(d, 'hba1c', 1);
+    must(R.calls.length === 1 && same(R.calls[0].o.values, {}) && same(R.calls[0].o.notes, {}), 'an empty form');
+    must(formOf(d).includes('Prefill is not available.') && formOf(d).includes('several Patients'), 'the reason is shown');
+    must(statusOf(d) === 'Form ready. Nothing was prefilled.', 'status says nothing was prefilled');
+    keep(d);
+  }
+  // 5. an odd server: status insufficient-context but values in `raw`: the form is still empty
+  { const R = recRenderer(), d = makeOpen(route([['/prefill', json(200, { status: 'insufficient-context', reason: 'r', form: { id: 'hba1c', version: 1, status: 'draft' }, raw: { hba1c: '9.9' }, prefilled: [{ linkId: 'hba1c', text: 'A1c', source: { observationId: 'o', date: '2026-01-01', ageDays: 3 } }] })]]), R);
+    await choose(d, T.dm2Hba1c); await click(d, 'hba1c', 1);
+    must(R.calls.length === 1 && same(R.calls[0].o.values, {}) && same(R.calls[0].o.notes, {}), 'an unusable answer never prefills');
+  }
+  // 6. renderer refusals: shown with their code, no half-built form; other errors never leak their text
+  { let exp = ''; try { REAL_RENDERER.mount({}, { resourceType: 'Observation' }, { values: { hba1c: '8.2' }, notes: { hba1c: 'x' } }); } catch (e) { exp = `The form could not be shown (${e.code}): ${e.message}`; }
+    must(exp.startsWith('The form could not be shown (') , 'the real renderer refuses a non-Questionnaire');
+    const d = makeOpen(route([['/forms/', json(200, { resourceType: 'Observation' })]]), REAL_RENDERER);
+    await choose(d, T.dm2Hba1c); await click(d, 'hba1c', 1);
+    must(statusOf(d) === exp && formOf(d) === '' && respOf(d) === '', 'a real renderer refusal is shown with its code, and no half-built form is left');
+    const d2 = makeOpen(recorder(env.base).fetch, recRenderer({ throws: Object.assign(new Error('<b>y</b>'), { name: 'RendererError', code: 'bad-values' }) }));
+    await choose(d2, T.dm2Hba1c); await click(d2, 'hba1c', 1);
+    must(statusOf(d2) === 'The form could not be shown (bad-values): <b>y</b>' && formOf(d2) === '', 'a refusal message is set as text, and the form is cleared');
+    const d3 = makeOpen(recorder(env.base).fetch, recRenderer({ throws: new Error('secret detail') }));
+    await choose(d3, T.dm2Hba1c); await click(d3, 'hba1c', 1);
+    must(statusOf(d3) === 'The form could not be shown.' && !d3.log.statuses.join(' ').includes('secret') && formOf(d3) === '', 'any other error is not leaked');
+    keep(d3);
+  }
+  // 7. errors while opening: server messages only, unreachable, unreadable answers; nothing is mounted
+  { const cases = [
+      ['unreachable prefill', route([['/prefill', async () => { throw new Error('down secret'); }]]), 'Cannot reach the VCF server.'],
+      ['unreachable questionnaire', route([['/forms/', async () => { throw new Error('down secret'); }]]), 'Cannot reach the VCF server.'],
+      ['prefill 500 with a stack', route([['/prefill', json(500, { error: { code: 'internal', message: 'Internal error.', stack: 'at secret.js:1' } })]]), 'Internal error.'],
+      ['prefill 200, not JSON', route([['/prefill', json(200, 'not json')]]), 'The server answered in a way this page does not understand.'],
+      ['questionnaire 404', route([['/forms/', json(404, { error: { code: 'not-found', message: 'no usable form "hba1c"' } })]]), 'no usable form "hba1c"'],
+      ['questionnaire 200, not JSON', route([['/forms/', json(200, '<html>')]]), 'The server answered in a way this page does not understand.'],
+    ];
+    for (const [name, f, expect] of cases) {
+      const R = recRenderer(), d = makeOpen(f, R);
+      await choose(d, T.dm2Hba1c); await click(d, 'hba1c', 1);
+      must(statusOf(d) === expect && R.calls.length === 0 && formOf(d) === '', `${name}: ${expect}`);
+      must(!d.log.statuses.join(' ').includes('secret'), `${name}: nothing leaked`);
+      keep(d);
+    }
+  }
+  // 8. no renderer on the page: said so, and nothing is requested; an empty form id requests nothing either
+  { const rec = recorder(env.base), d = makeOpen(rec.fetch, undefined);
+    await choose(d, T.dm2Hba1c); await click(d, 'hba1c', 1);
+    must(statusOf(d) === 'The form display is not available on this page.' && rec.calls.length === 1, 'no renderer: said so, nothing requested');
+    keep(d);
+    const rec2 = recorder(env.base), R2 = recRenderer(), d2 = makeOpen(rec2.fetch, R2);
+    await choose(d2, T.dm2Hba1c); await click(d2, '', 1);
+    must(rec2.calls.length === 1 && R2.calls.length === 0, 'an empty form id requests nothing');
+  }
+  // 9. stale answers: opening another suggestion replaces the form; only the latest answer is used
+  { let slow = true;
+    const R = recRenderer(), d = makeOpen(route([['/prefill?formId=body-temperature', async (p, init) => { if (slow) { slow = false; await sleep(250); } return real(p, init); }]]), R);
+    await choose(d, T.dm2Hba1c);
+    const a = click(d, 'body-temperature', 1), b = click(d, 'hba1c', 1);
+    await Promise.all([a, b]);
+    must(R.calls.length === 1 && R.calls[0].q.url === 'urn:vcf:questionnaire:hba1c' && formOf(d).includes('Form hba1c'), 'only the latest suggestion\'s form is shown');
+  }
+  // 10. choosing a new file while a form is still being asked for: the late answer is dropped; a shown form is cleared
+  { let slow = true;
+    const R = recRenderer(), d = makeOpen(route([['/prefill', async (p, init) => { if (slow) { slow = false; await sleep(250); } return real(p, init); }]]), R);
+    await choose(d, T.dm2Hba1c);
+    const a = click(d, 'hba1c', 1);
+    await choose(d, T.empty);
+    await a;
+    must(R.calls.length === 0 && formOf(d) === '' && statusOf(d) === 'Done.', 'a late answer for an old file is dropped');
+    const R2 = recRenderer(), d2 = makeOpen(recorder(env.base).fetch, R2);
+    await choose(d2, T.dm2Hba1c); await click(d2, 'hba1c', 1);
+    must(formOf(d2) !== '', 'a form is shown');
+    await choose(d2, T.empty);
+    must(formOf(d2) === '' && respOf(d2) === '', 'a new file clears the form');
+  }
+  // 11. the page's own fixed status words: all produced above, none order-like
+  const fixed = ['Opening the form…', 'Form ready. Nothing was prefilled.', 'Form ready. Prefilled values are listed above (please check them).', 'Response ready. Saved nowhere: use the download link.',
+    'The form display is not available on this page.', 'The server answered in a way this page does not understand.', 'The form could not be shown.', 'Cannot reach the VCF server.'];
+  for (const w of fixed) must(seen.has(w), 'the status "' + w + '" was produced');
+  const words = env.orderLikeWords(fixed.join(' '));
+  assert.deepStrictEqual(words, [], 'status wording has order-like words: ' + words.join(', '));
+}
+
+const OPEN_MUTATIONS = [
+  ['notes dropped',                       'notes: ro.notes,',                                  'notes: {},'],
+  ['values dropped',                      'values: ro.values,',                                'values: {},'],
+  ['stale guard off',                     'return my !== openToken;',                          'return false;'],
+  ['half-built form kept',                'clearForm();   // no half-built form',              ''],
+  ['prefill error swallowed',             'if (pr.status !== 200) { setStatus(serverMessage(pr.body, pr.status)); return; }', 'if (pr.status !== 200) { return; }'],
+  ['questionnaire error swallowed',       'if (qa.status !== 200) { setStatus(serverMessage(qa.body, qa.status)); return; }', 'if (qa.status !== 200) { return; }'],
+  ['empty form shown as prefilled',       "var ro = vm.status === 'ok' ? rendererOptions(vm) : { values: {}, notes: {} };", 'var ro = { values: copyValues(j.raw), notes: copyValues(j.notes) };'],
+  ['new file does not drop an open form', 'openToken++;   // an answer for a form that was asked for before this point is dropped\n', ''],
+  ['default onOpen does nothing',         ': openForm;',                                       ': function () {};'],
+];
+
+async function runOpenSection(env) {
+  const src = fs.readFileSync(path.join(ROOT, 'ui', 'fill.js'), 'utf8');
+  await openSuite(loadFill(src), env);
+  assert.ok(OPEN_MUTATIONS.length >= 6);
+  for (const [name, find, replace] of OPEN_MUTATIONS) {
+    assert.strictEqual(src.split(find).length - 1, 1, `mutation "${name}": the text to change must occur exactly once in ui/fill.js`);
+    let caught = false;
+    try { await openSuite(loadFill(src.replace(find, () => replace)), env); } catch (e) { caught = true; }
+    assert.ok(caught, `mutation "${name}" was not caught`);
+  }
+}
+
 async function withAppServer(fn) {
   const os = require('os');
   const { createServer } = require('../server/app.js');
@@ -621,7 +790,8 @@ async function withAppServer(fn) {
     const parseMessages = {};
     for (const b of ['{"resourceType":"Patient"}', '', '{', '[]', '   ']) { const f = loadFill(fs.readFileSync(path.join(ROOT, 'ui', 'fill.js'), 'utf8')); parseMessages[b] = f.parseBundleText(b).error.message; }
     await fn({ base: 'http://127.0.0.1:' + live.address().port, closedBase: 'http://127.0.0.1:' + gonePort, orderLikeWords, parseMessages,
-      texts: { feverNo: rd('fever-no-temperature.json'), feverRecent: rd('fever-recent-temperature.json'), empty: rd('empty.json') } });
+      texts: { feverNo: rd('fever-no-temperature.json'), feverRecent: rd('fever-recent-temperature.json'), empty: rd('empty.json'),
+        dm2Hba1c: fs.readFileSync(path.join(ROOT, 'fixtures', 'prefill', 'dm2-with-hba1c.json'), 'utf8'), twoPatients: twoPatients(rd('empty.json')) } });
   } finally {
     for (const sv of servers) if (sv.listening) await new Promise(r => sv.close(r));
     fs.rmSync(root, { recursive: true, force: true });
@@ -709,6 +879,9 @@ async function selftest() {
 
   // 7. T-072d4: createFillApp against the real server (temp root: starter drafts + a proposed Fever relationship, demo on), a minimal fake doc and a real fetch
   await withAppServer(runAppSection);
+
+  // 8. T-072d5: open a suggestion -> prefill -> questionnaire -> form (real server, recording renderer, real renderer refusal, mutations)
+  await withAppServer(runOpenSection);
 
   console.log('ui-check selftest OK');
 }
