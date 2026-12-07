@@ -16,6 +16,7 @@ const MODULES = [
   'src/forms/builder.js',       // T-030
   'src/forms/starters.js',      // T-032
   'src/forms/store.js',         // T-040
+  'src/forms/versions.js',      // T-033 (new version of a released form, diff summary)
   'src/relationships/store.js', // T-050
   'src/relationships/review.js',// T-052b (command-line review)
   'src/release/package.js',     // T-053

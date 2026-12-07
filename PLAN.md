@@ -223,7 +223,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 - [x] **T-030 (M)** `src/forms/builder.js`: create a form; add concept-bound items (decimal with unit, integer, boolean, date/dateTime, string, coded choice); required; `enableWhen`; output a deterministic SDC Questionnaire. *Done when:* same inputs → byte-identical output; output passes T-011.
 - [~] **T-031 (S)** *(built 2026-12-08, selftests NOT run)* Coded answer options (inline codes only; no external ValueSet expansion in v1). *Done when:* choice item validates and renders in preview.
 - [x] **T-032 (S)** **Starter forms**, hand-built through the builder: Body temperature, HbA1c, Blood pressure. Each is one small interaction. *Done when:* all three pass T-011 and are stored as drafts.
-- [ ] **T-033 (S)** Form versioning: editing a released form creates a new version; diff summary between versions. *Done when:* selftest covers add/remove/changed item.
+- [~] **T-033 (S)** *(built 2026-12-08, selftest NOT run)* Form versioning: editing a released form creates a new version; diff summary between versions. *Done when:* selftest covers add/remove/changed item.
 - [~] **T-034 (M)** *(built 2026-12-08, selftests and UI-CHECK NOT run)* UI 1: **Form builder** screen: concept search, add item, set type/unit/options/enableWhen, JSON preview, save draft, validation messages inline. *Done when:* `docs/UI-CHECK.md` section passes (build the temperature form from scratch in the UI).
 - [x] **T-035 (S)** Decide the **renderer**: evaluate NLM LHC-Forms against a minimal in-house renderer (licence, offline use with no CDN at runtime, SDC features covered, size). Record as F-009. *Done when:* DECISIONS entry with a short comparison and the chosen option.
 - [x] **T-036 (M)** Integrate the chosen renderer (vendored with provenance if a library) for **preview and fill**; produce a QuestionnaireResponse. *Done when:* the three starter forms render and a filled response validates structurally.
@@ -312,6 +312,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-08 | T-033 | built, NOT run | **Form versioning.** `src/forms/versions.js` (`newVersion`, `diffForms`, `summarize`, command line; in `npm test`). Item order alone is not reported in the diff. Only `node --check` was run. |
 | 2026-12-08 | T-031 | built, NOT run | **Coded answer options.** Inline options already built and validated; added a `duplicate-answer-option` check, a rendered preview in the builder page, and tests in `questionnaire.js` and `builder-check.js`. Only `node --check` was run. |
 | 2026-12-08 | T-052b | built, NOT run | **Command-line review.** `src/relationships/review.js` (in `npm test`), UI-CHECK steps 8-10, F-050. Only `node --check` was run. No relationship was reviewed. The fast-track list (§7A) has no task after this one. |
 | 2026-12-08 | T-052a | built, NOT run | **Relationship mapper page.** `ui/mapper.html`, `ui/mapper.js`, `src/ui/mapper-check.js` (in `npm test`), UI-CHECK section, F-049. Only `node --check` was run. T-052 split: review (T-052b) waits for an owner decision on F-033. |
