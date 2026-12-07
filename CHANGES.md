@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix: opening the server root (`/`) now redirects to the Fill page instead of "no such route". Not run.
 - T-090: `docs/ARTEFACT-PROPOSAL.md` (proposed `sdc-form` and `form-relationship` types, blockers, a separate-section alternative).
 - T-081: `docs/ANALYTICS-BRIDGE.md` (how both analytics apps import the Bundle; no patch needed); import-gate line in `docs/REUSE-MAP.md` corrected.
 - T-075: `docs/EMR-INTEGRATION.md` (how a FHIR EMR connects, version and SDC caveats, what is not supported).

@@ -5,6 +5,7 @@
 //   node src/server/app.js [--port 8080] [--host 127.0.0.1] [--root DIR] [--demo] [--allow-authoring]
 //
 // Read routes (always on):
+//   GET  /                                redirects to /ui/fill.html
 //   GET  /health                          status, mode, counts, store problems
 //   GET  /forms                           the available forms (latest usable version of each, with the list of versions)
 //   GET  /forms/:id/questionnaire[?version=N]   the SDC Questionnaire (application/fhir+json)
@@ -165,6 +166,8 @@ function pickForm(root, demo, id, v) {
 function route(method, segs, ctx) {
   const { root, demo, allowAuthoring } = ctx;
   const [a, b, c] = segs, n = segs.length;
+
+  if (n === 1 && a === '') return { allow: ['GET'], run: async () => ({ status: 302, body: { see: '/ui/fill.html', notice: NOTICE }, headers: { Location: '/ui/fill.html' } }) };
 
   if (n === 1 && a === 'health') return { allow: ['GET'], run: async () => {
     const f = loadForms(root, demo), r = loadRelationships(root, demo);
@@ -478,7 +481,7 @@ async function selftest() {
     }
     for (const [p, st, code] of [['/forms/hba1c/questionnaire?version=2', 404, 'not-found'], ['/forms/nope/questionnaire', 404, 'not-found'], ['/forms/hba1c/questionnaire?version=0', 400, 'bad-version'], ['/forms/hba1c/questionnaire?version=abc', 400, 'bad-version'],
       ['/forms/hba1c/questionnaire?version=1.5', 400, 'bad-version'], ['/forms/hba1c/questionnaire?version=-1', 400, 'bad-version'], ['/forms/Bad_Id/questionnaire', 400, 'bad-id'], ['/forms/..%2f..%2fpackage/questionnaire', 400, 'bad-id'],
-      ['/forms/%E0%A4%A/questionnaire', 400, 'bad-url'], ['/forms/hba1c/questionnaire/', 404, 'not-found'], ['/forms/', 404, 'not-found'], ['/nope', 404, 'not-found'], ['/', 404, 'not-found'], ['/forms/hba1c', 404, 'not-found']]) {
+      ['/forms/%E0%A4%A/questionnaire', 400, 'bad-url'], ['/forms/hba1c/questionnaire/', 404, 'not-found'], ['/forms/', 404, 'not-found'], ['/nope', 404, 'not-found'], ['/forms/hba1c', 404, 'not-found']]) {
       r = await call(srv, 'GET', p); assert.strictEqual(r.status, st, p); assert.strictEqual(errorCode(r), code, p);
     }
 
@@ -632,6 +635,8 @@ async function selftest() {
       r = await call(real, 'GET', '/health'); assert.strictEqual(r.headers['content-security-policy'], "default-src 'none'", 'API answers keep the locked-down policy');
 
       // everything that is not exactly an allowlisted name is a plain 404, the same answer as any unknown route
+      const home = await call(fake, 'GET', '/');
+      assert.deepStrictEqual([home.status, home.headers.location], [302, '/ui/fill.html'], 'the root address leads to the Fill page');
       const unknownBody = (await call(fake, 'GET', '/nothing-here')).json;
       for (const p of ['/ui', '/ui/', '/ui//', '/ui/fill.html/', '/ui/fill.html/x', '/ui/FILL.HTML', '/ui/Fill.js', '/ui/fill.htm', '/ui/fill.js.map', '/ui/preview.html', '/ui/secret.txt', '/ui/__proto__', '/ui/constructor', '/ui/hasOwnProperty', '/ui/toString',
         '/ui/../secret.txt', '/ui/../package.json', '/ui/..', '/ui/.', '/ui/..%2fsecret.txt', '/ui/..%2Fpackage.json', '/ui/%2e%2e%2fpackage.json', '/ui/%2e%2e/package.json', '/ui/..%5cpackage.json', '/ui/sub%2ffill.html', '/ui/%2ffill.html', '/ui/fill.html%00', '/ui/fill.html%2500', '/ui/fill.html%20',

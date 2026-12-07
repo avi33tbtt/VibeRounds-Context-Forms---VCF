@@ -21,6 +21,7 @@ Files are read on every request: a new release or draft appears without a restar
 
 | Route | Returns |
 | --- | --- |
+| `GET /` | 302 to `/ui/fill.html`. |
 | `GET /health` | `{ status: "ok" \| "degraded", mode: { demo, authoring }, counts, problems, ... }`. `degraded` means a stored file failed verification (checksum, contract, stray file). Always HTTP 200. |
 | `GET /forms` | `{ demo, forms: [{ id, version, status, demo, title, contextConcepts, versions }], unavailable }`. One entry per form id: the highest **released** version (a draft only if none is released and `--demo` is on). `unavailable` lists files that failed verification; they are never served. |
 | `GET /forms/:id/questionnaire[?version=N]` | The SDC Questionnaire (`application/fhir+json`). Headers `X-VCF-Status` (`released` or `draft (demo)`) and `X-VCF-Form-Version`. 404 if there is no usable form or version, 400 for a bad id or version. |
