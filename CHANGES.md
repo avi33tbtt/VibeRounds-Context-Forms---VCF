@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-090: `docs/ARTEFACT-PROPOSAL.md` (proposed `sdc-form` and `form-relationship` types, blockers, a separate-section alternative).
 - T-081: `docs/ANALYTICS-BRIDGE.md` (how both analytics apps import the Bundle; no patch needed); import-gate line in `docs/REUSE-MAP.md` corrected.
 - T-075: `docs/EMR-INTEGRATION.md` (how a FHIR EMR connects, version and SDC caveats, what is not supported).
 - T-074: CDS Hooks wrapper (`GET /cds-services`, `patient-view` -> link cards, no actions); `src/server/cds-hooks.js`, `fixtures/cds/fever-patient-view.json`; decision F-053. Not run.

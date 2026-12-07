@@ -287,7 +287,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 
 ### Phase 9: Marketplace and Studio alignment
 
-- [ ] **T-090 (S)** `docs/ARTEFACT-PROPOSAL.md`: proposed artefact types `sdc-form` and `form-relationship` for `ccis-market/1` (Marketplace currently has no form type). Proposal only; no repo edited.
+- [x] **T-090 (S)** `docs/ARTEFACT-PROPOSAL.md`: proposed artefact types `sdc-form` and `form-relationship` for `ccis-market/1` (Marketplace currently has no form type). Proposal only; no repo edited.
 - [ ] **T-091 (M)** Export a release as a **Marketplace-shaped folder** (`index.json` + `artefacts/<id>/<version>.json`, sha256 per file) in `export/`. *Done when:* the VCC-FHIR reader logic (vendored) verifies every file in the export.
 
 ### Phase 10: LLM assistance (last, optional)
@@ -315,6 +315,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-08 | T-090 | written | **Marketplace proposal.** `docs/ARTEFACT-PROPOSAL.md`. The Marketplace refuses FHIR resources as artefacts (ED-7, ED-20): owner decision needed on route before any publishing. Reading only, nothing run. |
 | 2026-12-08 | T-081 | written | **Analytics bridge doc.** `docs/ANALYTICS-BRIDGE.md`: no patch needed; Observations must go into the patient's batch. One line in `REUSE-MAP.md` corrected. Source reading only, nothing run. |
 | 2026-12-08 | T-075 | written | **EMR integration doc.** `docs/EMR-INTEGRATION.md`. Documentation only; written from the existing docs, nothing run, not tried with an EMR. |
 | 2026-12-08 | T-074 | built, NOT run | **CDS Hooks wrapper.** `src/server/cds-hooks.js` (in `npm test`), two routes in `app.js`, sample request, `docs/API.md`, F-053. Only `node --check` was run. Not tried with a CDS Hooks sandbox or EHR. |
