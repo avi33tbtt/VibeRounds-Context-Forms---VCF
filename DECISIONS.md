@@ -10,3 +10,7 @@ Non-obvious choices, one entry per decision (`F-001`, `F-002`, ...). Mirrors PLA
 - **F-006**: Other repos are never edited; reused code goes to `vendor/` with provenance.
 - **F-007**: LLM drafts and proposes only; it is the last phase and never a runtime dependency.
 - **F-008**: v1 writes nothing to the EMR; output is suggestions, a QuestionnaireResponse and an extracted Bundle file.
+- **F-011** (T-010): Concept ids are `<system URI>|<code>` with the HL7 URIs (SNOMED `http://snomed.info/sct`, LOINC `http://loinc.org`, ICD-10 `http://hl7.org/fhir/sid/icd-10`, RxNorm `http://www.nlm.nih.gov/research/umls/rxnorm`). ICD-10 is the WHO URI, not ICD-10-CM, because the sibling demo modules use WHO-style codes (`E11`, `I10`). (F-009 and F-010 are reserved by PLAN.md for T-035 and T-100.)
+- **F-012** (T-010): Versions of forms and packages are whole numbers from 1 (not semver). `released/<id>/<version>.json` and T-033 diffs use that number.
+- **F-013** (T-010): Status sets: concept `unverified|verified|retired`; form `draft|reviewed|released|retired`; package `draft|released|retired`. `proposed` belongs to relationships only (T-012). Reviewed and released forms need `reviewedBy` for every origin. T-053 may refine what "released" blocks.
+- **F-014** (T-010): Contracts are closed (unknown fields refused). Checksum is SHA-256 over canonical JSON (sorted keys) without the `checksum` field. JSON Schemas are generated from `src/forms/schema.js`, never edited by hand, and the selftest checks for drift.

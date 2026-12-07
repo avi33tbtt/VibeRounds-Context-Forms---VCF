@@ -1,0 +1,15 @@
+{
+  "format": "vcf/package/1",
+  "id": "demo-package",
+  "version": 1,
+  "status": "draft",
+  "forms": [
+    {
+      "id": "body-temperature",
+      "version": 1,
+      "checksum": "sha256:69e8229711dbdc4c28813087ae060fd86c0c5fd12a50bcb9216c606fbfd0a111"
+    }
+  ],
+  "relationships": [],
+  "checksum": "sha256:cf91ecbd7411812fbea14e77548f8942baf4fde89bc5e8319ff2c24b4de1ccdc"
+}

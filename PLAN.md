@@ -160,6 +160,7 @@ LOINC: keep the notice in `NOTICE.md`. SNOMED CT: never commit a release; tiny d
 - F-006: Other repos are never edited; reused code goes to `vendor/` with provenance.
 - F-007: LLM drafts and proposes only; it is the last phase and never a runtime dependency.
 - F-008: v1 writes nothing to the EMR; output is suggestions, a QuestionnaireResponse and an extracted Bundle file.
+- F-011 to F-014 (T-010): system URIs and ICD-10 flavour; integer versions; status sets; closed contracts + canonical-JSON SHA-256 checksum + generated schemas. See DECISIONS.md. (F-009 and F-010 stay reserved for T-035 and T-100.)
 
 ---
 
@@ -175,7 +176,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 
 ### Phase 1: Contracts
 
-- [ ] **T-010 (M)** `docs/CONTRACTS.md`, JSON Schemas and `src/forms/schema.js` for concept, form, package. *Done when:* selftest accepts good fixtures and rejects ≥10 named bad cases (missing code, duplicate id, unknown status, bad checksum…).
+- [x] **T-010 (M)** `docs/CONTRACTS.md`, JSON Schemas and `src/forms/schema.js` for concept, form, package. *Done when:* selftest accepts good fixtures and rejects ≥10 named bad cases (missing code, duplicate id, unknown status, bad checksum…).
 - [ ] **T-011 (M)** Questionnaire (SDC) validator: unique `linkId`; every answerable item has `code` from an allowed system and the system matches `item-kind-system.json`; `enableWhen` targets an existing `linkId`; `url`/`version`/`status` present; units on quantity items; SDC profile declared; confirm the exact SDC extension URLs from the IG and record them in `docs/SDC-NOTES.md`. *Done when:* selftest rejects ≥10 bad Questionnaires and accepts the starter forms.
 - [ ] **T-012 (M)** `vcf/relationship/1` and `vcf/suggestion/1` contracts and validator. Rules: `proposed`/`draft` cannot carry `reviewedBy`; `reviewed` needs reviewer, evidence and non-empty context; `llm` origin cannot be `reviewed` without a human reviewer; trigger must be non-empty. *Done when:* selftest covers each rule with ≥10 bad cases.
 - [ ] **T-013 (S)** `when` grammar validator (closed, no free-form code), including "form completed within window". *Done when:* selftest rejects any free-form expression.
@@ -261,6 +262,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
 | 2026-12-07 | T-001 | pass | Scaffold: package.json, folders per §3, README, NOTICE, DECISIONS (F-001..F-008), CHANGES, .gitattributes, .gitignore, scripts/run-tests.js. `npm test` runs and passes (empty suite, 0/0). |
+| 2026-12-07 | T-010 | pass | `src/forms/schema.js` (concept, form, package validators, canonical checksum, schema generator), `docs/CONTRACTS.md`, `docs/schemas/*.schema.json` (generated), `docs/examples/*.json`. Selftest accepts 3 examples and refuses 32 named bad cases; schema-drift check included; added to `npm test` (2/2). Example form's Questionnaire is a structural placeholder until T-011. Decisions F-011 to F-014. |
 | 2026-12-07 | T-003 | pass | Vendored `import-core.js` only (case app `07b64c6`, sha256 matches VCC-FHIR's copy). `scripts/vendor-copy.js` and `scripts/verify-vendor.js` adapted from VCC-FHIR; verify selftest checks sha256, header, stray files and 7 tamper cases, and is in `npm test`. REUSE-MAP Q1 (`mapResource` snippet) NOT decided: left open for T-080, nothing vendored for it. |
 | 2026-12-07 | T-002 | pass | `docs/REUSE-MAP.md`: 6 repos read at pinned commits, importer input shape written (section 2), decision per file. Marketplace not re-read (Phase 9). Five open questions Q1-Q5; Q1 (what "vendored importer" means for T-003/T-080) needs an owner decision before T-003. No new F-decisions. |
 | 2026-12-07 | plan | created | Initial plan written from the VCC-FHIR PLAN.md format and the 2026-12-07 scope decision. No code yet. |

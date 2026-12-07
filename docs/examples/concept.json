@@ -1,0 +1,8 @@
+{
+  "format": "vcf/concept/1",
+  "system": "http://loinc.org",
+  "code": "8310-5",
+  "display": "Body temperature",
+  "version": "demo-subset",
+  "status": "unverified"
+}

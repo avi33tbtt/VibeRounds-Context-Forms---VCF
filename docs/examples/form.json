@@ -1,0 +1,49 @@
+{
+  "format": "vcf/form/1",
+  "id": "body-temperature",
+  "version": 1,
+  "status": "draft",
+  "title": "Body temperature",
+  "contextConcepts": [
+    "http://loinc.org|8310-5"
+  ],
+  "questionnaire": {
+    "resourceType": "Questionnaire",
+    "url": "urn:vcf:questionnaire:body-temperature",
+    "version": "1",
+    "name": "body-temperature",
+    "title": "Body temperature",
+    "status": "draft",
+    "item": [
+      {
+        "linkId": "body-temperature",
+        "text": "Body temperature",
+        "type": "decimal",
+        "required": true,
+        "code": [
+          {
+            "system": "http://loinc.org",
+            "code": "8310-5",
+            "display": "Body temperature"
+          }
+        ],
+        "extension": [
+          {
+            "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-unit",
+            "valueCoding": {
+              "system": "http://unitsofmeasure.org",
+              "code": "Cel",
+              "display": "Cel"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "origin": "human",
+  "provenance": {
+    "source": "docs/examples/form.json (draft, synthetic; structural example only, full SDC checks arrive in T-011)"
+  },
+  "createdBy": "example-author",
+  "checksum": "sha256:69e8229711dbdc4c28813087ae060fd86c0c5fd12a50bcb9216c606fbfd0a111"
+}

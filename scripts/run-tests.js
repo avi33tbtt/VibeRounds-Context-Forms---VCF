@@ -7,7 +7,7 @@ const path = require('path');
 
 const MODULES = [
   'scripts/verify-vendor.js',   // T-003
-  // 'src/forms/schema.js',   // T-010
+  'src/forms/schema.js',        // T-010
 ];
 
 let failed = 0;
