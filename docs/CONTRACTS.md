@@ -47,7 +47,7 @@ A FHIR SDC Questionnaire with governance metadata.
 | `status` | `draft`, `reviewed`, `released`, `retired` |
 | `title` | 1 to 200 characters |
 | `contextConcepts` | non-empty list of concept ids, no duplicates |
-| `questionnaire` | object with `resourceType: "Questionnaire"`. Full SDC checks are T-011 |
+| `questionnaire` | object with `resourceType: "Questionnaire"`. This contract checks only that; the full check is `validateFormDeep` (T-011) |
 | `origin` | `human`, `llm`, `import` |
 | `provenance` | `{ source (required), sourceVersion (optional) }` |
 | `createdBy` | 1 to 120 characters (a role or name; real identity is in the backlog) |
@@ -85,6 +85,5 @@ What a release must also satisfy (every referenced form and relationship exists,
 ## Not checked by these contracts
 
 - Whether a concept code is a real code in its system (T-020, T-021).
-- Whether the Questionnaire is valid SDC, item codes match item kinds, `enableWhen` targets exist (T-011).
-- Whether `questionnaire.version` and `questionnaire.url` agree with the form's `id` and `version` (T-011).
+- Whether the Questionnaire is valid for VCF v1 (SDC profile, item codes and kinds, units, `enableWhen`): `src/forms/questionnaire.js` (T-011, see `docs/SDC-NOTES.md`). Use `validateFormDeep(form)` to run both checks together; it also requires `questionnaire.version` to equal the form's version.
 - Whether stored files are immutable or audited (T-040, T-041).

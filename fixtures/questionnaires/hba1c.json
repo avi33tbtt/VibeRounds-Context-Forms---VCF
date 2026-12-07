@@ -1,0 +1,46 @@
+{
+  "resourceType": "Questionnaire",
+  "meta": {
+    "profile": [
+      "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-extr-obsn"
+    ]
+  },
+  "url": "urn:vcf:questionnaire:hba1c",
+  "version": "1",
+  "name": "hba1c",
+  "title": "HbA1c",
+  "status": "draft",
+  "item": [
+    {
+      "linkId": "hba1c",
+      "text": "Hemoglobin A1c",
+      "type": "decimal",
+      "required": true,
+      "extension": [
+        {
+          "url": "urn:vcf:extension:item-kind",
+          "valueCode": "lab"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-unit",
+          "valueCoding": {
+            "system": "http://unitsofmeasure.org",
+            "code": "%",
+            "display": "%"
+          }
+        },
+        {
+          "url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-observationExtract",
+          "valueBoolean": true
+        }
+      ],
+      "code": [
+        {
+          "system": "http://loinc.org",
+          "code": "4548-4",
+          "display": "Hemoglobin A1c/Hemoglobin.total in Blood"
+        }
+      ]
+    }
+  ]
+}

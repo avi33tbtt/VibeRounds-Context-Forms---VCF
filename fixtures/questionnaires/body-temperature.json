@@ -1,0 +1,46 @@
+{
+  "resourceType": "Questionnaire",
+  "meta": {
+    "profile": [
+      "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-extr-obsn"
+    ]
+  },
+  "url": "urn:vcf:questionnaire:body-temperature",
+  "version": "1",
+  "name": "body-temperature",
+  "title": "Body temperature",
+  "status": "draft",
+  "item": [
+    {
+      "linkId": "body-temperature",
+      "text": "Body temperature",
+      "type": "decimal",
+      "required": true,
+      "extension": [
+        {
+          "url": "urn:vcf:extension:item-kind",
+          "valueCode": "measurement"
+        },
+        {
+          "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-unit",
+          "valueCoding": {
+            "system": "http://unitsofmeasure.org",
+            "code": "Cel",
+            "display": "Cel"
+          }
+        },
+        {
+          "url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-observationExtract",
+          "valueBoolean": true
+        }
+      ],
+      "code": [
+        {
+          "system": "http://loinc.org",
+          "code": "8310-5",
+          "display": "Body temperature"
+        }
+      ]
+    }
+  ]
+}

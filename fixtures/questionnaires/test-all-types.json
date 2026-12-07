@@ -1,0 +1,272 @@
+{
+  "resourceType": "Questionnaire",
+  "meta": {
+    "profile": [
+      "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire"
+    ]
+  },
+  "url": "urn:vcf:questionnaire:test-all-types",
+  "version": "1",
+  "name": "test-all-types",
+  "title": "TEST ONLY: every supported item type",
+  "status": "draft",
+  "item": [
+    {
+      "linkId": "section",
+      "text": "Section",
+      "type": "group",
+      "item": [
+        {
+          "linkId": "note",
+          "text": "Synthetic test form. Codes starting TEST- are not real codes.",
+          "type": "display"
+        },
+        {
+          "linkId": "has-diabetes",
+          "text": "Diabetes present",
+          "type": "boolean",
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "diagnosis"
+            }
+          ],
+          "code": [
+            {
+              "system": "http://hl7.org/fhir/sid/icd-10",
+              "code": "E11",
+              "display": "Diabetes present"
+            }
+          ]
+        },
+        {
+          "linkId": "on-drug",
+          "text": "On drug",
+          "type": "boolean",
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "drug"
+            }
+          ],
+          "code": [
+            {
+              "system": "http://www.nlm.nih.gov/research/umls/rxnorm",
+              "code": "TEST-DRUG",
+              "display": "On drug"
+            }
+          ]
+        },
+        {
+          "linkId": "count",
+          "text": "A count",
+          "type": "integer",
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "other"
+            }
+          ],
+          "code": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "TEST-COUNT",
+              "display": "A count"
+            }
+          ]
+        },
+        {
+          "linkId": "weight",
+          "text": "Weight",
+          "type": "decimal",
+          "required": true,
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "measurement"
+            },
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-unit",
+              "valueCoding": {
+                "system": "http://unitsofmeasure.org",
+                "code": "kg",
+                "display": "kg"
+              }
+            },
+            {
+              "url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-observationExtract",
+              "valueBoolean": true
+            }
+          ],
+          "code": [
+            {
+              "system": "http://loinc.org",
+              "code": "TEST-WEIGHT",
+              "display": "Weight"
+            }
+          ]
+        },
+        {
+          "linkId": "seen-on",
+          "text": "Seen on",
+          "type": "date",
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "other"
+            }
+          ],
+          "code": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "TEST-DATE",
+              "display": "Seen on"
+            }
+          ]
+        },
+        {
+          "linkId": "seen-at",
+          "text": "Seen at",
+          "type": "dateTime",
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "other"
+            }
+          ],
+          "code": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "TEST-DATETIME",
+              "display": "Seen at"
+            }
+          ]
+        },
+        {
+          "linkId": "word",
+          "text": "A word",
+          "type": "string",
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "other"
+            }
+          ],
+          "code": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "TEST-STRING",
+              "display": "A word"
+            }
+          ]
+        },
+        {
+          "linkId": "comment",
+          "text": "Comment",
+          "type": "text",
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "other"
+            }
+          ],
+          "code": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "TEST-TEXT",
+              "display": "Comment"
+            }
+          ]
+        },
+        {
+          "linkId": "qty",
+          "text": "A quantity",
+          "type": "quantity",
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "other"
+            },
+            {
+              "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-unit",
+              "valueCoding": {
+                "system": "http://unitsofmeasure.org",
+                "code": "kg",
+                "display": "kg"
+              }
+            }
+          ],
+          "code": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "TEST-QTY",
+              "display": "A quantity"
+            }
+          ]
+        },
+        {
+          "linkId": "pick",
+          "text": "Pick one",
+          "type": "choice",
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "other"
+            }
+          ],
+          "code": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "TEST-CHOICE",
+              "display": "Pick one"
+            }
+          ],
+          "answerOption": [
+            {
+              "valueCoding": {
+                "system": "http://snomed.info/sct",
+                "code": "TEST-OPT-A",
+                "display": "Option A"
+              }
+            },
+            {
+              "valueCoding": {
+                "system": "http://snomed.info/sct",
+                "code": "TEST-OPT-B",
+                "display": "Option B"
+              }
+            }
+          ]
+        },
+        {
+          "linkId": "follow-up",
+          "text": "Follow-up",
+          "type": "string",
+          "extension": [
+            {
+              "url": "urn:vcf:extension:item-kind",
+              "valueCode": "other"
+            }
+          ],
+          "code": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "TEST-FOLLOW",
+              "display": "Follow-up"
+            }
+          ],
+          "enableWhen": [
+            {
+              "question": "pick",
+              "operator": "=",
+              "answerCoding": {
+                "system": "http://snomed.info/sct",
+                "code": "TEST-OPT-A"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

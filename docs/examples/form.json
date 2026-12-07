@@ -9,6 +9,11 @@
   ],
   "questionnaire": {
     "resourceType": "Questionnaire",
+    "meta": {
+      "profile": [
+        "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-extr-obsn"
+      ]
+    },
     "url": "urn:vcf:questionnaire:body-temperature",
     "version": "1",
     "name": "body-temperature",
@@ -20,14 +25,11 @@
         "text": "Body temperature",
         "type": "decimal",
         "required": true,
-        "code": [
-          {
-            "system": "http://loinc.org",
-            "code": "8310-5",
-            "display": "Body temperature"
-          }
-        ],
         "extension": [
+          {
+            "url": "urn:vcf:extension:item-kind",
+            "valueCode": "measurement"
+          },
           {
             "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-unit",
             "valueCoding": {
@@ -35,6 +37,17 @@
               "code": "Cel",
               "display": "Cel"
             }
+          },
+          {
+            "url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-observationExtract",
+            "valueBoolean": true
+          }
+        ],
+        "code": [
+          {
+            "system": "http://loinc.org",
+            "code": "8310-5",
+            "display": "Body temperature"
           }
         ]
       }
@@ -42,8 +55,8 @@
   },
   "origin": "human",
   "provenance": {
-    "source": "docs/examples/form.json (draft, synthetic; structural example only, full SDC checks arrive in T-011)"
+    "source": "docs/examples/form.json (draft, synthetic; copy of fixtures/questionnaires/body-temperature.json)"
   },
   "createdBy": "example-author",
-  "checksum": "sha256:69e8229711dbdc4c28813087ae060fd86c0c5fd12a50bcb9216c606fbfd0a111"
+  "checksum": "sha256:53c0c3c45de4cf5b8b71a29ee1074ed08a9b4643f8a6f7af0f85ae065f0d693f"
 }
