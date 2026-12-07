@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-030: deterministic form builder (`src/forms/builder.js`): concept-bound items, units, choice options, enableWhen, group; output validated by T-011.
 - T-021: trigger normaliser (`src/terminology/triggers.js`): Condition -> SNOMED trigger set, else insufficient context.
 - T-020: terminology lookup/search over demo subsets (SNOMED CT, LOINC, RxNorm) and a licensed-RF2 loader (`src/terminology/`). Demo codes unverified.
 - F-023: diagnosis is coded in SNOMED CT; ICD-10 removed from the supported systems, item rule, fixtures, examples, schemas and docs.

@@ -13,6 +13,7 @@ const MODULES = [
   'src/relationships/when.js',  // T-013
   'src/terminology/index.js',   // T-020
   'src/terminology/triggers.js',// T-021
+  'src/forms/builder.js',       // T-030
 ];
 
 let failed = 0;
