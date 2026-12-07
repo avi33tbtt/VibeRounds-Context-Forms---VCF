@@ -12,14 +12,14 @@
 
 | # | Do | Expect |
 | --- | --- | --- |
-| 1 | `node src/server/app.js --demo`, open `http://127.0.0.1:3000/ui/fill.html` (use the port the server prints) | Page loads. Banner "Prototype. Synthetic data only. Not for clinical use." A file picker. No other controls. |
+| 1 | `node src/server/app.js --demo`, open `http://127.0.0.1:8080/ui/fill.html` (use the port the server prints) | Page loads. Banner "Prototype. Synthetic data only. Not for clinical use." A file picker. No other controls. |
 | 2 | Choose `fixtures/bundles/fever-no-temperature.json` | Status "Done.". One card for `body-temperature`, with a visible **DEMO** label first, the text "Consider the form ... (available)", matched and missing lists, an **Open form** button. |
 | 3 | Click **Open form** | Status "Form ready. Nothing was prefilled.". Line "Form body-temperature, version 1, status draft (demo) ...". The form is empty. |
 | 4 | Enter `38.5` in the temperature field, press Submit | A QuestionnaireResponse appears (`valueDecimal` 38.5, canonical `urn:vcf:questionnaire:body-temperature|1`), a **Download response (local file)** link, status "Response ready. Saved nowhere: use the download link." |
 | 5 | Click the download link | A `.json` file is saved. It opens and holds the same response. (This is the `data:` link under the page's CSP.) |
 | 6 | Choose `fixtures/bundles/fever-recent-temperature.json` | The old card, form and response are gone. No card. A section "Not suggested, and why" names `body-temperature`. |
 | 7 | Choose `fixtures/bundles/empty.json` | "No form suggested for this file." |
-| 8 | Choose `fixtures/prefill/dm2-with-hba1c.json`. This bundle has no Fever relationship, so no card appears; to open the HbA1c form, use the browser console is **not** needed: skip this step unless a reviewed DM2 -> HbA1c relationship exists (T-082). | (skipped for now) |
+| 8 | (T-082) Choose `fixtures/prefill/dm2-with-hba1c.json`, click **Open form** | One **DEMO** card for `hba1c`. The form is prefilled with `8.2`, with a note naming the source Observation, its date 2026-08-20 and its age in days. The value can be changed. |
 | 9 | Choose a file that is not a FHIR Bundle (e.g. `package.json`) | A plain message, no request is made (browser network tab shows none). |
 | 10 | Stop the server, choose a file again | "Cannot reach the VCF server." |
 | 11 | In the browser's network tab: every request during steps 2-7 | Only `/ui/...`, `/suggest`, `/prefill`, `/extract`, `/forms/...` on the same origin. Nothing else. |
@@ -36,7 +36,7 @@ npm i --no-save playwright && npx playwright install chromium    # once
 node scripts/ui-check-fill.js [--headed] [--browser chromium|firefox|webkit]
 ```
 
-It starts `node src/server/app.js --demo --port 0` itself, prints PASS/FAIL per step and a result row to paste below. Step 8 is reported as skipped. It checks the page's behaviour in a real DOM (including the `data:` download under the CSP, the network list and the 390 px width), but it is **not a human look** at the screen: still open the page once yourself and say so in Notes.
+It starts `node src/server/app.js --demo --port 0` itself, prints PASS/FAIL per step and a result row to paste below. The script still reports step 8 as skipped, so do it by hand. It checks the page's behaviour in a real DOM (including the `data:` download under the CSP, the network list and the 390 px width), but it is **not a human look** at the screen: still open the page once yourself and say so in Notes.
 
 ### Result
 
@@ -44,7 +44,7 @@ It starts `node src/server/app.js --demo --port 0` itself, prints PASS/FAIL per 
 | --- | --- | --- | --- | --- |
 | (not run yet) | | | | |
 
-Step 8 is intentionally open: the page can only open a form that a suggestion offers, and no DM2 relationship exists until T-082. The prefilled path is covered in code by `src/ui/ui-check.js` (section 8) with the real server.
+Step 8 uses the proposed demo relationship `relationships/drafts/dm2-hba1c.json` (T-082). The rest of that chain, into the case analytics app, is in [`DM2-WALKTHROUGH.md`](DM2-WALKTHROUGH.md).
 
 ## Form builder (T-034)
 

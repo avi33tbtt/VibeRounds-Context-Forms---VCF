@@ -1,0 +1,46 @@
+{
+  "format": "vcf/relationship/1",
+  "id": "dm2-hba1c",
+  "version": 1,
+  "status": "proposed",
+  "origin": "human",
+  "type": "suggests-form",
+  "trigger": {
+    "anyOf": [
+      "http://snomed.info/sct|44054006"
+    ],
+    "when": {
+      "all": [
+        {
+          "not": {
+            "op": "form-completed",
+            "formId": "hba1c",
+            "withinDays": 90
+          }
+        },
+        {
+          "not": {
+            "op": "recency",
+            "concept": "http://loinc.org|4548-4",
+            "state": "within",
+            "days": 90
+          }
+        }
+      ]
+    }
+  },
+  "form": {
+    "id": "hba1c",
+    "version": 1
+  },
+  "context": {
+    "setting": "outpatient (synthetic demo)"
+  },
+  "rationale": "Demo only (draft / synthetic, not reviewed): type 2 diabetes with no HbA1c result or completed HbA1c form in the last 90 days may call for the HbA1c form.",
+  "evidence": [],
+  "provenance": {
+    "source": "T-082 demo (synthetic)"
+  },
+  "createdBy": "demo-author",
+  "checksum": "sha256:3ab9f16c130890c640d8532921df0dbca33169eba87b3d1c8745d8a4df356a02"
+}

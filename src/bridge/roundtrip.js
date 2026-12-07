@@ -11,6 +11,8 @@
 // Observation case, as they are) is wrapped in a small function with a recording `emit`; the rows must equal the case app's, and the two helper texts must be identical.
 // Not covered here: the real database insert, the API gates, the patient graph screen. F-045.
 //
+// T-082 adds the second demonstrator: DM2 record -> the proposed demo relationship -> HbA1c form -> new value -> the case app's rows.
+//
 //   node src/bridge/roundtrip.js --selftest
 const fs = require('fs');
 const path = require('path');
@@ -128,6 +130,28 @@ async function selftest() {
     ok(tweak(o => { o.subject.reference = 'Patient/other'; })[2] === 'other', 'another subject would show up');
     ok(tweak(o => { o.code.coding.reverse(); o.code.coding.unshift({ system: 'http://example.org', code: 'x' }); })[3] === 'x', 'the importer reads only coding[0]: code order matters');
     ok(tweak(o => { delete o.valueQuantity; o.component = [{ valueQuantity: { value: 8.2, unit: '%' } }]; })[5] === null, 'a value inside component[] is ignored by the importer');
+  }
+  // T-082: the DM2 demonstrator end to end, with the repo's own relationship, record and committed Observations file
+  { const SG = require('../runtime/suggest'), CX = require('../runtime/context'), PF = require('../runtime/prefill'), RS = require('../relationships/store');
+    const ASOF = '2026-12-08', record = read('fixtures/prefill/dm2-with-hba1c.json'), rel = RS.readDraft('dm2-hba1c'), q = form('hba1c');
+    const forms = [{ id: 'hba1c', version: 1, status: 'draft' }];
+    ok(rel.status === 'proposed' && rel.evidence.length === 0 && !('reviewedBy' in rel), 'DM2: the demo relationship is only proposed');
+    ok(SG.suggestForBundle(record, [rel], { forms, asOf: ASOF }).suggestions.length === 0, 'DM2: nothing is suggested without demo mode');
+    const sug = SG.suggestForBundle(record, [rel], { forms, asOf: ASOF, demo: true }).suggestions;
+    ok(sug.length === 1 && sug[0].formId === 'hba1c' && sug[0].demo === true, 'DM2: demo mode suggests the HbA1c form, labelled demo');
+    const pre = PF.prefill(q, CX.resolveContext(record, { asOf: ASOF }), { authored: AUTH });
+    ok(pre.prefilled.length === 1 && JSON.stringify(Object.values(pre.raw)) === '["8.2"]', 'DM2: the form prefills the latest reading, 8.2');
+    const built = RN.buildResponse(q, { [itemByCode(q, '4548-4').linkId]: '7.4' }, { authored: AUTH });
+    const ex = EX.extract(q, built.response, { subject: `Patient/${patientOf(record)}` });
+    const file = read('fixtures/bridge/dm2-hba1c-observations.json');
+    ok(JSON.stringify(ex.bundle) === JSON.stringify(file), 'DM2: the committed Observations file is what extract() gives');
+    const rows = importRows(record, file).rows.filter(m => m[0] === 'observation' && m[1][3] === '4548-4').map(m => m[1]);
+    ok(JSON.stringify(rows.map(v => v[5]).sort()) === '[6.9,7.4,8.2]', 'DM2: the new value reaches the importer beside the two old ones');
+    const mine = rows.find(v => v[5] === 7.4);
+    ok(mine[2] === 'pt-dm2-a' && mine[6] === '%' && mine[7] === '2026-12-08 10:00:00', 'DM2: patient, unit and date of the new row');
+    const after = JSON.parse(JSON.stringify(record)); after.entry = after.entry.concat(file.entry.map(e => ({ resource: e.resource })));
+    const again = SG.suggestForBundle(after, [rel], { forms, asOf: ASOF, demo: true });
+    ok(again.suggestions.length === 0 && again.suppressed.length === 1, 'DM2: with the new value on file the form is not suggested again');
   }
   console.log(`roundtrip selftest OK (${n} checks)`);
 }
