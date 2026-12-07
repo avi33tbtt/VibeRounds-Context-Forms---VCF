@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-012: relationship and suggestion contracts and validators (`src/relationships/schema.js`), generated schemas, examples, docs. `schema.js` now exports a small shared `kit`.
 - T-011: Questionnaire validator, SDC notes, item-kind mapping, questionnaire fixtures.
 - T-010: concept/form/package contracts, validators, checksum, generated JSON Schemas, examples, `docs/CONTRACTS.md`.
 - T-003: vendored `import-core.js` with provenance; vendor copy/verify scripts; verify selftest in `npm test`.

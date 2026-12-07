@@ -1,0 +1,28 @@
+{
+  "format": "vcf/relationship/1",
+  "id": "fever-suggests-body-temperature",
+  "version": 1,
+  "status": "proposed",
+  "origin": "human",
+  "type": "suggests-form",
+  "trigger": {
+    "anyOf": [
+      "http://snomed.info/sct|386661006",
+      "http://hl7.org/fhir/sid/icd-10|R50.9"
+    ]
+  },
+  "form": {
+    "id": "body-temperature",
+    "version": 1
+  },
+  "context": {
+    "setting": "outpatient (synthetic example)"
+  },
+  "rationale": "Example only (draft / synthetic): a recorded fever with no recent temperature reading may call for a temperature measurement form.",
+  "evidence": [],
+  "provenance": {
+    "source": "docs/examples (synthetic)"
+  },
+  "createdBy": "example-author",
+  "checksum": "sha256:e41019eb783dee4e24c00d34c8dda7c5f59e50f59496e11c7f576d2a8550fa2b"
+}

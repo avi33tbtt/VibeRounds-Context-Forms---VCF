@@ -9,6 +9,7 @@ const MODULES = [
   'scripts/verify-vendor.js',   // T-003
   'src/forms/schema.js',        // T-010
   'src/forms/questionnaire.js', // T-011
+  'src/relationships/schema.js',// T-012
 ];
 
 let failed = 0;

@@ -6,7 +6,7 @@
 //   computeChecksum(x)      -> "sha256:<hex>" of canonicalJson(x without its own `checksum` field)
 //   seal(x)                 -> copy of x with `checksum` set
 //   jsonSchemas()           -> the three JSON Schemas (written to docs/schemas/ by scripts/gen-schemas.js)
-// vcf/relationship/1 and vcf/suggestion/1 are NOT here: they come in T-012. A package only references relationships.
+// vcf/relationship/1 and vcf/suggestion/1 are NOT here: they live in src/relationships/schema.js (T-012). A package only references relationships.
 // Deep Questionnaire (SDC) checks come in T-011: here a form's questionnaire only has to be a Questionnaire resource.
 // Self-test:  node src/forms/schema.js --selftest
 const crypto = require('crypto');
@@ -228,7 +228,8 @@ function jsonSchemas() {
 module.exports = {
   SYSTEMS, FORMATS, CONCEPT_STATUSES, FORM_STATUSES, PACKAGE_STATUSES, ORIGINS, RE,
   conceptId, parseConceptId, canonicalJson, computeChecksum, seal,
-  validateConcept, validateForm, validatePackage, jsonSchemas
+  validateConcept, validateForm, validatePackage, jsonSchemas,
+  kit: { collector, done, shape, str, oneOf, version, format, checksumField, isObj, isStr }   // shared with src/relationships/schema.js (T-012)
 };
 
 // ---- self-test ------------------------------------------------------------------------------------------------------

@@ -1,0 +1,22 @@
+{
+  "format": "vcf/suggestion/1",
+  "formId": "body-temperature",
+  "formVersion": 1,
+  "relationshipId": "fever-suggests-body-temperature",
+  "relationshipVersion": 1,
+  "matched": [
+    "http://snomed.info/sct|386661006"
+  ],
+  "missing": [
+    "http://loinc.org|8310-5"
+  ],
+  "evidence": [
+    {
+      "type": "other",
+      "ref": "example only, not clinical evidence"
+    }
+  ],
+  "reviewState": "reviewed",
+  "demo": false,
+  "text": "Fever is recorded and no body temperature is on file. Consider the Body temperature form (available)."
+}
