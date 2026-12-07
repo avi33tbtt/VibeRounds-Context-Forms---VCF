@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-021: trigger normaliser (`src/terminology/triggers.js`): Condition -> SNOMED trigger set, else insufficient context.
 - T-020: terminology lookup/search over demo subsets (SNOMED CT, LOINC, RxNorm) and a licensed-RF2 loader (`src/terminology/`). Demo codes unverified.
 - F-023: diagnosis is coded in SNOMED CT; ICD-10 removed from the supported systems, item rule, fixtures, examples, schemas and docs.
 - T-013: closed `when` grammar validator (`src/relationships/when.js`) including `form-completed`; wired into the relationship contract; docs.
