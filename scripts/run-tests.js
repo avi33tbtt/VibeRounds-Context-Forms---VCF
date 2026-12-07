@@ -6,6 +6,7 @@ const { spawnSync } = require('child_process');
 const path = require('path');
 
 const MODULES = [
+  'scripts/verify-vendor.js',   // T-003
   // 'src/forms/schema.js',   // T-010
 ];
 

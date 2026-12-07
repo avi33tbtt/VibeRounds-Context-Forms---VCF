@@ -1,0 +1,16 @@
+{
+  "format": "vcf/vendor-provenance/1",
+  "headerEnd": "// ---- end of vendored header ----",
+  "files": [
+    {
+      "path": "vendor/case-app/import-core.js",
+      "repo": "avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App",
+      "sourcePath": "import-core.js",
+      "commit": "07b64c65fbf597dc3c169c7aac3f61d0ca391e3e",
+      "sourceSha256": "f57c470f33124ae2f13fcce11c42cc389d4815a81d024fe7309c2a4e23b6eca8",
+      "vendoredSha256": "c1d3080426972dad8ba2e898d091868ec78237902beeb592c4a02c9cfe8128ba",
+      "bytes": 20559,
+      "why": "T-061/T-080 Bundle, array and single-resource parsing (docs/REUSE-MAP.md section 3a)"
+    }
+  ]
+}
