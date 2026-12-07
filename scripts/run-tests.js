@@ -22,6 +22,7 @@ const MODULES = [
   'src/runtime/context.js',     // T-061
   'src/runtime/suggest.js',     // T-062
   'src/runtime/explain.js',     // T-063
+  'src/runtime/safety.js',      // T-064
 ];
 
 let failed = 0;
