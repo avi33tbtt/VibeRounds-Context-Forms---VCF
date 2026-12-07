@@ -188,6 +188,7 @@ LOINC: keep the notice in `NOTICE.md`. SNOMED CT: never commit a release; tiny d
 - F-044 (T-073b): `POST /extract` (read-only, 422 with the runtime's code on refusal), `/prefill` also returns `patientId`, Fill page offers a local **Download Observations** link (stale answers dropped; no patient in the file = a message, no link). See DECISIONS.md.
 - F-046 (T-080b): the cohort app's inline Observation mapping vendored as a snippet (`vendor/cohort-app/observation-case.snippet.js`, cohort `server.js` l.20-36 and 801-811, commit `7533914`), run through a wrapper with a recording `emit`; its rows must equal the case app's and the shared helper texts must be identical. See DECISIONS.md.
 - F-045 (T-080a, owner decision on Q1): option (a): the case app's `mapResource` and helpers vendored as a line-range snippet with sha256; tests the mapping, not the DB insert. See DECISIONS.md.
+- F-050 (T-052b): review is a command-line step with `--confirm` (F-033 kept); owner can change. See DECISIONS.md.
 - F-049 (T-052a): mapper page authors draft/proposed only; review (T-052b) needs an owner decision on F-033. See DECISIONS.md.
 - F-048 (T-034): builder page sends a spec to authoring-only routes; server validates; no groups, one condition per item. See DECISIONS.md.
 - F-047 (T-082): demo relationship `dm2-hba1c` is `proposed` (90-day demo window, never reviewed); extracted Observations committed in `fixtures/bridge/`. See DECISIONS.md.
@@ -238,7 +239,7 @@ Legend: `S` small, `M` medium. `[ ]` open, `[x]` done, `[~]` superseded. "Done w
 - [ ] **T-051 (S)** Graph queries: forms for a concept, concepts for a form, forms with no reviewed relationship, concepts with several forms, duplicate or conflicting relationships. *Done when:* selftests.
 - [ ] **T-052 (M, SPLIT into a and b; tick T-052 only when b is done)** UI 2: **Relationship mapper**: pick trigger concepts, pick a form, set conditions, write rationale and evidence, set status; list view with filters (status, origin, form, concept) and a **Reviewed only / Show all** toggle (view filter only, as VCC-FHIR V-016). *Done when:* UI-CHECK passes: Fever → Body temperature authored, reviewed, and filtered correctly.
   - [~] **T-052a (S)** *(built 2026-12-08, selftest and UI-CHECK NOT run)* Mapper page: triggers, form, conditions, rationale, evidence, save as draft/proposed; list with filters and Reviewed only toggle. *Done when:* `node src/ui/mapper-check.js --selftest` passes.
-  - [ ] **T-052b (S)** Review step. **Owner decision needed:** (a) a command-line review that calls `promoteToReviewed` (keeps F-033), or (b) a review route and button under `--allow-authoring` (changes F-033). *Done when:* Fever → Body temperature is reviewed and appears under Reviewed only.
+  - [~] **T-052b (S)** *(built 2026-12-08, selftest and UI-CHECK NOT run)* Command-line review, `src/relationships/review.js` (F-050). *Done when:* Fever → Body temperature is reviewed and appears under Reviewed only.
 - [x] **T-053 (S)** `vcf/package/1` release: forms + relationships released together, immutable, checksummed; a `proposed` relationship or a form it points to that is not released blocks the release. *Done when:* selftest covers both blockers.
 
 ### Phase 6: Suggestion runtime
@@ -311,6 +312,7 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 
 | Date | Task | Result | Notes |
 | --- | --- | --- | --- |
+| 2026-12-08 | T-052b | built, NOT run | **Command-line review.** `src/relationships/review.js` (in `npm test`), UI-CHECK steps 8-10, F-050. Only `node --check` was run. No relationship was reviewed. The fast-track list (§7A) has no task after this one. |
 | 2026-12-08 | T-052a | built, NOT run | **Relationship mapper page.** `ui/mapper.html`, `ui/mapper.js`, `src/ui/mapper-check.js` (in `npm test`), UI-CHECK section, F-049. Only `node --check` was run. T-052 split: review (T-052b) waits for an owner decision on F-033. |
 | 2026-12-08 | T-034 | built, NOT run | **Form builder page.** `ui/builder.html`, `ui/builder.js`, routes `GET /authoring/concepts` and `POST /authoring/build`, `src/ui/builder-check.js` (in `npm test`), UI-CHECK section, F-048. Only `node --check` was run. Done-when (UI-CHECK by hand) not met. Not in the page: groups, more than one condition per item, loading an existing draft. |
 | 2026-12-08 | test run + fixes | pass | `npm test` 23/23. Confirms T-072d, T-073, T-080 and T-082 (ticked). Fixed: server selftest expects 400 `bad-option` for a malformed `subject` (documented in API.md); two test bugs in `src/ui/ui-check.js` (stale-response case, cross-realm TypeError); Fill page was 613 px wide at 390 px once a response was shown (`ui/fill.html` now wraps it); `scripts/ui-check-fill.js` step 10 re-picked the same file. Browser script: steps 1-7 and 9-12 pass in Chromium. **T-072e / T-072 stay open:** no human look yet; steps 8, 13, 14 not run in a browser. |

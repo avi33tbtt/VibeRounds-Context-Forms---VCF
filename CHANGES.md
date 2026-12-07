@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-052b: command-line review of a proposed relationship (`src/relationships/review.js`); decision F-050. Not run.
 - T-052a: relationship mapper page (`/ui/mapper.html`): author draft or proposed relationships, filtered list; `src/ui/mapper-check.js`; decision F-049. Not run.
 - T-034: form builder page (`/ui/builder.html`) with concept search, items, units, options, show-when, JSON preview, inline errors and save draft; two authoring-only routes; `src/ui/builder-check.js`; decision F-048. Not run.
 - Test run and fixes: all 23 modules pass; Fill page no longer scrolls sideways on narrow screens; test and browser-script corrections; `docs/API.md` notes 400 `bad-option` for a malformed `subject`.

@@ -81,7 +81,15 @@ Step 8 uses the proposed demo relationship `relationships/drafts/dm2-hba1c.json`
 | 6 | Filter by status, origin, form id and trigger code | The row shows only when every filter matches. |
 | 7 | Narrow the window to about 390 px | No sideways scrolling. |
 
-Reviewing from the page is T-052b and is not built.
+**Review (T-052b)** is done on the command line, in the same scratch folder. The evidence below is a placeholder for this check, not clinical evidence.
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 8 | `node src/relationships/review.js fever-temperature --root ../vcf-scratch` | The relationship is printed; "Nothing was changed." |
+| 9 | `node src/relationships/review.js fever-temperature --root ../vcf-scratch --reviewer "Your Name" --evidence "other=UI check only, not clinical evidence" --confirm` | "Reviewed fever-temperature version 1 by Your Name." |
+| 10 | On the page press **Refresh list**, tick **Reviewed only** | The relationship shows as `reviewed`. |
+
+Do not review the demo relationships in the repo: they are meant to stay `proposed`.
 
 | Date | Browser | By | Steps passed | Notes |
 | --- | --- | --- | --- | --- |

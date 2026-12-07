@@ -17,6 +17,7 @@ const MODULES = [
   'src/forms/starters.js',      // T-032
   'src/forms/store.js',         // T-040
   'src/relationships/store.js', // T-050
+  'src/relationships/review.js',// T-052b (command-line review)
   'src/release/package.js',     // T-053
   'src/runtime/bundle-check.js',// T-060
   'src/runtime/context.js',     // T-061
