@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-031: duplicate answer options are refused; the builder page shows a rendered preview. Not run.
 - T-052b: command-line review of a proposed relationship (`src/relationships/review.js`); decision F-050. Not run.
 - T-052a: relationship mapper page (`/ui/mapper.html`): author draft or proposed relationships, filtered list; `src/ui/mapper-check.js`; decision F-049. Not run.
 - T-034: form builder page (`/ui/builder.html`) with concept search, items, units, options, show-when, JSON preview, inline errors and save draft; two authoring-only routes; `src/ui/builder-check.js`; decision F-048. Not run.

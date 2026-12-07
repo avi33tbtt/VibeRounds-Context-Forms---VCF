@@ -40,13 +40,14 @@
   function createBuilderApp(opts) {
     var doc = opts.doc, el = function (id) { return doc.getElementById(id); };
     var items = [], token = 0;
+    var renderer = opts.renderer || (typeof VCFRenderer !== 'undefined' ? VCFRenderer : null);
     var FIELDS = { linkId: 'i-link', text: 'i-text', type: 'i-type', kind: 'i-kind', code: 'i-code', system: 'i-system', unit: 'i-unit', options: 'i-options', whenQuestion: 'i-when-q', whenOperator: 'i-when-op', whenAnswer: 'i-when-a' };
 
     function node(tag, text) { var n = doc.createElement(tag); if (text !== undefined) n.textContent = text; return n; }
     function button(text, fn) { var b = node('button', text); b.type = 'button'; b.addEventListener('click', fn); return b; }
     function status(text) { el('status').textContent = text; }
     // any change makes the shown preview and errors out of date, and drops answers still in flight
-    function reset() { token++; el('preview').textContent = ''; el('errors').textContent = ''; status(''); }
+    function reset() { token++; el('preview').textContent = ''; el('rendered').textContent = ''; el('errors').textContent = ''; status(''); }
 
     function drawItems() {
       var list = el('items'), when = el('i-when-q');
@@ -102,6 +103,10 @@
         if (r === null || r.status !== 200) return showFailure(r);
         var form = r.body.form;
         el('preview').textContent = JSON.stringify(form, null, 2);
+        if (renderer) {
+          try { renderer.mount(el('rendered'), form.questionnaire); }
+          catch (e) { el('rendered').textContent = 'The preview cannot be shown: ' + e.message; }
+        }
         if (!save) { status('The form passes the checks. Not saved.'); return; }
         return call('PUT', '/authoring/forms/' + encodeURIComponent(form.id), form).then(function (s) {
           if (my !== token) return;

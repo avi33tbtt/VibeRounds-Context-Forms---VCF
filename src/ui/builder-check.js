@@ -19,7 +19,7 @@ async function selftest() {
   for (const bad of ['innerHTML', 'eval(', 'new Function', 'document.write', 'localStorage', 'sessionStorage', 'document.cookie', 'XMLHttpRequest', 'WebSocket'])
     assert.ok(!js.includes(bad) && !html.includes(bad), 'not allowed: ' + bad);
   assert.ok(!/https?:\/\//.test(html) && !/\son\w+=/.test(html), 'no external URL or inline handler in the page');
-  assert.deepStrictEqual(html.match(/<script[^>]*>/g), ['<script src="/ui/builder.js">']);
+  assert.deepStrictEqual(html.match(/<script[^>]*>/g), ['<script src="/ui/renderer.js">', '<script src="/ui/builder.js">']);
   assert.ok(html.includes('Not for clinical use'));
 
   // 2. the temperature form entered field by field equals the starter's Questionnaire
@@ -29,6 +29,11 @@ async function selftest() {
   const choice = B.toItem({ linkId: 'c', text: 'C', type: 'choice', kind: 'other', code: '1', options: 'a = Alpha\n\n b=Beta ', whenQuestion: 'body-temperature', whenOperator: '>', whenAnswer: '38' }, [item]);
   assert.deepStrictEqual(choice.options, [{ code: 'a', display: 'Alpha' }, { code: 'b', display: 'Beta' }]);
   assert.deepStrictEqual(choice.enableWhen, [{ question: 'body-temperature', operator: '>', answer: 38 }]);
+
+  // T-031: a choice item built from the page's fields validates and renders with its coded options
+  const pick = B.toItem({ linkId: 'site', text: 'Site', type: 'choice', kind: 'other', code: '386661006', options: '386661006 = Fever\n38341003 = Hypertension' }, []);
+  const shown = require('../../ui/renderer').renderHtml(buildForm(B.toSpec({ id: 'c', title: 'C', version: '1', createdBy: 'tester' }, [pick])).questionnaire);
+  for (const want of ['value="http://snomed.info/sct|386661006">Fever<', 'value="http://snomed.info/sct|38341003">Hypertension<']) assert.ok(shown.includes(want), want);
 
   // 3. server routes, on an empty temp folder
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-builder-'));

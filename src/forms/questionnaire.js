@@ -161,12 +161,13 @@ function checkItem(c, it, p, linkIds, kinds) {
   if ('answerValueSet' in it) c.add('valueset-not-supported', `${p}.answerValueSet`, 'external ValueSets are not supported in VCF v1 (inline answerOption only)');
   if (isChoice) {
     if (!Array.isArray(it.answerOption) || it.answerOption.length === 0) { if (!('answerValueSet' in it)) c.add('answer-option-required', `${p}.answerOption`, 'a choice item needs inline answerOption entries'); }
-    else it.answerOption.forEach((o, i) => {
+    else it.answerOption.forEach((o, i, all) => {
       const op = `${p}.answerOption[${i}]`;
       const vc = isObj(o) ? o.valueCoding : null;
       if (!isObj(vc) || !nonEmpty(vc.system) || !nonEmpty(vc.code)) return c.add('bad-answer-option', op, 'each option needs valueCoding with system and code');
       if (!S.parseConceptId(`${vc.system}|${vc.code}`)) c.add('system-not-allowed', `${op}.valueCoding.system`, 'answer code system must be an allowed system');
       if (!nonEmpty(vc.display)) c.add('bad-answer-option', `${op}.valueCoding.display`, 'each option needs a display');
+      if (all.findIndex(x => isObj(x) && isObj(x.valueCoding) && x.valueCoding.system === vc.system && x.valueCoding.code === vc.code) < i) c.add('duplicate-answer-option', op, `option code "${vc.code}" is listed twice`);
     });
   } else if ('answerOption' in it) c.add('answer-option-not-allowed', `${p}.answerOption`, 'answerOption is only for choice items');
 }
@@ -258,6 +259,7 @@ function selftest() {
     ['enableWhen with bad operator', 'all', q => { flat(q).find(i => i.enableWhen).enableWhen[0].operator = 'contains'; }, 'bad-operator'],
     ['enableWhen without an answer', 'all', q => { const w = flat(q).find(i => i.enableWhen).enableWhen[0]; delete w.answerCoding; delete w.answerBoolean; delete w.answerString; }, 'enable-when-answer'],
     ['several enableWhen without enableBehavior', 'all', q => { const it = flat(q).find(i => i.enableWhen); it.enableWhen.push({ ...it.enableWhen[0] }); delete it.enableBehavior; }, 'enable-behavior-required'],
+    ['answer option listed twice', 'all', q => { const o = flat(q).find(i => i.type === 'choice').answerOption; o.push({ ...o[0] }); }, 'duplicate-answer-option'],
     ['choice without options', 'all', q => { delete flat(q).find(i => i.type === 'choice').answerOption; }, 'answer-option-required'],
     ['choice with a ValueSet', 'all', q => { flat(q).find(i => i.type === 'choice').answerValueSet = 'http://example.org/vs'; }, 'valueset-not-supported'],
     ['answer option with unknown system', 'all', q => { flat(q).find(i => i.type === 'choice').answerOption[0].valueCoding.system = 'http://example.org'; }, 'system-not-allowed'],

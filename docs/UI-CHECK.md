@@ -59,7 +59,7 @@ Step 8 uses the proposed demo relationship `relationships/drafts/dm2-hba1c.json`
 | 5 | **Remove** the item, repeat step 3, enter unit `Cel`, add it again, **Check and preview** | "The form passes the checks. Not saved." and the form JSON. |
 | 6 | **Save draft** | "Saved forms/drafts/body-temperature.json"; the file is in the scratch folder. |
 | 7 | Add a `boolean` item (kind `other`, any code), then a `string` item shown only when the boolean `=` `true`; **Check and preview** | The JSON has `enableWhen` with `answerBoolean: true`. |
-| 8 | Add a `choice` item (kind `other`) with options `a = Alpha` and `b = Beta`; **Check and preview** | The JSON has two `answerOption` entries. |
+| 8 | Add a `choice` item (kind `other`) with options `a = Alpha` and `b = Beta`; **Check and preview** | The preview shows a list with Alpha and Beta; the JSON has two `answerOption` entries. A repeated code is refused. |
 | 9 | Restart without `--allow-authoring`, press **Search** after typing | "Authoring is off. Start the server with --allow-authoring." |
 | 10 | Narrow the window to about 390 px | No sideways scrolling. |
 
