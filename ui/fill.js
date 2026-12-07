@@ -10,6 +10,10 @@
  *   suggestionsView(result)         -> view model of a POST /suggest result (T-072d2, F-038)
  *       { kind: 'suggestions' | 'none' | 'insufficient-context', reason, asOf, demo, cards[], suppressed[], gaps[], skipped[] }
  *   suggestionsHtml(vm)             -> escaped HTML for #vcf-suggestions (a DEMO label first on a demo card, one "Open form" button per card)
+ *   prefillView(result)             -> view model of a POST /prefill result (T-072d3, F-039)
+ *       { status: 'ok' | 'insufficient-context', reason, demo, formLine, values, notes, rows[], leftEmpty[] }
+ *   prefillSummaryHtml(vm)          -> escaped HTML: "Prefilled values (please check)" table (item, value, unit, date, age) and a "Not prefilled" list
+ *   rendererOptions(vm)             -> { values, notes } (copies) for VCFRenderer.mount / renderHtml
  *
  * Rules that bind this file: no eval, no inline script, no storage or cookies, only relative "/..." fetches,
  * every string from the server escaped or set with textContent. Fixed page wording avoids the order-like words
@@ -128,6 +132,91 @@
     return h;
   }
 
+  // ---- prefill view (T-072d3, F-039) ----
+  var REASON_WORDS = {
+    'no-code': 'This item has no code, so nothing can be matched.',
+    'no-observation': 'No usable observation with this code was found.',
+    'type-not-prefillable': 'This kind of item is never prefilled.',
+    'value-type-mismatch': 'The stored value is not a plain number.',
+    'unit-mismatch': 'The stored unit differs from the unit of this item (no conversion).',
+    'not-a-whole-number': 'The stored value is not a whole number.',
+    'not-representable': 'The stored value cannot be shown exactly.',
+    'future-dated': 'The stored value is dated after the evaluation date.',
+    'not-accepted-by-form': 'The form did not accept the stored value.',
+    'values-missing': 'The value could not be passed to the form.',
+    'values-unlisted': 'A value without a source was not used.'
+  };
+  function reasonWords(code) { return Object.prototype.hasOwnProperty.call(REASON_WORDS, code) ? REASON_WORDS[code] : 'Reason code: ' + code; }
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  function copyValues(raw) {
+    var out = {};
+    if (isObj(raw)) Object.keys(raw).forEach(function (k) { if (typeof raw[k] === 'string') out[k] = raw[k]; });
+    return out;
+  }
+  function noteOf(id, date, age) {
+    var src = 'Prefilled from Observation ' + (id || '(unknown id)');
+    if (!date || age === '') return src + ', source date missing: please check';
+    return src + ', ' + date + ', ' + age + ' days old: please check';
+  }
+  function formLineOf(form, demo) {
+    if (!isObj(form)) return '';
+    var status = str(form.status);
+    return 'Form ' + str(form.id) + ', version ' + str(form.version) + ', status ' + (status === 'draft' ? 'draft (demo)' : status) + (demo && status !== 'draft' ? ' (demo mode)' : '');
+  }
+
+  function prefillView(result) {
+    var vm = { status: 'insufficient-context', reason: '', demo: false, formLine: '', values: {}, notes: {}, rows: [], leftEmpty: [] };
+    if (!isObj(result)) { vm.reason = 'The answer from the server could not be read.'; return vm; }
+    vm.demo = result.demo === true;
+    vm.formLine = formLineOf(result.form, vm.demo);
+    if (result.status !== 'ok') {
+      vm.reason = result.status === 'insufficient-context' ? (str(result.reason) || 'The data could not be read well enough to prefill.')
+        : 'The server answered in a way this page does not understand.';
+      return vm;
+    }
+    vm.status = 'ok';
+    var raw = copyValues(result.raw), values = {}, seen = {};
+    listOf(result.prefilled, function (e) { return isObj(e) ? e : {}; }).forEach(function (e) {
+      var id = str(e.linkId), src = isObj(e.source) ? e.source : {};
+      if (!id || !has(raw, id) || has(seen, id)) { vm.leftEmpty.push({ linkId: id, text: str(e.text), code: 'values-missing', words: reasonWords('values-missing') }); return; }
+      seen[id] = true;
+      values[id] = raw[id];
+      var date = str(src.date), age = str(src.ageDays);
+      vm.rows.push({ linkId: id, item: str(e.text) || id, value: raw[id], unit: str(e.unit), date: date, ageDays: age, observationId: str(src.observationId) });
+      vm.notes[id] = noteOf(str(src.observationId), date, age);
+    });
+    Object.keys(raw).forEach(function (k) { if (!has(seen, k)) vm.leftEmpty.push({ linkId: k, text: '', code: 'values-unlisted', words: reasonWords('values-unlisted') }); });
+    listOf(result.leftEmpty, function (x) { return isObj(x) ? x : {}; }).forEach(function (x) {
+      var code = str(x.reason);
+      vm.leftEmpty.push({ linkId: str(x.linkId), text: str(x.text), code: code, words: reasonWords(code) });
+    });
+    vm.values = values;
+    return vm;
+  }
+
+  function prefillSummaryHtml(vm) {
+    if (!isObj(vm)) vm = prefillView(null);
+    var h = '<section class="vcf-prefill">';
+    if (vm.formLine) h += '<p class="vcf-formline">' + esc(vm.formLine) + '</p>';
+    if (vm.status !== 'ok') return h + '<p class="vcf-insufficient"><strong>Prefill is not available.</strong> ' + esc(vm.reason) + '</p></section>';
+    if (vm.rows.length) {
+      h += '<h3>Prefilled values (please check)</h3><table><thead><tr><th>Item</th><th>Value</th><th>Unit</th><th>Date</th><th>Age (days)</th></tr></thead><tbody>';
+      h += vm.rows.map(function (r) {
+        return '<tr><td>' + esc(r.item) + '</td><td>' + esc(r.value) + '</td><td>' + esc(r.unit) + '</td><td>' + (r.date ? esc(r.date) : 'source date missing') + '</td><td>' + (r.ageDays !== '' ? esc(r.ageDays) : 'age missing') + '</td></tr>';
+      }).join('') + '</tbody></table>';
+    } else h += '<p class="vcf-none">Nothing was prefilled.</p>';
+    if (vm.leftEmpty.length) {
+      h += '<h3>Not prefilled</h3><ul>' + vm.leftEmpty.map(function (x) { return '<li>' + esc(x.text || x.linkId) + ': ' + esc(x.words) + '</li>'; }).join('') + '</ul>';
+    }
+    return h + '</section>';
+  }
+
+  function rendererOptions(vm) {
+    if (!isObj(vm)) return { values: {}, notes: {} };
+    return { values: copyValues(vm.values), notes: copyValues(vm.notes) };
+  }
+
   function start(doc) { void doc; }
-  return { start: start, parseBundleText: parseBundleText, suggestionsView: suggestionsView, suggestionsHtml: suggestionsHtml };
+  return { start: start, parseBundleText: parseBundleText, suggestionsView: suggestionsView, suggestionsHtml: suggestionsHtml,
+    prefillView: prefillView, prefillSummaryHtml: prefillSummaryHtml, rendererOptions: rendererOptions };
 });
