@@ -1,65 +1,29 @@
-# CHANGES
+# Changes
 
 ## Unreleased
+- Baseline 2026-12-08 (S0.03): `npm test` on main: 9 selftests, 0 failed. Run twice: without a Marketplace clone the real-clone cases are skipped; with `VCC_MARKETPLACE_DIR` set to a clone at commit 7c98b05 all pass (28 artefacts, 41 packages, 51 concepts, 67 package nodes, 175 structural edges).
+- T-043: src/connectome/structural-edges.js (package -> concept and package -> package structural edges, deterministic, 175 on the real Marketplace); registered in scripts/run-tests.js; CONTRACTS.md structural-edge mapping; DECISIONS V-023.
 
-- S0.02 2026-12-08: selftests pass (`llm-check`, `llm-log`, `llm-gate`). Fill page UI-CHECK 1-14 and AI settings steps without a key pass in headless Chromium (scripted, not a human look). T-072e, T-072, T-102 done. T-100a/b and T-101 wait for the owner's real-key run.
-- Tests run 2026-12-08: `npm test` 34/34; builder and mapper UI-CHECK passed (the older "Not run" notes below for T-031, T-033, T-034, T-041, T-051, T-052a/b, T-074, T-091 are superseded).
-- Fix: `/ui/..` and similar paths are a 404 again, not a redirect; only a literal `/` redirects.
-- Fix: two mutation anchors in `src/ui/llm-check.js` matched twice.
-- T-102: every LLM call is logged (prompt and raw reply) to `forms/audit-llm.jsonl` through `POST /authoring/llm-log` (`src/llm-log.js`, append only) before the answer is used; the AI page uses no unlogged answer; `src/release/llm-gate.js` tests that LLM-origin forms and relationships cannot be released without human review; decision F-057. Not run.
-- T-101: "Propose relationships with AI" panel on `/ui/llm.html`: choose a form, the model proposes SNOMED CT trigger codes and a rationale; codes are checked against the demo terminology; each proposal is saved only by its own button as `origin: llm`, `proposed`, no evidence, no reviewer; tests in `src/ui/llm-check.js` including the real store's review gate; decision F-056. Not run.
-- T-100b: "Draft a form with AI" panel on `/ui/llm.html`: choose a demo concept, the model drafts a small form, the existing builder validator checks it, you save it as an `origin: llm`, `draft` form; strict JSON-only reply, model cannot set status/origin/id/author; tests in `src/ui/llm-check.js`; decision F-055. Not run.
-- T-100a: AI settings page (`/ui/llm.html`, `ui/llm.js`): OpenRouter key and model kept in this browser, Test connection, Remove; the page calls OpenRouter directly; only this page gets `connect-src` for openrouter.ai (`LLM_CSP`); `src/ui/llm-check.js`; decision F-010. Not run.
-- T-091: export a released package as a Marketplace-shaped folder (`src/release/export.js`), checked by the vendored VCC-FHIR reader; decision F-054. Not run.
-- Fix: opening the server root (`/`) now redirects to the Fill page instead of "no such route". Not run.
-- T-090: `docs/ARTEFACT-PROPOSAL.md` (proposed `sdc-form` and `form-relationship` types, blockers, a separate-section alternative).
-- T-081: `docs/ANALYTICS-BRIDGE.md` (how both analytics apps import the Bundle; no patch needed); import-gate line in `docs/REUSE-MAP.md` corrected.
-- T-075: `docs/EMR-INTEGRATION.md` (how a FHIR EMR connects, version and SDC caveats, what is not supported).
-- T-074: CDS Hooks wrapper (`GET /cds-services`, `patient-view` -> link cards, no actions); `src/server/cds-hooks.js`, `fixtures/cds/fever-patient-view.json`; decision F-053. Not run.
-- T-051: read-only relationship graph queries (`src/relationships/queries.js`): forms for a concept, concepts for a form, forms with no reviewed relationship, concepts with several forms, duplicates and conflicts; decision F-052. Not run.
-- T-041: append-only audit log for form and package changes (`src/audit.js`, `forms/audit.jsonl`); decision F-051. Not run.
-- T-033: `src/forms/versions.js`: start the next draft version of a released form; diff summary between versions. Not run.
-- T-031: duplicate answer options are refused; the builder page shows a rendered preview. Not run.
-- T-052b: command-line review of a proposed relationship (`src/relationships/review.js`); decision F-050. Not run.
-- T-052a: relationship mapper page (`/ui/mapper.html`): author draft or proposed relationships, filtered list; `src/ui/mapper-check.js`; decision F-049. Not run.
-- T-034: form builder page (`/ui/builder.html`) with concept search, items, units, options, show-when, JSON preview, inline errors and save draft; two authoring-only routes; `src/ui/builder-check.js`; decision F-048. Not run.
-- Test run and fixes: all 23 modules pass; Fill page no longer scrolls sideways on narrow screens; test and browser-script corrections; `docs/API.md` notes 400 `bad-option` for a malformed `subject`.
-- T-082: DM2 demonstrator: proposed relationship `dm2-hba1c`, committed Observations file, DM2 end-to-end section in `src/bridge/roundtrip.js`, `docs/DM2-WALKTHROUGH.md`, UI-CHECK step 8; decision F-047. Selftest written but not run.
-- T-080b: cohort app round trip: `vendor/cohort-app/observation-case.snippet.js` (inline Observation mapping + helpers, commit `7533914`), `scripts/vendor-copy.js` knows the cohort repo, `src/bridge/roundtrip.js` checks cohort rows equal the case app's and helpers are identical; case snippet range widened to include `safeJson`; decision F-046. Selftest written but not run in the authoring session.
-- T-080a: analytics bridge round trip (`src/bridge/roundtrip.js`, added to `npm test`): starter forms (HbA1c, blood pressure, temperature) filled -> extracted -> merged into synthetic records -> the case app's real `import-core.js` and `mapResource` (vendored unchanged) -> table rows checked (patient, LOINC code and system, value, UCUM unit, date); `vendor/case-app/map-resource.snippet.js` (line-range snippet, `scripts/vendor-copy.js` extended, PROVENANCE adds `sourceLines`/`fullSourceSha256`); REUSE-MAP Q1 decided; decision F-045. Selftest written but not run in the authoring session.
-- T-073b: `POST /extract` in the HTTP API (`src/server/app.js`; read-only, form checked before the body, refusals are 422 with the runtime's code), `/prefill` now also returns `patientId`; Fill page (`ui/fill.js`) shows a **Download Observations (local file)** link after a response is built (stale answers dropped, message and no link when the file names no patient); `src/server/app.js` selftest block 1c3, `src/ui/ui-check.js` section 9 (6 mutations); `docs/API.md`, `docs/EXTRACT.md`, `docs/UI-CHECK.md` steps 13-14; Playwright script allows `/extract`; decision F-044. Selftests written but not run in the authoring session.
-- T-073a: extract (`src/runtime/extract.js`): completed QuestionnaireResponse -> collection Bundle of Observations (LOINC `coding[0]`, top-level UCUM `valueQuantity`, `effectiveDateTime` = `authored`, blood pressure as two Observations, deterministic ids, `subject` option when the response has none), named refusals and per-item skip reasons, `checkExtracted`, CLI; `docs/EXTRACT.md`; added to `npm test`; decision F-043. Selftest written but not run in the authoring session; route and Fill page download are T-073b.
-- T-072e (script): optional `scripts/ui-check-fill.js` (Playwright, not in `npm test`): starts the server with `--demo --port 0`, automates UI-CHECK Fill steps 1-7 and 9-12 in a real browser (DEMO card, open form, submit 38.5, `data:` download, suppressed case, empty case, bad file sends nothing, same-origin requests only, 390 px width, unreachable server), prints a result row; `docs/UI-CHECK.md` "Scripted run" section. Not run in the authoring session; T-072e still needs the browser check.
-- T-072e (partial): proposed demo relationship `relationships/drafts/fever-temperature.json` (+ `relationships/audit.jsonl`), `docs/UI-CHECK.md` Fill page section; browser check not yet done; decision F-042.
-- T-072d5: Fill page wiring part 2 (`ui/fill.js`): "Open form" -> `POST /prefill` + `GET /forms/:id/questionnaire` -> prefill summary + `VCFRenderer.mount` with values, notes and `onResponse`; errors shown as the server's message or a fixed sentence, renderer refusals shown with their code and no half-built form, stale answers dropped; `src/ui/ui-check.js` section 8 (real server, recording renderer, 9 mutations); decision F-041. Selftest written but not run in the authoring session.
-- T-072d4: Fill page wiring part 1 (`ui/fill.js`): `createFillApp` (choose a file -> `POST /suggest` -> suggestions; only the server's `error.message` shown; stale-response guard; a new file clears everything; "Open form" calls `onOpen`), browser entry `start(doc)` started by one guarded line; `src/ui/ui-check.js` section 7 (real server on a temp root with a proposed Fever relationship, fake `doc`, real `fetch`, 8 mutations); decision F-040. Selftest written but not run in the authoring session.
-- T-072d3: Fill page prefill view (`ui/fill.js`): `prefillView`, `prefillSummaryHtml`, `rendererOptions` (every prefilled value with its date and age, nine reasons in plain words, unknown reasons shown, empty form on an unusable answer); `src/ui/ui-check.js` section 6 (real prefill for 21 bundle x form cases, hand-built cases, hostile strings, wording check, 10 mutations); decision F-039. Selftest written but not run in the authoring session.
-- T-072d2: Fill page suggestions view (`ui/fill.js`): `parseBundleText` (size in bytes, six refusal codes), `suggestionsView` (`suggestions` / `none` / `insufficient-context`, suppressed, gaps, skipped) and `suggestionsHtml` (escaped, DEMO label first, one Open form button per card); `src/ui/ui-check.js` section 5 (six fixtures through the real runtime, hand-built results, hostile strings, order-like wording check, 12 mutations); decision F-038. Selftest written but not run in the authoring session.
-- T-072d1: Fill page shell: `ui/fill.html` (banner, file picker, four containers, exactly two scripts) and a placeholder `ui/fill.js` (`VCFFill.start` no-op); static guard and smoke test in `src/ui/ui-check.js` (13 rules, 23 deliberate violations), added to `npm test`; `docs/API.md`; decision F-037.
-- T-072c: `GET /ui/<name>` in the HTTP API (`src/server/app.js`): fixed allowlist (`fill.html`, `renderer.js`, `fill.js`), GET only, no traversal or listing, strict CSP (`default-src 'none'; script-src 'self'; connect-src 'self'; ...`), `nosniff`, `no-store`; new `uiDir` option; self-test section 1e and 15 deliberate mutations; `docs/API.md`; decision F-036.
-- T-072b: renderer initial values and notes (`ui/renderer.js`): `renderHtml`/`mount` accept `values` (initial control values, editable) and `notes` (escaped text under the label, `.vcf-note`); strict checks (`unknown-link-id`, `not-a-question`, `bad-values`, `bad-notes`, `bad-initial-value`); no options = byte-identical output; `ui/preview.html` regenerated; tests in `src/render/render-check.js`; decision F-032 addendum.
-- T-072a: `POST /prefill?formId=ID` in the HTTP API (`src/server/app.js`): simple prefill (T-071) of one form from a posted Bundle, source date and age on every value, in-progress response, read-only; shared `pickForm` helper; `docs/API.md`, `docs/PREFILL.md`.
-- T-071: simple prefill (`src/runtime/prefill.js`): copy the latest Observation value into form items with the same code (decimal/integer/quantity, exact unit match, no conversion); returns what was filled with its source and age, every item left empty with a reason, renderer input and an in-progress QuestionnaireResponse; fixture `fixtures/prefill/dm2-with-hba1c.json`; `docs/PREFILL.md`; added to `npm test`.
-- T-070: read-only HTTP API (`src/server/app.js`): `GET /health`, `/forms`, `/forms/:id/questionnaire`, `/relationships`, `POST /suggest`; `--demo`; authoring routes (draft forms, proposed relationships) only with `--allow-authoring` on a loopback host; no review/promote/release route; Host/Origin/content-type/size guards; no CORS; `docs/API.md`; added to `npm test`.
-- T-036: form renderer (`ui/renderer.js`): preview and fill the starter forms, `enableWhen`, build and validate a QuestionnaireResponse; self-contained `ui/preview.html` (no network, enforced by CSP) generated by `scripts/build-preview.js`; tests in `src/render/render-check.js`.
-- T-035: renderer decision F-009: minimal in-house renderer for the v1 item subset; LHC-Forms compared, licence text not confirmed.
-- T-064: runtime safety tests (`src/runtime/safety.js`): retired never fires, draft/proposed only in labelled demo mode, inputs never mutated and never aliased by the output; added to `npm test`.
-- T-063: suggestion wording in `src/runtime/explain.js` ("consider / available"), golden file `fixtures/golden/explain.json`, order-like word check.
-- T-062: suggestion runtime (`src/runtime/suggest.js`): reviewed relationships + resolved context -> `vcf/suggestion/1`, with `suppressed`, `gaps` and `skipped` explanations; three-valued `when` evaluation; docs.
-- T-061: context resolver (`src/runtime/context.js`): Bundle -> active conditions (SNOMED triggers), latest value per concept, existing QuestionnaireResponses, with an `excluded` list; `docs/FHIR-VERSIONS.md`.
-- T-060: six synthetic FHIR R4 test bundles (`fixtures/bundles/`) with a manifest, and a strict Bundle structure check (`src/runtime/bundle-check.js`).
-- T-053: package release (`src/release/package.js`): forms + reviewed relationships released together as an immutable, checksummed package; proposed relationships and unreleased forms block it.
-- T-050: relationship authoring (`src/relationships/store.js`): create proposed, update, promote to reviewed (immutable files), retire, revise, release gate, append-only audit.
-- T-040: form store (`src/forms/store.js`): drafts, immutable released versions, refuse overwrite, tamper verification.
-- T-032: starter forms (body temperature, HbA1c, blood pressure) built via the builder and stored as drafts in `forms/drafts/` (`src/forms/starters.js`).
-- T-030: deterministic form builder (`src/forms/builder.js`): concept-bound items, units, choice options, enableWhen, group; output validated by T-011.
-- T-021: trigger normaliser (`src/terminology/triggers.js`): Condition -> SNOMED trigger set, else insufficient context.
-- T-020: terminology lookup/search over demo subsets (SNOMED CT, LOINC, RxNorm) and a licensed-RF2 loader (`src/terminology/`). Demo codes unverified.
-- F-023: diagnosis is coded in SNOMED CT; ICD-10 removed from the supported systems, item rule, fixtures, examples, schemas and docs.
-- T-013: closed `when` grammar validator (`src/relationships/when.js`) including `form-completed`; wired into the relationship contract; docs.
-- T-012: relationship and suggestion contracts and validators (`src/relationships/schema.js`), generated schemas, examples, docs. `schema.js` now exports a small shared `kit`.
-- T-011: Questionnaire validator, SDC notes, item-kind mapping, questionnaire fixtures.
-- T-010: concept/form/package contracts, validators, checksum, generated JSON Schemas, examples, `docs/CONTRACTS.md`.
-- T-003: vendored `import-core.js` with provenance; vendor copy/verify scripts; verify selftest in `npm test`.
-- T-002: `docs/REUSE-MAP.md` (reuse decisions, importer input shape, open questions Q1-Q5).
-- T-001: repo scaffold (package.json, folders, README, NOTICE, DECISIONS, test runner).
+- Deploy stub (V-022, outside the task order): src/server/app.js (/health + ui/), ui/index.html, `npm start`, docs/DEPLOY-RENDER.md. T-070 still open.
+
+- T-042: src/marketplace/package-nodes.js (package nodes with verified source checksums + readCloneCommit); registered in scripts/run-tests.js; CONTRACTS.md package-node source note; DECISIONS V-021.
+
+- T-041b: src/marketplace/ccis.js; schema.js package types + dotted package keys; CONTRACTS.md; regenerated docs/schemas/; coverage doc gains a CCIS section; scripts updated.
+
+- T-041: src/marketplace/concepts.js, scripts/gen-concept-coverage.js, docs/MARKETPLACE-CONCEPT-COVERAGE.md; registered in scripts/run-tests.js; PLAN adds T-041b.
+
+- T-040: src/marketplace/reader.js (verified Marketplace reader, local clone or HTTP); registered in scripts/run-tests.js; removed src/marketplace/.gitkeep.
+
+- T-004: PLAN.md revised (visual Connectome explorer, Update-from-Marketplace, Reviewed-only / Show-all filter, fast-track order); DECISIONS.md V-014 to V-017.
+
+- T-012: src/signals/rule-schema.js (signal-rule/1, signal/1, condition grammar, wording check), 2 JSON schemas, 2 examples, CONTRACTS.md sections 5-6.
+
+- T-011: edge class rules in schema.js (type, origin, reviewer, evidence, context); CONTRACTS.md updated.
+
+- T-010: src/connectome/schema.js (contracts + validator), scripts/gen-schemas.js, docs/CONTRACTS.md, docs/schemas/, docs/examples/.
+
+- T-003: vendor/ (lab-ranges.js, import-core.js, patient-graph-view.js from case app 07b64c6), vendor/PROVENANCE.json, vendor/verify.js, scripts/vendor-copy.js.
+
+- T-002: docs/REUSE-MAP.md (what to reuse from the three analytics repos).
+
+- T-001: repo scaffold (package.json, test runner, folders, README, NOTICE, DECISIONS, ignore/attributes files).
