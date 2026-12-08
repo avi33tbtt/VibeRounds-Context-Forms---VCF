@@ -10,9 +10,9 @@ Decision key: **COPY** = copy into `vendor/` (T-003) with provenance. **ADAPT** 
 | Repo | Commit read |
 | --- | --- |
 | VCC-FHIR: https://github.com/avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR | `f8448fcbd193cc2959c390944b6f0dc813c1cebf` |
-| Case app: https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App | `07b64c65fbf597dc3c169c7aac3f61d0ca391e3e` |
+| Case app: https://github.com/avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App | `0e569a3583076780a97e4285c6f6329d71491538` |
 | Cohort app: https://github.com/avi33tbtt/VibeRounds-Clinical-Analytics-App | `7533914d0cb33e2e4125653257c15aa42a1bb148` |
-| EMR Enhancer: https://github.com/avi33tbtt/Vibe-Rounds---EMR-Enhancer-App | `7fa41d5bf61bfec98c4b5321ea78e0b88103a29d` |
+| EMR Enhancer: https://github.com/avi33tbtt/Vibe-Rounds---EMR-Enhancer-App | `e7ef5b38a8be08759c767269bce263b2bc39c800` |
 | CCIS: https://github.com/avi33tbtt/Vibe-Rounds---CCIS | `ccd34f0246d78b9c29ac47b78e220edfe6bb6b44` |
 | Studio: https://github.com/avi33tbtt/Vibe-Rounds---Clinical-Intelligence-Studio | `c5b7ef35296836a5770675fef6ef636a788828ad` |
 
@@ -78,7 +78,7 @@ Every code above stays "unverified" until T-020 checks it against its source.
 
 ## 3. File-by-file decisions
 
-### 3a. Case app (`VibeRounds-Case-Based-Clinical-Analytics-App`, `07b64c6`)
+### 3a. Case app (`VibeRounds-Case-Based-Clinical-Analytics-App`, `0e569a3`)
 
 | File | Lines | What it does | Decision | Notes |
 | --- | --- | --- | --- | --- |
@@ -113,7 +113,7 @@ Every code above stays "unverified" until T-020 checks it against its source.
 | `docs/CONTRACTS.md`, `docs/schemas/*.json` | n/a | Contract and JSON Schema layout with generator `scripts/gen-schemas.js`. | **REFERENCE** (T-010) | Same documentation pattern. |
 | Everything else (connectome, structural edges, package nodes, server stub) | n/a | VCC-specific graph. | **SKIP** | |
 
-### 3d. EMR Enhancer (`Vibe-Rounds---EMR-Enhancer-App`, `7fa41d5`) — read-only reference
+### 3d. EMR Enhancer (`Vibe-Rounds---EMR-Enhancer-App`, `e7ef5b3`) — read-only reference
 
 | File | Lines | What it does | Decision | Notes |
 | --- | --- | --- | --- | --- |

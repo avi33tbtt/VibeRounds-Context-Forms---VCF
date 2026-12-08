@@ -14,7 +14,7 @@
 
 ## Part 2: case analytics app
 
-Repo `VibeRounds-Case-Based-Clinical-Analytics-App` (read at commit `07b64c6`). It needs Node 18+ and PostgreSQL; see its README for `.env` (`DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `IMPORT_PASSWORD`). Use a throwaway database.
+Repo `VibeRounds-Case-Based-Clinical-Analytics-App` (read at commit `0e569a3`). It needs Node 18+ and PostgreSQL; see its README for `.env` (`DATABASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `IMPORT_PASSWORD`). Use a throwaway database.
 
 1. `npm ci`, `npm start`, open `http://localhost:3056` and sign in.
 2. **Import data** tab: tick the data-use confirmation, set batch name `vcf_dm2`, enter the import password.

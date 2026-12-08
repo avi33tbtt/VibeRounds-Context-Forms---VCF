@@ -6,7 +6,7 @@
       "path": "vendor/case-app/import-core.js",
       "repo": "avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App",
       "sourcePath": "import-core.js",
-      "commit": "07b64c65fbf597dc3c169c7aac3f61d0ca391e3e",
+      "commit": "0e569a3583076780a97e4285c6f6329d71491538",
       "sourceSha256": "f57c470f33124ae2f13fcce11c42cc389d4815a81d024fe7309c2a4e23b6eca8",
       "vendoredSha256": "c1d3080426972dad8ba2e898d091868ec78237902beeb592c4a02c9cfe8128ba",
       "bytes": 20559,
@@ -16,7 +16,7 @@
       "path": "vendor/case-app/map-resource.snippet.js",
       "repo": "avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App",
       "sourcePath": "server.js",
-      "commit": "07b64c65fbf597dc3c169c7aac3f61d0ca391e3e",
+      "commit": "0e569a3583076780a97e4285c6f6329d71491538",
       "sourceSha256": "3addfa5c0eae63faa70d438c3f3d958bafc6bc846027044169d6f838e3514f28",
       "sourceLines": [
         [

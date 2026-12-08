@@ -22,7 +22,7 @@
 
 - T-010: src/connectome/schema.js (contracts + validator), scripts/gen-schemas.js, docs/CONTRACTS.md, docs/schemas/, docs/examples/.
 
-- T-003: vendor/ (lab-ranges.js, import-core.js, patient-graph-view.js from case app 07b64c6), vendor/PROVENANCE.json, vendor/verify.js, scripts/vendor-copy.js.
+- T-003: vendor/ (lab-ranges.js, import-core.js, patient-graph-view.js from case app 0e569a3), vendor/PROVENANCE.json, vendor/verify.js, scripts/vendor-copy.js.
 
 - T-002: docs/REUSE-MAP.md (what to reuse from the three analytics repos).
 

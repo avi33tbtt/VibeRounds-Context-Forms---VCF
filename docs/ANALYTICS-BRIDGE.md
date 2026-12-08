@@ -2,7 +2,7 @@
 
 > **PROTOTYPE. Synthetic data only. Not for clinical use.**
 
-How the two sibling analytics apps consume the Bundle that VCF extracts ([`EXTRACT.md`](EXTRACT.md)). Read from their source on 2026-12-08: case app `07b64c6`, cohort app `7533914`. Neither app was started and no database import was run; no sibling repo was changed.
+How the two sibling analytics apps consume the Bundle that VCF extracts ([`EXTRACT.md`](EXTRACT.md)). Read from their source on 2026-12-08: case app `0e569a3`, cohort app `7533914`. Neither app was started and no database import was run; no sibling repo was changed.
 
 ## What VCF hands over
 
