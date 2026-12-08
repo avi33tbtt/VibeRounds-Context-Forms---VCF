@@ -65,7 +65,7 @@ Step 8 uses the proposed demo relationship `relationships/drafts/dm2-hba1c.json`
 
 | Date | Browser | By | Steps passed | Notes |
 | --- | --- | --- | --- | --- |
-| (not run yet) | | | | |
+| 2026-12-08 | Chromium (headless, Playwright) | Claude | 1-10 | Step 7 used SNOMED CT as the system with made-up codes. At step 9 the error list from step 8 stays on screen. |
 
 ## Relationship mapper (T-052)
 
@@ -93,7 +93,7 @@ Do not review the demo relationships in the repo: they are meant to stay `propos
 
 | Date | Browser | By | Steps passed | Notes |
 | --- | --- | --- | --- | --- |
-| (not run yet) | | | | |
+| 2026-12-08 | Chromium (headless, Playwright) | Claude | 1-10 | Run in a scratch folder. |
 
 ## AI settings (T-100a)
 

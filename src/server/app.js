@@ -172,7 +172,7 @@ function route(method, segs, ctx) {
   const { root, demo, allowAuthoring } = ctx;
   const [a, b, c] = segs, n = segs.length;
 
-  if (n === 1 && a === '') return { allow: ['GET'], run: async () => ({ status: 302, body: { see: '/ui/fill.html', notice: NOTICE }, headers: { Location: '/ui/fill.html' } }) };
+  if (n === 1 && a === '' && ctx.rawPath === '/') return { allow: ['GET'], run: async () => ({ status: 302, body: { see: '/ui/fill.html', notice: NOTICE }, headers: { Location: '/ui/fill.html' } }) };
 
   if (n === 1 && a === 'health') return { allow: ['GET'], run: async () => {
     const f = loadForms(root, demo), r = loadRelationships(root, demo);
@@ -341,7 +341,7 @@ function createServer(options) {
       const url = new URL(req.url, 'http://localhost');
       let segs;
       try { segs = url.pathname.split('/').slice(1).map(decodeURIComponent); } catch (e) { throw new ApiError(400, 'bad-url', 'bad percent-encoding in the path'); }
-      const r = route(req.method, segs, ctx);
+      const r = route(req.method, segs, { ...ctx, rawPath: req.url.split('?')[0] });
       if (!r) throw new ApiError(404, 'not-found', 'no such route');
       if (!r.allow.includes(req.method)) { send(res, 405, { error: { code: 'method-not-allowed', message: `use ${r.allow.join(' or ')}` } }, { Allow: r.allow.join(', ') }); return; }
       if (r.authoring && req.headers.origin !== undefined) {   // a browser page on another origin must not drive the authoring routes

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Tests run 2026-12-08: `npm test` 34/34; builder and mapper UI-CHECK passed (the older "Not run" notes below for T-031, T-033, T-034, T-041, T-051, T-052a/b, T-074, T-091 are superseded).
+- Fix: `/ui/..` and similar paths are a 404 again, not a redirect; only a literal `/` redirects.
+- Fix: two mutation anchors in `src/ui/llm-check.js` matched twice.
 - T-102: every LLM call is logged (prompt and raw reply) to `forms/audit-llm.jsonl` through `POST /authoring/llm-log` (`src/llm-log.js`, append only) before the answer is used; the AI page uses no unlogged answer; `src/release/llm-gate.js` tests that LLM-origin forms and relationships cannot be released without human review; decision F-057. Not run.
 - T-101: "Propose relationships with AI" panel on `/ui/llm.html`: choose a form, the model proposes SNOMED CT trigger codes and a rationale; codes are checked against the demo terminology; each proposal is saved only by its own button as `origin: llm`, `proposed`, no evidence, no reviewer; tests in `src/ui/llm-check.js` including the real store's review gate; decision F-056. Not run.
 - T-100b: "Draft a form with AI" panel on `/ui/llm.html`: choose a demo concept, the model drafts a small form, the existing builder validator checks it, you save it as an `origin: llm`, `draft` form; strict JSON-only reply, model cannot set status/origin/id/author; tests in `src/ui/llm-check.js`; decision F-055. Not run.

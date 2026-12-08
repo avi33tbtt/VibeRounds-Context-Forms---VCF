@@ -535,9 +535,9 @@ async function selftest() {
   for (const [label, from, to] of muts) await mustFail(label, src.replace(once(src, from), () => to));
   const dmuts = [
     ['origin llm not set', "origin: 'llm',\n      source:", "source:"],
-    ['prose around the JSON accepted', "if (s.charAt(0) !== '{' || s.charAt(s.length - 1) !== '}') return", "if (false) return"],
+    ['prose around the JSON accepted', "if (s.charAt(0) !== '{' || s.charAt(s.length - 1) !== '}') return bad('not-json-only', 'The model answer was not a single JSON object, so nothing was used.');\n    var o;\n    try { o = JSON.parse(s); } catch (e) { return bad('bad-json', 'The model answer was not valid JSON, so nothing was used.'); }\n    if (!o || typeof o !== 'object' || Array.isArray(o) || !Array.isArray(o.items)", "if (false) return bad('not-json-only', 'The model answer was not a single JSON object, so nothing was used.');\n    var o;\n    try { o = JSON.parse(s); } catch (e) { return bad('bad-json', 'The model answer was not valid JSON, so nothing was used.'); }\n    if (!o || typeof o !== 'object' || Array.isArray(o) || !Array.isArray(o.items)"],
     ['a non-llm form is accepted', "if (j.form.origin !== 'llm' || j.form.status !== 'draft') return", "if (false) return"],
-    ['no author needed', "if (!trim(opt.createdBy)) return", "if (false) return"],
+    ['no author needed', "if (!trim(opt.createdBy)) return Promise.resolve(bad('created-by-required', 'Enter your name first: a draft", "if (false) return Promise.resolve(bad('created-by-required', 'Enter your name first: a draft"],
     ['a stale draft answer is shown', "if (mine !== dtoken) return;   // a newer draft click wins", "// stale guard off"],
     ['any form can be saved', "form.origin !== 'llm' || form.status !== 'draft') return Promise.resolve(bad('not-a-draft'", "false) return Promise.resolve(bad('not-a-draft'"],
     ['the model may set the status', "id: slug(concept.display), title: title,", "id: slug(concept.display), status: draft.status, title: title,"]
