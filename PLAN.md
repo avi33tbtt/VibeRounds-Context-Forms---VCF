@@ -410,3 +410,8 @@ Rationale: this reaches "record fever → suggest temperature form → capture �
 - `run tests`: run `npm test`, report, no new work
 - `split T-0xx`: break a task into smaller pieces
 - `status`: summarise ticked/unticked per phase
+
+---
+
+## FHIR EMR plan (added 2026-12-08)
+A FHIR R4 EMR is planned beside this work (repo https://github.com/avi33tbtt/Vibe-Rounds---EMR). See [`FHIR_EMR_INTEGRATION.md`](FHIR_EMR_INTEGRATION.md). It does not change the task order in this file.
