@@ -281,6 +281,148 @@ async function draftSuite(L) {
   release(); await g1; assert.strictEqual(JSON.parse(doc.els['d-preview'].textContent).questionnaire.title, 'SECOND', 'a stale draft answer is dropped');
 }
 
+// ---- T-101: propose relationships (real terminology, real relationship store behind a fake server; the model is a fake)
+const TERM = require('../terminology');
+const RS = require('../relationships/store');
+const FEVER = 'http://snomed.info/sct|386661006', DM2 = 'http://snomed.info/sct|44054006';
+const FORM = { id: 'body-temperature', title: 'Body temperature', version: 1, status: 'draft', contextConcepts: ['http://loinc.org|8310-5'] };
+const GOODP = { proposals: [{ trigger: [{ code: '386661006', display: 'Fever' }], rationale: 'A recorded fever may make a temperature reading worth considering.' }] };
+function prouter(orReplies, root, over) {   // OpenRouter = fake; /authoring/concepts = the real demo terminology; /authoring/relationships = the real store; /forms = a fixed list
+  let or = 0; const o = over || {};
+  return fakeFetch((n, url, init) => {
+    if (url === 'https://openrouter.ai/api/v1/chat/completions') { const i = or++; return typeof orReplies === 'function' ? orReplies(i, init) : orReplies; }
+    if (url === '/forms') return o.forms ? o.forms() : { status: 200, body: JSON.stringify({ forms: [FORM] }) };
+    if (url.startsWith('/authoring/concepts')) {
+      if (o.concepts) return o.concepts(url);
+      const q = decodeURIComponent(url.split('q=')[1] || ''); return { status: 200, body: JSON.stringify({ concepts: TERM.demo().search(q) }) };
+    }
+    if (url === '/authoring/relationships') {
+      if (o.post) return o.post(init);
+      try { const rel = RS.createRelationship(JSON.parse(init.body), { root, now: () => '2026-12-08T10:00:00.000Z' }); return { status: 201, body: JSON.stringify({ saved: 'relationships/drafts/' + rel.id + '.json', relationship: rel }) }; }
+      catch (e) { if (e instanceof RS.RelationshipError) return { status: ['draft-exists', 'version-not-newer'].includes(e.code) ? 409 : 422, body: JSON.stringify({ error: { code: e.code, message: e.message, errors: e.errors } }) }; throw e; }
+    }
+    throw new Error('unexpected url ' + url);
+  });
+}
+const rep = o => reply(o);
+const orCalls = f => f.calls.filter(c => c.url.startsWith('https://')).length;
+const posts = f => f.calls.filter(c => c.url === '/authoring/relationships').length;
+
+async function proposeSuite(L) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-llm-rel-'));
+  try {
+    // prompt
+    const msgs = L.buildProposeMessages(FORM);
+    assert.deepStrictEqual(msgs.map(m => m.role), ['system', 'user']);
+    assert.ok(msgs[1].content.includes('body-temperature') && msgs[1].content.includes('Body temperature') && msgs[1].content.includes('8310-5'));
+    assert.ok(!/Patient|Bundle/.test(JSON.stringify(msgs)) && /nothing else/i.test(msgs[0].content) && /evidence/.test(msgs[0].content) && /never give an instruction/.test(msgs[0].content));
+    assert.ok(!JSON.stringify(L.buildProposeMessages({ id: 'x', title: 'X', version: 1, contextConcepts: [5, null, 'a|b'] })).includes('null'), 'odd context entries are dropped');
+
+    // reply parsing: one JSON object, nothing around it, every proposal well formed
+    let p = L.parseProposalReply(JSON.stringify(GOODP)); assert.deepStrictEqual([p.ok, p.proposals.length, p.proposals[0].codes], [true, 1, ['386661006']]);
+    assert.strictEqual(L.parseProposalReply('```json\n' + JSON.stringify(GOODP) + '\n```').ok, true, 'one fenced block is tolerated');
+    const prop = (trigger, rationale) => ({ proposals: [{ trigger, rationale }] });
+    const t1 = [{ code: '386661006' }];
+    for (const [label, t, code] of [
+      ['prose around', 'Here: ' + JSON.stringify(GOODP), 'not-json-only'], ['empty', '  ', 'empty-answer'], ['array', '[1]', 'not-json-only'], ['broken', '{"proposals": [}', 'bad-json'],
+      ['no proposals', '{}', 'no-proposals'], ['empty list', '{"proposals":[]}', 'no-proposals'], ['six proposals', JSON.stringify({ proposals: Array(6).fill(GOODP.proposals[0]) }), 'too-many-proposals'],
+      ['not objects', '{"proposals":[1]}', 'bad-proposal'], ['no trigger', JSON.stringify(prop(undefined, 'r')), 'bad-proposal'], ['empty trigger', JSON.stringify(prop([], 'r')), 'bad-proposal'],
+      ['four triggers', JSON.stringify(prop([1, 2, 3, 4].map(n => ({ code: '38666100' + n })), 'r')), 'bad-proposal'], ['code not digits', JSON.stringify(prop([{ code: 'fever' }], 'r')), 'bad-proposal'],
+      ['code is a number', JSON.stringify(prop([{ code: 386661006 }], 'r')), 'bad-proposal'], ['icd code', JSON.stringify(prop([{ code: 'R50.9' }], 'r')), 'bad-proposal'],
+      ['no rationale', JSON.stringify(prop(t1)), 'bad-proposal'], ['blank rationale', JSON.stringify(prop(t1, '   ')), 'bad-proposal'], ['one bad among good', JSON.stringify({ proposals: [GOODP.proposals[0], { trigger: [], rationale: 'r' }] }), 'bad-proposal']
+    ]) { p = L.parseProposalReply(t); assert.deepStrictEqual([label, p.ok, p.ok ? '' : p.error.code], [label, false, code]); }
+    p = L.parseProposalReply(JSON.stringify(prop([{ code: ' 386661006 ' }, { code: '386661006' }], 'x'.repeat(2000)))); assert.deepStrictEqual([p.proposals[0].codes, p.proposals[0].rationale.length], [['386661006'], 900], 'codes trimmed and de-duplicated; rationale capped');
+
+    // the spec: only codes and a rationale come from the model
+    const smuggle = { proposals: [{ trigger: [{ code: '386661006', display: 'NOT FEVER' }], rationale: 'May be worth considering.', status: 'reviewed', origin: 'human', reviewedBy: 'Dr X', evidence: [{ type: 'guideline', ref: 'made up' }], id: 'evil', context: { setting: 'icu' }, checksum: 'sha256:x', type: 'next-form', when: { all: [] } }] };
+    let f = prouter(rep(smuggle), root); let r = await L.proposeRelationships({ fetch: f, settings: S, form: FORM, createdBy: 'Tester' });
+    assert.strictEqual(r.ok, true, JSON.stringify(r)); assert.strictEqual(r.items.length, 1); const sp = r.items[0].spec;
+    assert.deepStrictEqual([sp.status, sp.origin, sp.type, sp.evidence, sp.context, sp.createdBy], ['proposed', 'llm', 'suggests-form', [], {}, 'Tester']);
+    assert.ok(!('reviewedBy' in sp) && !('checksum' in sp) && !('when' in sp.trigger) && sp.id !== 'evil' && /^llm-body-temperature-/.test(sp.id), 'smuggled status, reviewer, evidence, id, context, type and when are ignored');
+    assert.deepStrictEqual(sp.trigger.anyOf, [FEVER]); assert.deepStrictEqual(sp.form, { id: 'body-temperature', version: 1 });
+    assert.ok(r.items[0].concepts[0].display === 'Fever' && !JSON.stringify(sp).includes('NOT FEVER'), "the model's own display is never used");
+    assert.ok(sp.rationale.startsWith('LLM proposal, not reviewed: ') && sp.provenance.source.includes(MODEL) && /^[a-z0-9][a-z0-9-]{0,63}$/.test(sp.id));
+    assert.strictEqual(posts(f), 0, 'proposing saves nothing'); assert.strictEqual(RS.listDrafts({ root }).length, 0);
+    const long = L.makeProposalSpec('r', [{ system: 'http://snomed.info/sct', code: '1', display: 'D'.repeat(200) }], { id: 'f'.repeat(64), version: 3 }, 'T', MODEL); assert.ok(/^[a-z0-9][a-z0-9-]{0,63}$/.test(long.id), 'a long form id and display still give a valid id');
+
+    // unknown codes are dropped, never guessed; the rest is kept
+    f = prouter(rep({ proposals: [{ trigger: [{ code: '999999999' }], rationale: 'Made up concept.' }, GOODP.proposals[0], { trigger: [{ code: '386661006' }, { code: '888888888' }], rationale: 'One real, one not.' }] }), root);
+    r = await L.proposeRelationships({ fetch: f, settings: S, form: FORM, createdBy: 'T' });
+    assert.deepStrictEqual([r.ok, r.items.length, r.refused.length], [true, 1, 2]); assert.ok(/999999999/.test(r.refused[0].message) && /888888888/.test(r.refused[1].message), 'each dropped proposal says which code');
+    f = prouter(rep({ proposals: [{ trigger: [{ code: '999999999' }], rationale: 'x' }] }), root); r = await L.proposeRelationships({ fetch: f, settings: S, form: FORM, createdBy: 'T' }); assert.deepStrictEqual([r.ok, r.items.length, r.refused.length], [true, 0, 1]);
+    f = prouter(rep({ proposals: [GOODP.proposals[0], GOODP.proposals[0]] }), root); r = await L.proposeRelationships({ fetch: f, settings: S, form: FORM, createdBy: 'T' }); assert.deepStrictEqual([r.items.length, r.refused.length], [1, 1], 'a repeated proposal is dropped');
+    f = prouter(rep(GOODP), root, { concepts: () => ({ status: 200, body: JSON.stringify({ concepts: [{ system: 'http://loinc.org', code: '386661006', display: 'Wrong system' }, { system: 'http://snomed.info/sct', code: '1111', display: 'Wrong code' }] }) }) });
+    r = await L.proposeRelationships({ fetch: f, settings: S, form: FORM, createdBy: 'T' }); assert.strictEqual(r.items.length, 0, 'only an exact SNOMED CT match counts');
+
+    // stops before any request, and each failure
+    f = prouter(rep(GOODP), root);
+    for (const [o, code] of [[{ form: null, createdBy: 'T' }, 'no-form'], [{ form: { id: 'Bad Id', title: 'x', version: 1 }, createdBy: 'T' }, 'no-form'], [{ form: Object.assign({}, FORM, { version: 0 }), createdBy: 'T' }, 'no-form'], [{ form: FORM, createdBy: ' ' }, 'created-by-required']]) {
+      r = await L.proposeRelationships(Object.assign({ fetch: f, settings: S }, o)); assert.deepStrictEqual([r.ok, r.error.code], [false, code]);
+    }
+    assert.strictEqual(f.calls.length, 0, 'nothing is sent without a form and a named author');
+    f = prouter(rep(GOODP), root); r = await L.proposeRelationships({ fetch: f, settings: { apiKey: '', model: MODEL }, form: FORM, createdBy: 'T' }); assert.deepStrictEqual([r.error.code, f.calls.length], ['no-key', 0]);
+    f = prouter({ status: 401, body: '{}' }, root); r = await L.proposeRelationships({ fetch: f, settings: S, form: FORM, createdBy: 'T' }); assert.deepStrictEqual([r.error.code, f.calls.length], ['http-401', 1], 'no lookup after a model error');
+    f = prouter(rep('Sure! ' + JSON.stringify(GOODP)), root); r = await L.proposeRelationships({ fetch: f, settings: S, form: FORM, createdBy: 'T' }); assert.deepStrictEqual([r.error.code, f.calls.length], ['not-json-only', 1], 'an unusable answer is not even looked up');
+    r = await L.proposeRelationships({ fetch: prouter(rep(GOODP), root, { concepts: () => ({ status: 404, body: '{}' }) }), settings: S, form: FORM, createdBy: 'T' }); assert.strictEqual(r.error.code, 'authoring-off');
+    r = await L.proposeRelationships({ fetch: prouter(rep(GOODP), root, { concepts: () => ({ status: 500, body: 'oops at /srv/x.js:1' }) }), settings: S, form: FORM, createdBy: 'T' }); assert.deepStrictEqual([r.error.code, r.error.message.includes('/srv')], ['lookup-failed', false]);
+    r = await L.proposeRelationships({ fetch: prouter(rep(GOODP), root, { concepts: () => { throw new Error('down'); } }), settings: S, form: FORM, createdBy: 'T' }); assert.strictEqual(r.error.code, 'unreachable');
+
+    // saving: only a bare LLM proposal; the real store and validator decide
+    f = prouter(rep(GOODP), root); r = await L.proposeRelationships({ fetch: f, settings: S, form: FORM, createdBy: 'Tester' }); const spec = r.items[0].spec;
+    for (const bad of [null, {}, Object.assign({}, spec, { status: 'reviewed' }), Object.assign({}, spec, { status: 'draft' }), Object.assign({}, spec, { reviewedBy: 'Dr X' }), Object.assign({}, spec, { origin: 'human' }), Object.assign({}, spec, { evidence: [{ type: 'other', ref: 'x' }] }), Object.assign({}, spec, { checksum: 'sha256:' + '0'.repeat(64) })]) {
+      const g = prouter(rep(GOODP), root); const x = await L.saveProposal(g, bad); assert.deepStrictEqual([x.ok, x.error.code, g.calls.length], [false, 'not-a-proposal', 0]);
+    }
+    f = prouter(rep(GOODP), root); let x = await L.saveProposal(f, spec);
+    assert.deepStrictEqual([x.ok, x.saved], [true, 'relationships/drafts/' + spec.id + '.json']); assert.deepStrictEqual([f.calls[0].url, f.calls[0].init.method], ['/authoring/relationships', 'POST']); assert.deepStrictEqual(JSON.parse(f.calls[0].init.body), spec);
+    const saved = RS.readDraft(spec.id, { root }); assert.deepStrictEqual([saved.status, saved.origin, saved.evidence, 'reviewedBy' in saved, saved.createdBy], ['proposed', 'llm', [], false, 'Tester']);
+    x = await L.saveProposal(f, spec); assert.deepStrictEqual([x.ok, x.error.code], [false, 'save-refused'], 'a second save of the same id is refused by the store');
+    x = await L.saveProposal(prouter(rep(GOODP), root, { post: () => ({ status: 404, body: '{}' }) }), spec); assert.strictEqual(x.error.code, 'authoring-off');
+    x = await L.saveProposal(prouter(rep(GOODP), root, { post: () => ({ status: 500, body: 'at /srv/x.js' }) }), spec); assert.deepStrictEqual([x.error.code, x.error.message.includes('/srv')], ['save-failed', false]);
+    x = await L.saveProposal(prouter(rep(GOODP), root, { post: () => { throw new Error('down'); } }), spec); assert.strictEqual(x.error.code, 'unreachable');
+
+    // the gate (real store): a saved LLM proposal cannot be reviewed without a named human reviewer, evidence and context, and never by its own author
+    const now = () => '2026-12-08T11:00:00.000Z', ev = [{ type: 'guideline', ref: 'synthetic test reference' }], ctx = { setting: 'outpatient (synthetic test)' };
+    const must = (label, fn, re) => { assert.throws(fn, e => e instanceof RS.RelationshipError && re.test(e.code + ' ' + e.message + ' ' + JSON.stringify(e.errors || '')), label); };
+    must('no reviewer', () => RS.promoteToReviewed(spec.id, { evidence: ev, context: ctx, root, now }), /reviewedBy|name/i);
+    must('blank reviewer', () => RS.promoteToReviewed(spec.id, { reviewedBy: '  ', evidence: ev, context: ctx, root, now }), /reviewedBy|name/i);
+    must('no evidence', () => RS.promoteToReviewed(spec.id, { reviewedBy: 'Dr Reviewer', context: ctx, root, now }), /evidence-required/);
+    must('no context', () => RS.promoteToReviewed(spec.id, { reviewedBy: 'Dr Reviewer', evidence: ev, root, now }), /context-required/);
+    must('self review', () => RS.promoteToReviewed(spec.id, { reviewedBy: 'Tester', evidence: ev, context: ctx, root, now }), /llm-self-review/);
+    assert.deepStrictEqual(RS.listReleasable({ root }), [], 'a proposed LLM relationship is never releasable'); assert.strictEqual(RS.isReleasable(RS.readDraft(spec.id, { root })).ok, false);
+    assert.strictEqual(RS.readDraft(spec.id, { root }).status, 'proposed', 'every refused review left it proposed');
+    const done = RS.promoteToReviewed(spec.id, { reviewedBy: 'Dr Reviewer', evidence: ev, context: ctx, root, now });
+    assert.deepStrictEqual([done.status, done.origin, done.reviewedBy], ['reviewed', 'llm', 'Dr Reviewer'], 'a different named human with evidence and context can review it (the gate is not over-strict)');
+
+    // page wiring
+    const mk = () => { const els = {}; for (const id of ['p-form', 'p-by', 'p-go', 'p-status', 'p-errors', 'p-list']) els[id] = fakeEl(id); return { els, getElementById: id => els[id] || null, createElement: () => fakeEl('new') }; };
+    let doc = mk(), st = fakeStorage(); L.saveSettings(st, S);
+    f = prouter(rep(GOODP), root); let app = L.createProposeApp({ doc, fetch: f, storage: st });
+    assert.strictEqual(app.start(), true); assert.strictEqual(L.createProposeApp({ doc: { getElementById: () => null }, fetch: f, storage: st }).start(), false, 'a page without the panel does nothing');
+    await app.loadForms(); assert.strictEqual(doc.els['p-form'].children.length, 1); assert.ok(doc.els['p-form'].children[0].textContent.includes('body-temperature'));
+    doc.els['p-form'].value = 'body-temperature';
+    await click(doc, 'p-go'); assert.ok(/Enter your name/.test(doc.els['p-status'].textContent) && doc.els['p-status'].classList.contains('err') && orCalls(f) === 0, 'no name, no model call');
+    doc.els['p-by'].value = 'Pia'; await click(doc, 'p-go');
+    assert.strictEqual(doc.els['p-list'].children.length, 1); const li = doc.els['p-list'].children[0], pre = li.children.find(c => c.children !== undefined && /origin/.test(c.textContent));
+    assert.ok(pre && JSON.parse(pre.textContent).origin === 'llm' && JSON.parse(pre.textContent).status === 'proposed' && /Nothing is saved/.test(doc.els['p-status'].textContent), 'proposing shows a preview and saves nothing');
+    assert.strictEqual(posts(f), 0);
+    const btn = li.children.find(c => c.listeners && c.listeners.click); await Promise.all(btn.listeners.click.map(g => g()));
+    assert.ok(/Saved relationships\/drafts\/llm-body-temperature-fever\.json \(origin llm, proposed, not reviewed\)/.test(doc.els['p-status'].textContent) && posts(f) === 1 && btn.disabled === true);
+    // a refused proposal's reasons are shown and the button comes back
+    f = prouter(rep(GOODP), root); app = L.createProposeApp({ doc: (doc = mk()), fetch: f, storage: st }); app.start(); await app.loadForms(); doc.els['p-form'].value = 'body-temperature'; doc.els['p-by'].value = 'Pia'; await click(doc, 'p-go');
+    const b2 = doc.els['p-list'].children[0].children.find(c => c.listeners && c.listeners.click); await Promise.all(b2.listeners.click.map(g => g()));
+    assert.ok(/was not saved/.test(doc.els['p-status'].textContent) && b2.disabled === false, 'the draft from the first run already exists in this temp store: refused, button re-enabled');
+    // dropped proposals are listed
+    f = prouter(rep({ proposals: [{ trigger: [{ code: '999999999' }], rationale: 'x' }] }), root); app = L.createProposeApp({ doc: (doc = mk()), fetch: f, storage: st }); app.start(); await app.loadForms(); doc.els['p-form'].value = 'body-temperature'; doc.els['p-by'].value = 'Pia'; await click(doc, 'p-go');
+    assert.ok(/No proposal could be used/.test(doc.els['p-status'].textContent) && doc.els['p-errors'].children.length === 1 && doc.els['p-list'].children.length === 0);
+    // authoring off, forms list failing, stale answer
+    app = L.createProposeApp({ doc: (doc = mk()), fetch: prouter(rep(GOODP), root, { forms: () => ({ status: 500, body: '{}' }) }), storage: st }); app.start(); await app.loadForms(); assert.ok(/could not be loaded/.test(doc.els['p-status'].textContent));
+    let release; const gate = new Promise(r2 => { release = r2; }); const other = { proposals: [{ trigger: [{ code: '44054006' }], rationale: 'Second answer.' }] };
+    f = prouter(i => (i === 0 ? gate.then(() => rep(GOODP)) : rep(other)), root); app = L.createProposeApp({ doc: (doc = mk()), fetch: f, storage: st }); app.start(); await app.loadForms(); doc.els['p-form'].value = 'body-temperature'; doc.els['p-by'].value = 'Pia';
+    const g1 = click(doc, 'p-go'), g2 = click(doc, 'p-go'); await g2; assert.ok(doc.els['p-list'].children[0].textContent.includes('Diabetes'));
+    release(); await g1; assert.strictEqual(doc.els['p-list'].children.length, 1); assert.ok(doc.els['p-list'].children[0].textContent.includes('Diabetes'), 'a stale proposal answer is dropped');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
 function mustFail(label, src, which) {   // a deliberately broken copy of llm.js: the suite must reject it
   return (which || suite)(loadFrom(src)).then(() => { throw new Error('mutation not caught: ' + label); }, e => { if (/mutation not caught/.test(e.message)) throw e; });
 }
@@ -300,9 +442,13 @@ async function selftest() {
   assert.ok(html.includes('Not for clinical use') && html.includes('type="password"') && html.includes('role="status"'));
   const lines = html.match(/<(?:input|button)[^>]*id="llm-[a-z]+"[^>]*>/g) || []; assert.strictEqual(lines.length, 5, 'two inputs and three buttons');
 
+  for (const id of ['p-form', 'p-by', 'p-go', 'p-status', 'p-errors', 'p-list']) assert.ok(html.includes('id="' + id + '"'), 'llm.html has ' + id);
+  assert.ok(/Propose relationships with AI/.test(html) && /no evidence and no reviewer/.test(html), 'the panel says what a proposal is');
+
   // 2. behaviour
   await suite(loadFrom(src));
   await draftSuite(loadFrom(src));
+  await proposeSuite(loadFrom(src));
 
   // 3. server: the AI page alone may call OpenRouter; every other page keeps the locked CSP
   const { start, UI_CSP, LLM_CSP, UI_FILES } = require('../server/app');
@@ -349,6 +495,19 @@ async function selftest() {
     ['the model may set the status', "id: slug(concept.display), title: title,", "id: slug(concept.display), status: draft.status, title: title,"]
   ];
   for (const [label, from, to] of dmuts) await mustFail(label, src.replace(once(src, from), () => to), draftSuite);
+  const pmuts = [
+    ['proposal origin not llm', "id: id, status: 'proposed', origin: 'llm',", "id: id, status: 'proposed', origin: 'human',"],
+    ['evidence invented', "context: {}, rationale: ('LLM proposal, not reviewed: ' + rationale).slice(0, 1000), evidence: [],", "context: {}, rationale: ('LLM proposal, not reviewed: ' + rationale).slice(0, 1000), evidence: [{ type: 'other', ref: 'model said so' }],"],
+    ['prose around the JSON accepted', "if (s.charAt(0) !== '{' || s.charAt(s.length - 1) !== '}') return bad('not-json-only', 'The model answer was not a single JSON object, so nothing was used.');\n    var o;\n    try { o = JSON.parse(s); } catch (e) { return bad('bad-json', 'The model answer was not valid JSON, so nothing was used.'); }\n    if (!o || typeof o !== 'object' || Array.isArray(o) || !Array.isArray(o.proposals)", "var o;\n    try { o = JSON.parse(s.slice(s.indexOf('{'), s.lastIndexOf('}') + 1)); } catch (e) { return bad('bad-json', 'x'); }\n    if (!o || typeof o !== 'object' || Array.isArray(o) || !Array.isArray(o.proposals)"],
+    ['code not checked against the terminology', "if (!c) { refused.push({ proposal: i + 1, code: code, message:", "if (false) { refused.push({ proposal: i + 1, code: code, message:"],
+    ['model display used', "var tail = slug(concepts.map(function (c) { return c.display; }).join(' '))", "var tail = slug('model')"],
+    ['any code text accepted', "!CODE_RE.test(c.code.trim())", "false"],
+    ['no author needed', "if (!trim(opt.createdBy)) return Promise.resolve(bad('created-by-required', 'Enter your name first: a proposal", "if (false) return Promise.resolve(bad('created-by-required', 'Enter your name first: a proposal"],
+    ['a reviewed relationship can be saved', "spec.origin === 'llm' && spec.status === 'proposed' &&", "true &&"],
+    ['a stale proposal answer is shown', "if (mine !== ptoken) return;   // a newer click wins; an old answer is dropped", "// stale guard off"],
+    ['the model may set the status', "id: id, status: 'proposed', origin:", "id: id, status: 'reviewed', origin:"]
+  ];
+  for (const [label, from, to] of pmuts) await mustFail(label, src.replace(once(src, from), () => to), proposeSuite);
   console.log('llm-check selftest OK');
 }
 

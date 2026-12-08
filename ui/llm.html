@@ -12,7 +12,7 @@ main{max-width:40rem;margin:0 auto;padding:1rem}
 .vcf-banner{background:var(--warn-bg);color:var(--warn-fg);padding:.5rem .75rem;border-radius:6px;font-size:.9rem}
 fieldset{border:1px solid var(--line);border-radius:6px;margin:0 0 1rem;min-width:0}
 label{display:block;margin:.4rem 0}
-input{display:block;width:100%;font:inherit;padding:.35rem}
+input,select{display:block;width:100%;font:inherit;padding:.35rem}
 button{font:inherit;padding:.35rem .75rem;margin:.25rem .25rem .25rem 0}
 p,li,pre{overflow-wrap:anywhere}
 pre{white-space:pre-wrap;border:1px solid var(--line);padding:.5rem}
@@ -25,7 +25,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-of
 <main>
 <p class="vcf-banner">Prototype. Synthetic data only. Not for clinical use.</p>
 <h1>AI settings (OpenRouter)</h1>
-<p class="mut">Your key and model are saved in this browser only. This page sends requests straight from the browser to openrouter.ai; the VCF server never receives the key and has no AI code. Only text typed on this page is ever sent: no patient file, no form or relationship from this repo. Anyone who can use this browser profile can read the saved key, so use a key with a low spending limit.</p>
+<p class="mut">Your key and model are saved in this browser only. This page sends requests straight from the browser to openrouter.ai; the VCF server never receives the key and has no AI code. Only text typed on this page is ever sent, plus (in the relationship panel) the title and concept codes of the one form you choose: no patient file, no relationship from this repo. Anyone who can use this browser profile can read the saved key, so use a key with a low spending limit.</p>
 <fieldset><legend>Connection</legend>
 <label>API key (leave empty to keep the saved key) <input id="llm-key" type="password" autocomplete="off" spellcheck="false"></label>
 <label>Model (openrouter.ai/models, for example provider/model-name:free) <input id="llm-model" autocomplete="off" spellcheck="false"></label>
@@ -48,6 +48,16 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-of
 <p id="d-status" role="status" aria-live="polite"></p>
 <ul id="d-errors" class="err"></ul>
 <pre id="d-preview"></pre>
+</fieldset>
+<fieldset><legend>Propose relationships with AI</legend>
+<p class="mut">The model sees the title and concept codes of the form you choose and proposes trigger concepts with a rationale. Each trigger code is checked against the demo SNOMED CT list; others are dropped. A proposal is saved only when you press its Save button, always as origin "llm", status "proposed", with no evidence and no reviewer. It cannot suggest anything until a named human reviews it with evidence and context (command line, see docs).</p>
+<label>Form <select id="p-form"></select></label>
+<label>Your name (the proposal's author) <input id="p-by" autocomplete="off"></label>
+<button id="p-go" type="button">Propose relationships</button>
+<p>Needs the server started with --allow-authoring.</p>
+<p id="p-status" role="status" aria-live="polite"></p>
+<ul id="p-errors" class="err"></ul>
+<ul id="p-list"></ul>
 </fieldset>
 </main>
 <script src="/ui/llm.js"></script>
