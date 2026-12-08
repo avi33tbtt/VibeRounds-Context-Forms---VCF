@@ -13,7 +13,7 @@ node src/server/app.js [--port 8080] [--host 127.0.0.1] [--root DIR] [--demo] [-
 | `--host H` | Interface (default `127.0.0.1`). Another interface is allowed for the read routes only. |
 | `--root DIR` | Repo root holding `forms/`, `released/`, `relationships/` (default: this repo). |
 | `--demo` | Also load draft forms and draft/proposed relationships. Every suggestion that depends on one is labelled `DEMO (relationship not reviewed): ` (F-004). Off by default. |
-| `--allow-authoring` | Adds the two authoring routes below. Needs a loopback `--host`. Off by default. |
+| `--allow-authoring` | Adds the authoring routes below. Needs a loopback `--host`. Off by default. |
 
 Files are read on every request: a new release or draft appears without a restart. Every response carries `X-VCF-Notice` and `Cache-Control: no-store`. No CORS headers are sent.
 
@@ -58,6 +58,7 @@ Limits: cards never carry suggestions or actions. `fhirServer` and `fhirAuthoriz
 | Route | Effect |
 | --- | --- |
 | `PUT /authoring/forms/:id` | Body: a `vcf/form/1` with `status: "draft"` and the same `id`. Saved to `forms/drafts/<id>.json` (`saveDraft`: validated; a version that is already released is a 409 and is never touched). |
+| `POST /authoring/llm-log` | Body: `{ kind, model, subject, createdBy, messages[], reply }` (`kind` is `form-draft` or `relationship-proposal`). Appends one line to `forms/audit-llm.jsonl` (`src/llm-log.js`, append only). Refused (422): unknown field, bad kind, empty or oversized text, or anything that looks like an API key. 201 `{ logged, seq }`. The AI page calls it for every model call and uses no answer that was not logged (F-057). |
 | `POST /authoring/relationships` | Body: a creation spec (`createRelationship`). Saved to `relationships/drafts/<id>.json` as `proposed` (or `draft`) and audited. A spec with `status: "reviewed"`, `reviewedBy` or `checksum` is refused (422). 201 on success. |
 
 There is **no route that reviews, promotes, publishes, retires or releases** anything (F-033). A proposed relationship cannot fire unless `--demo` is on.

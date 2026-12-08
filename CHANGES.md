@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- T-102: every LLM call is logged (prompt and raw reply) to `forms/audit-llm.jsonl` through `POST /authoring/llm-log` (`src/llm-log.js`, append only) before the answer is used; the AI page uses no unlogged answer; `src/release/llm-gate.js` tests that LLM-origin forms and relationships cannot be released without human review; decision F-057. Not run.
 - T-101: "Propose relationships with AI" panel on `/ui/llm.html`: choose a form, the model proposes SNOMED CT trigger codes and a rationale; codes are checked against the demo terminology; each proposal is saved only by its own button as `origin: llm`, `proposed`, no evidence, no reviewer; tests in `src/ui/llm-check.js` including the real store's review gate; decision F-056. Not run.
 - T-100b: "Draft a form with AI" panel on `/ui/llm.html`: choose a demo concept, the model drafts a small form, the existing builder validator checks it, you save it as an `origin: llm`, `draft` form; strict JSON-only reply, model cannot set status/origin/id/author; tests in `src/ui/llm-check.js`; decision F-055. Not run.
 - T-100a: AI settings page (`/ui/llm.html`, `ui/llm.js`): OpenRouter key and model kept in this browser, Test connection, Remove; the page calls OpenRouter directly; only this page gets `connect-src` for openrouter.ai (`LLM_CSP`); `src/ui/llm-check.js`; decision F-010. Not run.

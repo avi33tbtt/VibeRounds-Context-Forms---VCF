@@ -25,7 +25,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-of
 <main>
 <p class="vcf-banner">Prototype. Synthetic data only. Not for clinical use.</p>
 <h1>AI settings (OpenRouter)</h1>
-<p class="mut">Your key and model are saved in this browser only. This page sends requests straight from the browser to openrouter.ai; the VCF server never receives the key and has no AI code. Only text typed on this page is ever sent, plus (in the relationship panel) the title and concept codes of the one form you choose: no patient file, no relationship from this repo. Anyone who can use this browser profile can read the saved key, so use a key with a low spending limit.</p>
+<p class="mut">Your key and model are saved in this browser only. This page sends requests straight from the browser to openrouter.ai; the VCF server never receives the key and has no AI code. Only text typed on this page is ever sent, plus (in the relationship panel) the title and concept codes of the one form you choose: no patient file, no relationship from this repo. Every model call (the prompt and the raw answer, never the key) is logged on the server in forms/audit-llm.jsonl before the answer is used. Anyone who can use this browser profile can read the saved key, so use a key with a low spending limit.</p>
 <fieldset><legend>Connection</legend>
 <label>API key (leave empty to keep the saved key) <input id="llm-key" type="password" autocomplete="off" spellcheck="false"></label>
 <label>Model (openrouter.ai/models, for example provider/model-name:free) <input id="llm-model" autocomplete="off" spellcheck="false"></label>

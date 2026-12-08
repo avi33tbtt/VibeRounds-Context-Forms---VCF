@@ -181,6 +181,7 @@ function router(orReplies, over) {   // OpenRouter answers come from orReplies (
       try { return { status: 200, body: JSON.stringify({ form: builder.buildForm(JSON.parse(init.body)) }) }; }
       catch (e) { if (e instanceof builder.BuilderError) return { status: 422, body: JSON.stringify({ error: { code: e.code, message: e.message, errors: e.errors } }) }; throw e; }
     }
+    if (url === '/authoring/llm-log') return o.log ? o.log(init) : { status: 201, body: JSON.stringify({ logged: 'x', seq: 1 }) };
     if (url.startsWith('/authoring/forms/')) return o.put ? o.put(init, url) : { status: 200, body: JSON.stringify({ saved: 'forms/drafts/' + decodeURIComponent(url.slice(17)) + '.json' }) };
     if (url.startsWith('/authoring/concepts')) return o.concepts ? o.concepts(url) : { status: 200, body: JSON.stringify({ concepts: [CONCEPT] }) };
     throw new Error('unexpected url ' + url);
@@ -291,6 +292,7 @@ function prouter(orReplies, root, over) {   // OpenRouter = fake; /authoring/con
   let or = 0; const o = over || {};
   return fakeFetch((n, url, init) => {
     if (url === 'https://openrouter.ai/api/v1/chat/completions') { const i = or++; return typeof orReplies === 'function' ? orReplies(i, init) : orReplies; }
+    if (url === '/authoring/llm-log') return o.log ? o.log(init) : { status: 201, body: JSON.stringify({ logged: 'x', seq: 1 }) };
     if (url === '/forms') return o.forms ? o.forms() : { status: 200, body: JSON.stringify({ forms: [FORM] }) };
     if (url.startsWith('/authoring/concepts')) {
       if (o.concepts) return o.concepts(url);
@@ -423,6 +425,51 @@ async function proposeSuite(L) {
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
 
+// ---- T-102: every model call is logged before its answer is used
+async function logSuite(L) {
+  const logs = f => f.calls.filter(c => c.url === '/authoring/llm-log');
+  const order = f => f.calls.map(c => c.url.startsWith('https://') ? 'model' : c.url.split('?')[0]);
+  const log = L.makeLogger;
+  // a draft: one line with the exact prompt and the raw reply, before the build check
+  let f = router(reply(GOOD)); let r = await L.draftForm({ fetch: f, log: log(f), settings: S, concept: CONCEPT, createdBy: 'Tester' });
+  assert.strictEqual(r.ok, true); assert.deepStrictEqual(order(f), ['model', '/authoring/llm-log', '/authoring/build'], 'logged between the model answer and its use');
+  let e = JSON.parse(logs(f)[0].init.body);
+  assert.deepStrictEqual([e.kind, e.model, e.subject, e.createdBy, e.reply], ['form-draft', MODEL, 'http://loinc.org|8310-5', 'Tester', JSON.stringify(GOOD)]);
+  assert.deepStrictEqual(e.messages, L.buildDraftMessages(CONCEPT), 'the logged prompt is the prompt that was sent');
+  assert.deepStrictEqual(JSON.parse(f.calls[0].init.body).messages, e.messages); assert.ok(!JSON.stringify(e).includes(KEY), 'the key is never in a log entry');
+  assert.deepStrictEqual([logs(f)[0].init.method, logs(f)[0].init.headers['Content-Type']], ['POST', 'application/json']);
+  // a refused answer (prose) is logged too, and not used
+  f = router(reply('Here you go: ' + JSON.stringify(GOOD))); r = await L.draftForm({ fetch: f, log: log(f), settings: S, concept: CONCEPT, createdBy: 'T' });
+  assert.deepStrictEqual([r.ok, r.error.code, logs(f).length, order(f)], [false, 'not-json-only', 1, ['model', '/authoring/llm-log']]); assert.ok(JSON.parse(logs(f)[0].init.body).reply.startsWith('Here you go'));
+  // no model answer = nothing to log; no name = no call at all
+  f = router({ status: 401, body: '{}' }); r = await L.draftForm({ fetch: f, log: log(f), settings: S, concept: CONCEPT, createdBy: 'T' }); assert.deepStrictEqual([r.error.code, logs(f).length], ['http-401', 0]);
+  f = router(reply(GOOD)); await L.draftForm({ fetch: f, log: log(f), settings: S, concept: CONCEPT, createdBy: ' ' }); assert.strictEqual(f.calls.length, 0);
+  // logging fails: the answer is not used (no build call, no form)
+  for (const [label, o, code] of [['server 500', { log: () => ({ status: 500, body: 'oops at /srv/x.js' }) }, 'log-failed'], ['422', { log: () => ({ status: 422, body: '{}' }) }, 'log-failed'], ['unreachable', { log: () => { throw new Error('down'); } }, 'log-failed'], ['authoring off', { log: () => ({ status: 404, body: '{}' }) }, 'authoring-off']]) {
+    f = router(reply(GOOD), o); r = await L.draftForm({ fetch: f, log: log(f), settings: S, concept: CONCEPT, createdBy: 'T' });
+    assert.deepStrictEqual([label, r.ok, r.error.code, f.calls.some(c => c.url === '/authoring/build'), r.error.message.includes('/srv')], [label, false, code, false, false]);
+  }
+  // relationship proposals: same rule
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-llm-log-'));
+  try {
+    f = prouter(rep(GOODP), root); r = await L.proposeRelationships({ fetch: f, log: log(f), settings: S, form: FORM, createdBy: 'Tester' });
+    assert.strictEqual(r.ok, true); assert.deepStrictEqual(order(f).slice(0, 3), ['model', '/authoring/llm-log', '/authoring/concepts'], 'logged before any code is looked up');
+    e = JSON.parse(logs(f)[0].init.body); assert.deepStrictEqual([e.kind, e.subject, e.createdBy, e.reply, e.model], ['relationship-proposal', 'body-temperature', 'Tester', JSON.stringify(GOODP), MODEL]); assert.deepStrictEqual(e.messages, L.buildProposeMessages(FORM));
+    f = prouter(rep('Sure! ' + JSON.stringify(GOODP)), root); r = await L.proposeRelationships({ fetch: f, log: log(f), settings: S, form: FORM, createdBy: 'T' }); assert.deepStrictEqual([r.error.code, logs(f).length], ['not-json-only', 1], 'a refused answer is logged');
+    f = prouter(rep(GOODP), root, { log: () => ({ status: 500, body: '{}' }) }); r = await L.proposeRelationships({ fetch: f, log: log(f), settings: S, form: FORM, createdBy: 'T' });
+    assert.deepStrictEqual([r.ok, r.error.code, f.calls.some(c => c.url.startsWith('/authoring/concepts'))], [false, 'log-failed', false], 'no log, no use');
+    // the apps always log
+    const mk = () => { const els = {}; for (const id of ['p-form', 'p-by', 'p-go', 'p-status', 'p-errors', 'p-list']) els[id] = fakeEl(id); return { els, getElementById: id => els[id] || null, createElement: () => fakeEl('new') }; };
+    const st = fakeStorage(); L.saveSettings(st, S); let doc = mk(); f = prouter(rep(GOODP), root); const app = L.createProposeApp({ doc, fetch: f, storage: st }); app.start(); await app.loadForms(); doc.els['p-form'].value = 'body-temperature'; doc.els['p-by'].value = 'Pia'; await click(doc, 'p-go');
+    assert.strictEqual(logs(f).length, 1, 'the proposal page logs its call'); assert.strictEqual(doc.els['p-list'].children.length, 1);
+    f = prouter(rep(GOODP), root, { log: () => ({ status: 500, body: '{}' }) }); doc = mk(); const app2 = L.createProposeApp({ doc, fetch: f, storage: st }); app2.start(); await app2.loadForms(); doc.els['p-form'].value = 'body-temperature'; doc.els['p-by'].value = 'Pia'; await click(doc, 'p-go');
+    assert.ok(/could not be logged/.test(doc.els['p-status'].textContent) && doc.els['p-list'].children.length === 0, 'a failed log shows a message and no proposal');
+    let d = fakeDoc(true); f = router(reply(GOOD)); const dapp = L.createDraftApp({ doc: d, fetch: f, storage: st }); dapp.start();
+    d.els['d-q'].value = 'temperature'; await click(d, 'd-search'); await Promise.all(d.els['d-results'].children[0].children[0].listeners.click.map(g => g())); d.els['d-by'].value = 'T'; await click(d, 'd-go');
+    assert.strictEqual(logs(f).length, 1, 'the draft page logs its call');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+
 function mustFail(label, src, which) {   // a deliberately broken copy of llm.js: the suite must reject it
   return (which || suite)(loadFrom(src)).then(() => { throw new Error('mutation not caught: ' + label); }, e => { if (/mutation not caught/.test(e.message)) throw e; });
 }
@@ -449,6 +496,7 @@ async function selftest() {
   await suite(loadFrom(src));
   await draftSuite(loadFrom(src));
   await proposeSuite(loadFrom(src));
+  await logSuite(loadFrom(src));
 
   // 3. server: the AI page alone may call OpenRouter; every other page keeps the locked CSP
   const { start, UI_CSP, LLM_CSP, UI_FILES } = require('../server/app');
@@ -508,6 +556,17 @@ async function selftest() {
     ['the model may set the status', "id: id, status: 'proposed', origin:", "id: id, status: 'reviewed', origin:"]
   ];
   for (const [label, from, to] of pmuts) await mustFail(label, src.replace(once(src, from), () => to), proposeSuite);
+  const lmuts = [
+    ['draft not logged', "return logCall(opt, 'form-draft', opt.concept.system + '|' + opt.concept.code, buildDraftMessages(opt.concept), r.text).then(function (l) { return l.ok ? r : l; });", "return r;"],
+    ['draft log failure ignored', "buildDraftMessages(opt.concept), r.text).then(function (l) { return l.ok ? r : l; });", "buildDraftMessages(opt.concept), r.text).then(function () { return r; });"],
+    ['proposal not logged', "return logCall(opt, 'relationship-proposal', opt.form.id, buildProposeMessages(opt.form), r.text).then(function (l) { return l.ok ? r : l; });", "return r;"],
+    ['proposal log failure ignored', "buildProposeMessages(opt.form), r.text).then(function (l) { return l.ok ? r : l; });", "buildProposeMessages(opt.form), r.text).then(function () { return r; });"],
+    ['draft app does not log', "return draftForm({ fetch: fetchFn, log: makeLogger(fetchFn), settings:", "return draftForm({ fetch: fetchFn, settings:"],
+    ['proposal app does not log', "return proposeRelationships({ fetch: fetchFn, log: makeLogger(fetchFn), settings:", "return proposeRelationships({ fetch: fetchFn, settings:"],
+    ['logged reply is not the raw reply', "createdBy: trim(opt.createdBy), messages: msgs, reply: reply }", "createdBy: trim(opt.createdBy), messages: msgs, reply: reply.trim().slice(0, 20) }"],
+    ['any status counts as logged', "if (res.status === 201) return { ok: true };", "return { ok: true };"]
+  ];
+  for (const [label, from, to] of lmuts) await mustFail(label, src.replace(once(src, from), () => to), logSuite);
   console.log('llm-check selftest OK');
 }
 

@@ -19,6 +19,7 @@
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
 //   GET  /authoring/concepts?q=TEXT[&system=URI]   search the demo terminology (T-034)
 //   POST /authoring/build                 body: a form builder spec -> { form } or 422 with errors; writes nothing (T-034)
+//   POST /authoring/llm-log               body: { kind, model, subject, createdBy, messages, reply } -> one line in forms/audit-llm.jsonl (T-102; append only)
 //   POST /authoring/relationships         body: a creation spec -> relationships/drafts/<id>.json as "proposed" or "draft" (createRelationship, audited)
 //   There is no route that reviews, promotes, publishes, retires or releases anything (F-033).
 // Demo mode (--demo): draft forms and draft/proposed relationships are loaded too, and the runtime labels every such suggestion "DEMO (relationship not reviewed): " (F-004).
@@ -40,6 +41,7 @@ const CX = require('../runtime/context');
 const PF = require('../runtime/prefill');
 const EX = require('../runtime/extract');
 const CDS = require('./cds-hooks');
+const LL = require('../llm-log');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -290,6 +292,14 @@ function route(method, segs, ctx) {
       throw new ApiError(e.code === 'version-released' ? 409 : 422, e.code, e.message, e.errors ? { errors: e.errors } : undefined);
     }
     return { status: 200, body: { saved: `forms/drafts/${form.id}.json`, id: form.id, version: form.version, status: form.status, checksum: form.checksum } };
+  } };
+
+  if (n === 2 && a === 'authoring' && b === 'llm-log') return { allow: ['POST'], authoring: true, run: async req => {   // T-102: one line per LLM call (prompt + raw reply); append only
+    const entry = await readJson(req);
+    let line;
+    try { line = LL.append(root, entry, { now: () => ctx.now().toISOString() }); }
+    catch (e) { if (e instanceof LL.LlmLogError) throw new ApiError(422, e.code, e.message); throw e; }
+    return { status: 201, body: { logged: 'forms/audit-llm.jsonl', seq: line.seq } };
   } };
 
   if (n === 2 && a === 'authoring' && b === 'relationships') return { allow: ['POST'], authoring: true, run: async req => {

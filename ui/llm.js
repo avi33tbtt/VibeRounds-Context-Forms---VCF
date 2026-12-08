@@ -12,6 +12,7 @@
  *   draftForm({ fetch, settings, concept, createdBy })   model -> spec -> POST /authoring/build -> { ok, form } or the reasons
  *   saveDraft(fetch, form)   PUT /authoring/forms/:id (a draft only, never automatic)
  *   createDraftApp({ doc, fetch, storage }).start()
+ * T-102: makeLogger(fetch) -> log(entry): POST /authoring/llm-log; draftForm and proposeRelationships take { log } and use no answer that was not logged.
  * T-101 (propose relationships for one chosen form; output is always origin "llm", status "proposed", no evidence, no reviewer):
  *   buildProposeMessages(form) / parseProposalReply(text) / makeProposalSpec(...)   prompt, strict reply parsing, spec whitelist
  *   proposeRelationships({ fetch, settings, form, createdBy })   model -> trigger codes checked against the demo terminology -> specs (nothing saved)
@@ -204,6 +205,27 @@
 
   function bad(code, message) { return { ok: false, error: { code: code, message: message } }; }
 
+  // T-102: every model call is logged (prompt messages + raw reply) through the server's append-only log BEFORE the answer is used.
+  // No log function given (tests of the pure parts) = nothing to log; the apps always pass one. If logging fails, the answer is not used.
+  function makeLogger(fetchFn) {
+    var failed = function () { return bad('log-failed', 'The prompt and answer could not be logged, so the answer was not used.'); };
+    return function (entry) {
+      return Promise.resolve().then(function () {
+        return fetchFn('/authoring/llm-log', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry) });
+      }).then(function (res) {
+        return res.text().then(function () {
+          if (res.status === 201) return { ok: true };
+          if (res.status === 404) return bad('authoring-off', 'Authoring is off. Start the server with --allow-authoring.');
+          return failed();
+        });
+      }).catch(failed);
+    };
+  }
+  function logCall(opt, kind, subject, msgs, reply) {
+    if (typeof opt.log !== 'function') return Promise.resolve({ ok: true });
+    return opt.log({ kind: kind, model: (opt.settings || {}).model, subject: subject, createdBy: trim(opt.createdBy), messages: msgs, reply: reply });
+  }
+
   // The whole answer must be one JSON object (a single fenced block is tolerated). Prose around it is refused, never "repaired".
   function parseDraftReply(t) {
     var s = typeof t === 'string' ? t.trim() : '';
@@ -242,6 +264,9 @@
     if (!trim(opt.createdBy)) return Promise.resolve(bad('created-by-required', 'Enter your name first: a draft needs a named author.'));
     var settings = opt.settings || {};
     return askModel({ fetch: opt.fetch, settings: settings, messages: buildDraftMessages(opt.concept), maxTokens: 1800, timeoutMs: 90000 }).then(function (r) {
+      if (!r.ok) return r;
+      return logCall(opt, 'form-draft', opt.concept.system + '|' + opt.concept.code, buildDraftMessages(opt.concept), r.text).then(function (l) { return l.ok ? r : l; });
+    }).then(function (r) {
       if (!r.ok) return r;
       var p = parseDraftReply(r.text);
       if (!p.ok) return p;
@@ -313,7 +338,7 @@
     function onGo() {
       var mine = ++dtoken; reset();
       say('Asking the model…', false);
-      return draftForm({ fetch: fetchFn, settings: loadSettings(storage), concept: concept, createdBy: el('d-by').value }).then(function (r) {
+      return draftForm({ fetch: fetchFn, log: makeLogger(fetchFn), settings: loadSettings(storage), concept: concept, createdBy: el('d-by').value }).then(function (r) {
         if (mine !== dtoken) return;   // a newer draft click wins; an old answer is dropped
         if (!r.ok) { say(r.error.message, true); showErrors(r.error.errors); return; }
         form = r.form; el('d-preview').textContent = JSON.stringify(r.form, null, 2);
@@ -412,6 +437,9 @@
     if (!trim(opt.createdBy)) return Promise.resolve(bad('created-by-required', 'Enter your name first: a proposal needs a named author.'));
     return askModel({ fetch: opt.fetch, settings: settings, messages: buildProposeMessages(opt.form), maxTokens: 1500, timeoutMs: 90000 }).then(function (r) {
       if (!r.ok) return r;
+      return logCall(opt, 'relationship-proposal', opt.form.id, buildProposeMessages(opt.form), r.text).then(function (l) { return l.ok ? r : l; });
+    }).then(function (r) {
+      if (!r.ok) return r;
       var p = parseProposalReply(r.text);
       if (!p.ok) return p;
       var items = [], refused = [], seen = {}, chain = Promise.resolve();
@@ -496,7 +524,7 @@
     function onGo() {
       var mine = ++ptoken; reset();
       say('Asking the model…', false);
-      return proposeRelationships({ fetch: fetchFn, settings: loadSettings(storage), form: chosenForm(), createdBy: el('p-by').value }).then(function (r) {
+      return proposeRelationships({ fetch: fetchFn, log: makeLogger(fetchFn), settings: loadSettings(storage), form: chosenForm(), createdBy: el('p-by').value }).then(function (r) {
         if (mine !== ptoken) return;   // a newer click wins; an old answer is dropped
         if (!r.ok) { say(r.error.message, true); return; }
         r.items.forEach(addItem);
@@ -514,5 +542,5 @@
     return { start: start, onGo: onGo, loadForms: loadForms };
   }
 
-  return { OR_URL: OR_URL, KEY_NAME: KEY_NAME, MODEL_NAME: MODEL_NAME, cleanKey: cleanKey, cleanModel: cleanModel, checkSettings: checkSettings, loadSettings: loadSettings, saveSettings: saveSettings, clearSettings: clearSettings, describeSettings: describeSettings, askModel: askModel, testConnection: testConnection, createLlmApp: createLlmApp, buildDraftMessages: buildDraftMessages, parseDraftReply: parseDraftReply, makeDraftSpec: makeDraftSpec, draftForm: draftForm, saveDraft: saveDraft, createDraftApp: createDraftApp, buildProposeMessages: buildProposeMessages, parseProposalReply: parseProposalReply, makeProposalSpec: makeProposalSpec, proposeRelationships: proposeRelationships, saveProposal: saveProposal, createProposeApp: createProposeApp };
+  return { OR_URL: OR_URL, KEY_NAME: KEY_NAME, MODEL_NAME: MODEL_NAME, cleanKey: cleanKey, cleanModel: cleanModel, checkSettings: checkSettings, loadSettings: loadSettings, saveSettings: saveSettings, clearSettings: clearSettings, describeSettings: describeSettings, askModel: askModel, testConnection: testConnection, createLlmApp: createLlmApp, buildDraftMessages: buildDraftMessages, parseDraftReply: parseDraftReply, makeDraftSpec: makeDraftSpec, draftForm: draftForm, saveDraft: saveDraft, createDraftApp: createDraftApp, buildProposeMessages: buildProposeMessages, parseProposalReply: parseProposalReply, makeProposalSpec: makeProposalSpec, proposeRelationships: proposeRelationships, saveProposal: saveProposal, createProposeApp: createProposeApp, makeLogger: makeLogger };
 });
