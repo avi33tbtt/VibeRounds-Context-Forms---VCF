@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- S0.02 2026-12-08: selftests pass (`llm-check`, `llm-log`, `llm-gate`). Fill page UI-CHECK 1-14 and AI settings steps without a key pass in headless Chromium (scripted, not a human look). T-072e, T-072, T-102 done. T-100a/b and T-101 wait for the owner's real-key run.
 - Tests run 2026-12-08: `npm test` 34/34; builder and mapper UI-CHECK passed (the older "Not run" notes below for T-031, T-033, T-034, T-041, T-051, T-052a/b, T-074, T-091 are superseded).
 - Fix: `/ui/..` and similar paths are a 404 again, not a redirect; only a literal `/` redirects.
 - Fix: two mutation anchors in `src/ui/llm-check.js` matched twice.

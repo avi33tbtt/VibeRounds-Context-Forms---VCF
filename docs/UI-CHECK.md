@@ -43,6 +43,7 @@ It starts `node src/server/app.js --demo --port 0` itself, prints PASS/FAIL per 
 | Date | Browser | By | Steps passed | Notes |
 | --- | --- | --- | --- | --- |
 | 2026-12-08 | Chromium (Playwright) | Claude (scripted) | 1-7, 9-12; 8, 13, 14 not run | Automated, not a human look. |
+| 2026-12-08 | Chromium (Playwright 1.65) | Claude (scripted) | 1-14 | Steps 8, 13, 14 by an extra throwaway script. Not a human look; real phone layout not seen. |
 
 Step 8 uses the proposed demo relationship `relationships/drafts/dm2-hba1c.json` (T-082). The rest of that chain, into the case analytics app, is in [`DM2-WALKTHROUGH.md`](DM2-WALKTHROUGH.md).
 
@@ -147,4 +148,4 @@ Log (T-102). Same scratch-folder server as above.
 
 | Date | Browser | By | Steps passed | Notes |
 | --- | --- | --- | --- | --- |
-| (not run yet) | | | | |
+| 2026-12-08 | Chromium (Playwright 1.65) | Claude (scripted) | 1, 2, 3, 5 (request goes to openrouter.ai only; sandbox cannot reach it), 6, 7, 8 (loosely), 9, 10, 11 | Not run: 4 and 12-28 (need a real key, owner). Not a human look. |
