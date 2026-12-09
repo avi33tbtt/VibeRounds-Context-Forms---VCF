@@ -446,12 +446,14 @@ const buttonTarget = html => {   // a fake click target for the first Open form 
   return { getAttribute: () => null, parentNode: btn };
 };
 function recorder(base, o = {}) {   // a real fetch against the real server, recording each request
-  const calls = []; let n = 0;
-  return { calls, fetch: async (p, init) => {
-    n++; calls.push({ path: p, method: init && init.method, type: init && init.headers && init.headers['Content-Type'], body: init && init.body });
+  const calls = []; let n = 0, release = () => {};
+  const gate = o.holdFirst ? new Promise(r => { release = r; }) : null;   // holdFirst: the first answer waits until release() is called, so no timer decides the order
+  return { calls, release, fetch: async (p, init) => {
+    const mine = ++n; calls.push({ path: p, method: init && init.method, type: init && init.headers && init.headers['Content-Type'], body: init && init.body });
     const res = await fetch(base + (o.rewrite ? o.rewrite(p) : p), o.body === undefined ? init : { ...init, body: o.body });
     const text = await res.text();
-    if (o.delayFirstMs && n === 1) await new Promise(r => setTimeout(r, o.delayFirstMs));
+    if (o.delayFirstMs && mine === 1) await new Promise(r => setTimeout(r, o.delayFirstMs));
+    if (gate && mine === 1) await gate;
     return new Response(text, { status: res.status });
   } };
 }
@@ -511,11 +513,12 @@ async function appSuite(F, env) {
     must(d.els['vcf-form'].innerHTML === '' && d.els['vcf-response'].innerHTML === '' && statusOf(d) === '', 'cancelling the picker clears too');
   }
   // 6. stale response: the first answer arrives after the second file was chosen and must be ignored
-  { const rec = recorder(env.base, { delayFirstMs: 200 }), { d } = make(rec.fetch);
+  { const rec = recorder(env.base, { holdFirst: true }), { d } = make(rec.fetch);
     const pA = choose(d, T.feverNo);
     for (let i = 0; i < 400 && rec.calls.length < 1; i++) await new Promise(r => setTimeout(r, 5));   // choose again only once the first request is in flight
-    const pB = choose(d, T.empty);
-    await Promise.all([pA, pB]);
+    await choose(d, T.empty);   // the second answer is drawn first
+    rec.release();               // only now does the first answer arrive, late
+    await pA;
     must(rec.calls.length === 2 && rec.calls[0].body === T.feverNo, 'both requests were really sent, the first one slow');
     must(sugOf(d).includes('No form suggested for this file.') && !sugOf(d).includes('vcf-demo') && statusOf(d) === 'Done.', 'only the latest answer is shown');
   }

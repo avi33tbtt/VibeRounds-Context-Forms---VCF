@@ -14,12 +14,13 @@ VCF v1 is read-only toward the EMR: it returns suggestions and files, it never w
 
 ## Status
 
-See [`PLAN.md`](PLAN.md), the tracker. Current phase: Phase 2 (terminology).
+See [`PLAN.md`](PLAN.md), the tracker. The build is feature-complete for the demo (Phases 1 to 9; Phase 10 is built, waiting for the owner's real-key run). Remaining: release (T-111). What does not work or is not checked: [`docs/KNOWN-LIMITS.md`](docs/KNOWN-LIMITS.md).
 
 ## Run
 
 ```
-npm test     # runs every module's --selftest
+npm test     # runs every module's --selftest (34 modules)
+npm start    # read-only API server; see docs/API.md for flags (--demo, --allow-authoring)
 ```
 
 Requires Node >= 18. No dependencies.
@@ -39,7 +40,7 @@ Requires Node >= 18. No dependencies.
 | `forms/drafts/`, `relationships/drafts/` | Draft content |
 | `released/` | Immutable released content (a change is a new version) |
 | `vendor/` | Reused code from sibling repos, with provenance |
-| `docs/` | Contracts, notes, integration guides |
+| `docs/` | Contracts, notes, integration guides, `KNOWN-LIMITS.md` |
 
 ## Licence
 
