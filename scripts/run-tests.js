@@ -32,6 +32,7 @@ const MODULES = [
   'src/runtime/prefill.js',     // T-071
   'src/runtime/extract.js',     // T-073a (QuestionnaireResponse -> Observation Bundle)
   'src/ui/ui-check.js',         // T-072d1 (static guard for ui/fill.html and ui/fill.js; later pieces add sections)
+  'src/ui/ui-style.js',         // S5.05a (the shared look: pinned tokens, only own tokens used, contrast, fill.html links it)
   'src/ui/builder-check.js',    // T-034 (form builder page and its two authoring routes)
   'src/ui/mapper-check.js',     // T-052a (relationship mapper page)
   'src/llm-log.js',             // T-102 (append-only log of every LLM call; the authoring route is tested against a real server)

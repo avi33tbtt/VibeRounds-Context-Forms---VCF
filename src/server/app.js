@@ -14,7 +14,7 @@
 //   POST /prefill?formId=ID[&version=N&asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle -> the T-071 prefill result for that form (simple prefill, nothing stored, F-035)
 //   POST /extract?formId=ID[&version=N&subject=Patient/ID]   body: a completed QuestionnaireResponse -> Bundle of Observations (T-073b, F-044; simple extraction, nothing stored)
 //   GET  /cds-services, POST /cds-services/vcf-form-suggestions   CDS Hooks patient-view -> link cards only (T-074, F-053; prefetch only, nothing stored)
-//   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js), with a strict Content-Security-Policy (F-036)
+//   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js, vcf-ui.css and the other pages), with a strict Content-Security-Policy (F-036)
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
 //   GET  /authoring/concepts?q=TEXT[&system=URI]   search the demo terminology (T-034)
@@ -50,8 +50,8 @@ const MAX_BODY = 1000000;            // bytes accepted for a request body (a Bun
 const MAX_DRAIN = 10 * MAX_BODY;     // beyond this an over-long upload is cut off instead of drained
 const MAX_URL = 2000;
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
-const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8', 'builder.html': 'text/html; charset=utf-8', 'builder.js': 'text/javascript; charset=utf-8', 'mapper.html': 'text/html; charset=utf-8', 'mapper.js': 'text/javascript; charset=utf-8', 'llm.html': 'text/html; charset=utf-8', 'llm.js': 'text/javascript; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
-const UI_CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
+const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8', 'builder.html': 'text/html; charset=utf-8', 'builder.js': 'text/javascript; charset=utf-8', 'mapper.html': 'text/html; charset=utf-8', 'mapper.js': 'text/javascript; charset=utf-8', 'llm.html': 'text/html; charset=utf-8', 'llm.js': 'text/javascript; charset=utf-8', 'vcf-ui.css': 'text/css; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
+const UI_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
 // F-010 (T-100a): the AI page is the one page that may call out, and only to OpenRouter (the key and model live in that browser, never on this server).
 const LLM_CSP = UI_CSP.replace("connect-src 'self'", "connect-src 'self' https://openrouter.ai");
 const UI_CSP_FOR = { 'llm.html': LLM_CSP };   // a page not listed here gets UI_CSP
@@ -622,7 +622,7 @@ async function selftest() {
 
   // 1e. the Fill page files (T-072c, F-036): a fixed allowlist, GET only, a strict CSP, no traversal, no listing
   {
-    const UICSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
+    const UICSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
     const uiTmp = tmp(); fs.writeFileSync(path.join(uiTmp, 'fill.html'), '<!doctype html><title>fill</title>'); fs.writeFileSync(path.join(uiTmp, 'fill.js'), 'void 0;\n');
     fs.writeFileSync(path.join(uiTmp, 'secret.txt'), 'not for the browser'); fs.writeFileSync(path.join(uiTmp, 'preview.html'), '<p>not allowlisted</p>');
     const emptyUi = tmp();
@@ -636,6 +636,9 @@ async function selftest() {
       let r = await call(real, 'GET', '/ui/renderer.js');
       assert.strictEqual(r.status, 200); assert.strictEqual(r.text, fs.readFileSync(path.join(REPO_ROOT, 'ui', 'renderer.js'), 'utf8'), 'the real renderer is served byte for byte');
       assert.strictEqual(r.headers['content-type'], 'text/javascript; charset=utf-8'); assert.strictEqual(r.headers['content-security-policy'], UICSP);
+      r = await call(real, 'GET', '/ui/vcf-ui.css');
+      assert.strictEqual(r.status, 200); assert.strictEqual(r.text, fs.readFileSync(path.join(REPO_ROOT, 'ui', 'vcf-ui.css'), 'utf8'), 'the shared stylesheet is served byte for byte');
+      assert.strictEqual(r.headers['content-type'], 'text/css; charset=utf-8'); assert.strictEqual(r.headers['content-security-policy'], UICSP);
       for (const srvx of [real, fake]) for (const [n, type, body] of [['fill.html', 'text/html; charset=utf-8', '<!doctype html><title>fill</title>'], ['fill.js', 'text/javascript; charset=utf-8', 'void 0;\n']]) {
         if (srvx === real) continue;                                           // fill.* do not exist in the repo until T-072d
         r = await call(srvx, 'GET', '/ui/' + n); assert.strictEqual(r.status, 200, n); assert.strictEqual(r.text, body, n); assert.strictEqual(r.headers['content-type'], type, n);
@@ -675,7 +678,7 @@ async function selftest() {
       for (const bad of ['', 5, null, {}]) assert.throws(() => createServer({ uiDir: bad }), TypeError, 'uiDir ' + JSON.stringify(bad));
       const code = src.replace(/\/\/.*$/gm, '');
       assert.ok(/script-src 'self'/.test(UI_CSP) && !/unsafe-eval|unsafe-inline'?\s*[;]?[^;]*script-src/.test(UI_CSP) && !/script-src[^;]*unsafe/.test(UI_CSP) && !/https?:|\*/.test(UI_CSP), 'the CSP allows only own scripts and no remote origin');
-      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['builder.html', 'builder.js', 'fill.html', 'fill.js', 'llm.html', 'llm.js', 'mapper.html', 'mapper.js', 'renderer.js'], 'the allowlist is exactly these nine names');
+      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['builder.html', 'builder.js', 'fill.html', 'fill.js', 'llm.html', 'llm.js', 'mapper.html', 'mapper.js', 'renderer.js', 'vcf-ui.css'], 'the allowlist is exactly these ten names');
       assert.ok(!/readdirSync\([^)]*uiDir|createReadStream|readFileSync\([^)]*(?:req|url|segs)/.test(code), 'no directory listing and no file read from a request value');
       assert.deepStrictEqual(snapshot(uroot), ubefore, 'serving files changes nothing in the store'); assert.deepStrictEqual(snapshot(uiTmp), uisnap, 'serving files changes nothing in the ui folder');
     } finally { for (const x of [real, fake, none, withAuth]) await new Promise(rs => x.close(rs)); }

@@ -1,0 +1,41 @@
+/* VCF shared look (S5.05a, EMR-1). PROTOTYPE. Synthetic data only. Not for clinical use.
+   Colour, radius, spacing and shadow tokens are VENDORED: the block between the BEGIN and END lines is the Case analytics app's
+   light and dark :root blocks (Case index.html lines 8 and 9, commit dfbe133), copied through the EMR repo's vendor/ui-tokens.css.
+   Do not edit that block; src/ui/ui-style.js fails if it changes. Everything below it uses only those tokens. No fonts, images or
+   other files are loaded from anywhere. */
+/* ---- BEGIN VERBATIM ---- */
+:root { --bg:#f5f7f8; --panel:#fff; --text:#18232b; --muted:#5a6872; --line:#e1e6e9; --accent:#0d6b50; --accent-hover:#0a553f; --accent-tint:#e7f3ee; --on-accent:#fff; --radius-sm:6px; --radius-md:8px; --radius-pill:999px; --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --shadow-sm:0 1px 2px rgba(16,32,26,.06); --shadow-md:0 4px 14px rgba(16,32,26,.10); --warn:#9a6700; --warn-bg:#fff4d1; --ok:#1a7f37; --bad:#b42318; }
+@media (prefers-color-scheme: dark) { :root { --bg:#101614; --panel:#18211e; --text:#e5ece9; --muted:#99aaa3; --line:#2b3934; --accent:#4cc29a; --accent-hover:#6fd3b0; --accent-tint:#16332a; --on-accent:#06231a; --warn:#e3b341; --warn-bg:#3a2f0b; --ok:#3fb950; --bad:#f85149; } }
+/* ---- END VERBATIM ---- */
+
+:root { color-scheme: light dark; }
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 system-ui, sans-serif; }
+main { max-width:40rem; margin:var(--space-4) auto; padding:0 var(--space-4); }
+h1 { font-size:20px; margin:0 0 var(--space-3); }
+h2, h3 { margin:var(--space-3) 0 var(--space-2); }
+a { color:var(--accent); }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+input, button, select, textarea { font:inherit; color:inherit; border:1px solid var(--line); border-radius:var(--radius-sm); padding:var(--space-2) var(--space-3); background:var(--panel); max-width:100%; }
+input, button, select { min-height:44px; }
+button { cursor:pointer; background:var(--accent); color:var(--on-accent); border-color:var(--accent); }
+button:hover { background:var(--accent-hover); border-color:var(--accent-hover); }
+.vcf-banner { background:var(--warn-bg); color:var(--text); border:1px solid var(--warn); padding:var(--space-2) var(--space-3); border-radius:var(--radius-sm); margin:0 0 var(--space-4); font-size:13px; }
+.vcf-card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-md); box-shadow:var(--shadow-sm); padding:var(--space-4); margin:0 0 var(--space-3); }
+.vcf-demo { display:inline-block; background:var(--warn-bg); color:var(--text); border:1px solid var(--warn); border-radius:var(--radius-pill); padding:0 var(--space-2); font-size:12px; font-weight:600; }
+.vcf-label { font-weight:600; }
+.vcf-meta, .vcf-none, .vcf-insufficient, .vcf-suppressed, .vcf-skipped, .vcf-gaps, .vcf-note, .vcf-formline, .vcf-prefill, #vcf-status { color:var(--muted); font-size:13px; }
+.vcf-open, .vcf-submit { margin-top:var(--space-2); }
+.vcf-error { color:var(--bad); }
+.vcf-req { color:var(--bad); }
+.vcf-item { display:grid; gap:var(--space-1); margin:0 0 var(--space-3); }
+.vcf-unit { color:var(--muted); }
+.vcf-title { font-size:18px; }
+.vcf-form form, form.vcf-form { display:grid; gap:var(--space-2); }
+#vcf-status { min-height:1.5em; margin:0 0 var(--space-3); }
+#vcf-suggestions, #vcf-form, #vcf-response { margin:0 0 var(--space-4); }
+.pick { margin:0 0 var(--space-4); }
+.vcf-result { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-md); padding:var(--space-3); margin:var(--space-3) 0; }
+.vcf-json, #vcf-form pre, #vcf-response pre { white-space:pre-wrap; overflow-wrap:anywhere; background:var(--bg); border:1px solid var(--line); border-radius:var(--radius-sm); padding:var(--space-3); margin:0; }
+.vcf-download, .vcf-download-obs { display:inline-block; margin:var(--space-2) var(--space-3) 0 0; }

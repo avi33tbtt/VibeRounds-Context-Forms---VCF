@@ -149,3 +149,13 @@ Log (T-102). Same scratch-folder server as above.
 | Date | Browser | By | Steps passed | Notes |
 | --- | --- | --- | --- | --- |
 | 2026-12-08 | Chromium (Playwright 1.65) | Claude (scripted) | 1, 2, 3, 5 (request goes to openrouter.ai only; sandbox cannot reach it), 6, 7, 8 (loosely), 9, 10, 11 | Not run: 4 and 12-28 (need a real key, owner). Not a human look. |
+
+## Shared look (S5.05, EMR-1)
+
+The pages take their colours, radius and spacing from `ui/vcf-ui.css`, which holds the Case analytics app's tokens verbatim (pinned by `src/ui/ui-style.js`, which is in `npm test`) and VCF layout built only from them. A page is done when it links the sheet, has no inline `<style>`, and passes `python3 scripts/ui-check-shared.py` (Python Playwright; not part of `npm test`): at 1280px and 390px, light and dark, no sideways scroll, no console error or failed request, every button and input at least 44px high. Pages done: `fill.html` (S5.05a). Still on their own inline styles: `builder.html`, `mapper.html`, `llm.html`, `preview.html` (S5.05b to e).
+
+Finding: the vendored light `--warn` on `--warn-bg` is 4.43 : 1, just under AA. The banner and the DEMO pill therefore use `--text` on `--warn-bg` with a `--warn` border (14.5 : 1 light, 11.0 : 1 dark). The Case app uses `--warn` text on `--warn-bg` for its banner; that is for the owner to decide there.
+
+| Date | Browser | By | Steps passed | Notes |
+| --- | --- | --- | --- | --- |
+| 2026-12-09 | Chromium (Playwright, Python) | Claude (scripted) | Fill page: 1280 and 390, light and dark (4 of 4) | Fever Bundle, open form, 38.5, submit. No overflow, no console error, controls 44px. Screenshots not kept in the repo |
