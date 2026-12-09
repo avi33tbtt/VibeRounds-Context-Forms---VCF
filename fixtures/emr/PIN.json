@@ -1,13 +1,13 @@
 {
   "banner": "PROTOTYPE. Synthetic data only. Not for clinical use.",
   "row": "S5.04",
-  "source": "Vibe-Rounds---EMR contracts/fixtures/ (S1.05), copied unchanged from EMR 9eea2ab plus the +05:45 offset on five effectiveDateTime values (EMR row S5.04)",
+  "source": "Vibe-Rounds---EMR contracts/fixtures/ (S1.05), copied from EMR 9eea2ab plus +05:45 on every time that had no offset (EMR rows S5.04 and S5.04b3)",
   "asOf": "2026-12-08",
   "rule": "Do not edit these files here. Change them in the EMR repo, copy them again and update the checksums.",
   "sha256": {
-    "pt-dm2-a.json": "02a2340479086359cf25761457ea92548987a0512b6c1f7a7b4239486647d5b9",
-    "pt-htn-b.json": "27413ba3ce152190bae3182d4551ff9b46fb701435e7e8b50eba835e4b3a4e2c",
-    "pt-dm2htn-c.json": "c74a17f31a1ad971cbc79e9ac8da866a3689296197f5566c77d305852d45bf43",
-    "pt-fever-d.json": "f46d54d80485e5f6e1eb632dbe09258e824ff3c98862f53c6717f95912ef6457"
+    "pt-dm2-a.json": "9c195c6a2a1b1e44eed822010171c50e5a65122ebfeea261ce2438fea8992eb4",
+    "pt-htn-b.json": "9bbbce4f45523e40ce0c12780259233a3dd9e570554b0e5ebe835400d4fe7689",
+    "pt-dm2htn-c.json": "630f42d066f5c258e634e23705851cbaa9eb061a86ad7085ea43692fac6bb98c",
+    "pt-fever-d.json": "e1e13c52eb42f6a79917ee576f77828be42d47f5e14d5033872a3623143abc32"
   }
 }
