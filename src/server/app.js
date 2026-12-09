@@ -51,7 +51,7 @@ const MAX_DRAIN = 10 * MAX_BODY;     // beyond this an over-long upload is cut o
 const MAX_URL = 2000;
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
 const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8', 'builder.html': 'text/html; charset=utf-8', 'builder.js': 'text/javascript; charset=utf-8', 'mapper.html': 'text/html; charset=utf-8', 'mapper.js': 'text/javascript; charset=utf-8', 'llm.html': 'text/html; charset=utf-8', 'llm.js': 'text/javascript; charset=utf-8', 'vcf-ui.css': 'text/css; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
-const UI_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
+const UI_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
 // F-010 (T-100a): the AI page is the one page that may call out, and only to OpenRouter (the key and model live in that browser, never on this server).
 const LLM_CSP = UI_CSP.replace("connect-src 'self'", "connect-src 'self' https://openrouter.ai");
 const UI_CSP_FOR = { 'llm.html': LLM_CSP };   // a page not listed here gets UI_CSP
@@ -622,7 +622,7 @@ async function selftest() {
 
   // 1e. the Fill page files (T-072c, F-036): a fixed allowlist, GET only, a strict CSP, no traversal, no listing
   {
-    const UICSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
+    const UICSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
     const uiTmp = tmp(); fs.writeFileSync(path.join(uiTmp, 'fill.html'), '<!doctype html><title>fill</title>'); fs.writeFileSync(path.join(uiTmp, 'fill.js'), 'void 0;\n');
     fs.writeFileSync(path.join(uiTmp, 'secret.txt'), 'not for the browser'); fs.writeFileSync(path.join(uiTmp, 'preview.html'), '<p>not allowlisted</p>');
     const emptyUi = tmp();

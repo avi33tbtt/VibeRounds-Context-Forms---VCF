@@ -10,25 +10,9 @@ const fs = require('fs');
 const path = require('path');
 const root = path.join(__dirname, '..');
 
-const CSS = `
-:root{color-scheme:light dark;--fg:#1d2433;--bg:#fbfbf8;--mut:#5b6475;--line:#c9ced8;--acc:#1b5fa8;--err:#a31d1d;--warn-bg:#fff4d6;--warn-fg:#5c4400}
-@media (prefers-color-scheme:dark){:root{--fg:#e8ebf2;--bg:#15181f;--mut:#a3abbb;--line:#3a4152;--acc:#7db4f0;--err:#ff8a8a;--warn-bg:#3a3000;--warn-fg:#ffe9a6}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
-main{max-width:40rem;margin:0 auto;padding:1rem}
-.vcf-banner{background:var(--warn-bg);color:var(--warn-fg);padding:.5rem .75rem;border-radius:6px;margin:0 0 1rem;font-size:.9rem}
-.vcf-title{margin:.25rem 0}.vcf-status{color:var(--mut);margin:0 0 1rem;font-size:.9rem}
-.vcf-item{margin:0 0 1rem}.vcf-item[hidden]{display:none}
-.vcf-item label{display:block;font-weight:600;margin-bottom:.25rem}
-.vcf-req{color:var(--err)}
-input,select,textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:.4rem .5rem;min-width:10rem;max-width:100%}
-input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
-.vcf-unit{margin-left:.5rem;color:var(--mut)}
-.vcf-group{border:1px solid var(--line);border-radius:8px;padding:.75rem}.vcf-group legend{font-weight:700;padding:0 .4rem}
-.vcf-error,.vcf-summary{color:var(--err);font-size:.9rem;margin-top:.25rem}
-.vcf-submit{font:inherit;padding:.5rem 1.25rem;border-radius:6px;border:1px solid var(--acc);background:var(--acc);color:var(--bg);cursor:pointer}
-.vcf-result{margin-top:1.5rem}.vcf-json{overflow:auto;border:1px solid var(--line);border-radius:6px;padding:.75rem;font-size:.85rem}
-.pick{margin:0 0 1rem}
-`.trim();
+// S5.05e: the page cannot link a stylesheet (its CSP allows no network and it opens from disk), so the shared sheet is inlined here:
+// ui/vcf-ui.css is the one source of the look, and src/ui/ui-style.js checks that this page carries it unchanged.
+const CSS = fs.readFileSync(path.join(root, 'ui', 'vcf-ui.css'), 'utf8').trim();
 
 const BOOT = `
 (function () {

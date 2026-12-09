@@ -5,7 +5,8 @@
 //   - light and dark both define every token the layout uses, and nothing under the block defines a colour of its own;
 //   - the sheet loads nothing (no @import, url(, http, font-face) and sets no fixed width wider than a phone;
 //   - text on the page and card backgrounds keeps WCAG AA contrast (4.5) in light and dark;
-//   - every page listed in RESTYLED links /ui/vcf-ui.css and has no inline <style>.
+//   - every page listed in RESTYLED links /ui/vcf-ui.css and has no inline <style>;
+//   - ui/preview.html (generated, opens from disk, no network so it cannot link the sheet) carries the sheet unchanged in its one <style>.
 // Real-browser checks at 1280px and 390px, light and dark, are in docs/UI-CHECK.md (a screen cannot be checked in Node).
 const fs = require('fs');
 const path = require('path');
@@ -60,10 +61,21 @@ function check(css, pages) {   // -> list of problem codes (empty = clean)
   return bad.sort();
 }
 
+function checkPreview(css, html) {   // -> problem codes for the generated preview page
+  const blocks = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]), bad = [];
+  if (blocks.length !== 1) bad.push('style-count');
+  if (!blocks.length || !blocks[0].includes(css.trim())) bad.push('sheet-not-embedded');
+  return bad;
+}
+
 function selftest() {
   const css = fs.readFileSync(path.join(ROOT, 'ui', 'vcf-ui.css'), 'utf8');
   const pages = {}; for (const n of RESTYLED) pages[n] = fs.readFileSync(path.join(ROOT, 'ui', n), 'utf8');
   assert.deepStrictEqual(check(css, pages), [], 'ui/vcf-ui.css or a restyled page breaks a rule');
+  const prev = fs.readFileSync(path.join(ROOT, 'ui', 'preview.html'), 'utf8');
+  assert.deepStrictEqual(checkPreview(css, prev), [], 'ui/preview.html does not carry ui/vcf-ui.css (fix: node scripts/build-preview.js --write)');
+  assert.deepStrictEqual(checkPreview(css, prev.replace('--accent:#0d6b50', '--accent:#0d6b51')), ['sheet-not-embedded'], 'an out-of-date copy of the sheet is caught');
+  assert.ok(checkPreview(css, prev.replace('<style>', '<style>\n').replace('</style>', '</style><style>a{}</style>')).includes('style-count'), 'a second style block is caught');
   // planted faults: each must be caught
   const fault = (name, mutate, code) => { const r = check(mutate(css), pages); assert.ok(r.some(x => x.startsWith(code)), `${name}: expected ${code}, got ${JSON.stringify(r)}`); };
   fault('accent changed', s => s.replace('--accent:#0d6b50', '--accent:#0d6b51'), 'block-changed');
@@ -79,5 +91,5 @@ function selftest() {
   console.log('ui-style selftest ok');
 }
 
-module.exports = { check, parts, tokens, ratio, BLOCK_SHA256 };
+module.exports = { check, checkPreview, parts, tokens, ratio, BLOCK_SHA256 };
 if (require.main === module) { if (process.argv.includes('--selftest')) selftest(); else console.log('Usage: node src/ui/ui-style.js --selftest'); }

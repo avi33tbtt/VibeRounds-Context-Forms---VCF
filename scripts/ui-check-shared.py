@@ -1,6 +1,6 @@
 # VCF shared look: real-browser check at 1280px and 390px, light and dark (S5.05, EMR-1). Prototype. Synthetic data only.
 # Needs Python Playwright (pip install playwright; playwright install chromium). Not part of npm test. Usage: python3 scripts/ui-check-shared.py [out-dir]
-# Pages: fill.html (fever flow), builder.html (fill fields, add an item, check and preview), mapper.html (search a concept, refresh the list), llm.html (save settings in the browser, search demo concepts; no call to openrouter.ai).
+# Pages: fill.html (fever flow), builder.html (fill fields, add an item, check and preview), mapper.html (search a concept, refresh the list), preview.html (opened from disk: fill the first field, submit), llm.html (save settings in the browser, search demo concepts; no call to openrouter.ai).
 # Starts `node src/server/app.js --demo --allow-authoring --root <throwaway copy> --port 0`, drives the Fill page (fever Bundle, open form, 38.5, submit), and fails on sideways scroll,
 # a console error or failed request (a CSP block shows up here), or a button/input under 44px. Screenshots go to out-dir (default: a temp folder).
 import subprocess, re, sys, json, os, tempfile, shutil
@@ -28,9 +28,9 @@ with sync_playwright() as pw:
             pg.on('console',lambda m: errs.append(m.text) if m.type in('error','warning') else None)
             pg.on('pageerror',lambda e: errs.append(str(e)))
             pg.on('requestfailed',lambda r: errs.append('failed '+r.url))
-            for page in ('fill','builder','mapper','llm'):
+            for page in ('fill','builder','mapper','llm','preview'):
                 errs.clear()
-                pg.goto(url+'/ui/'+page+'.html'); pg.wait_for_load_state('networkidle')
+                pg.goto(('file://'+ROOT+'/ui/preview.html') if page=='preview' else (url+'/ui/'+page+'.html')); pg.wait_for_load_state('networkidle')
                 if page=='fill':
                     pg.set_input_files('#vcf-file',ROOT+'/fixtures/bundles/fever-no-temperature.json')
                     pg.wait_for_selector('.vcf-card'); pg.click('.vcf-open'); pg.wait_for_selector('#vcf-form input')
@@ -40,6 +40,9 @@ with sync_playwright() as pw:
                     pg.fill('#s-q','fever'); pg.click('#s-go'); pg.wait_for_selector('#s-results li')
                     pg.fill('#r-id','demo-rel'); pg.fill('#r-why','Because'); pg.click('#v-refresh'); pg.wait_for_function("document.querySelector('#v-count').textContent.trim().length>0")
                     probe='#r-save'
+                elif page=='preview':
+                    pg.locator('#root input').first.fill('38.5'); pg.click('.vcf-submit'); pg.wait_for_selector('.vcf-result')
+                    probe='.vcf-submit'   # opened from disk, no server
                 elif page=='llm':
                     pg.fill('#llm-key','test-key-not-real'); pg.fill('#llm-model','provider/model:free'); pg.click('#llm-save'); pg.wait_for_function("document.querySelector('#llm-status').textContent.trim().length>0")
                     pg.fill('#d-q','fever'); pg.click('#d-search'); pg.wait_for_selector('#d-results li')
