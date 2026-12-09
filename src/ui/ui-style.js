@@ -15,7 +15,7 @@ const assert = require('assert');
 const ROOT = path.join(__dirname, '..', '..');
 const BLOCK_SHA256 = '11330c1f612bd6a99facc5184220fe2b6e874c5fa06c3fcb58fce1bc91a218b5';
 const BEGIN = '/* ---- BEGIN VERBATIM ---- */\n', END = '/* ---- END VERBATIM ---- */';
-const RESTYLED = ['fill.html', 'builder.html'];   // add a page here when its S5.05 row is done
+const RESTYLED = ['fill.html', 'builder.html', 'mapper.html'];   // add a page here when its S5.05 row is done
 
 const sha = t => crypto.createHash('sha256').update(t).digest('hex');
 function parts(css) {   // -> { block, rest }

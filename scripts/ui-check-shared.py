@@ -1,6 +1,6 @@
 # VCF shared look: real-browser check at 1280px and 390px, light and dark (S5.05, EMR-1). Prototype. Synthetic data only.
 # Needs Python Playwright (pip install playwright; playwright install chromium). Not part of npm test. Usage: python3 scripts/ui-check-shared.py [out-dir]
-# Pages: fill.html (fever flow) and builder.html (fill fields, add an item, check and preview).
+# Pages: fill.html (fever flow), builder.html (fill fields, add an item, check and preview), mapper.html (search a concept, refresh the list).
 # Starts `node src/server/app.js --demo --allow-authoring --root <throwaway copy> --port 0`, drives the Fill page (fever Bundle, open form, 38.5, submit), and fails on sideways scroll,
 # a console error or failed request (a CSP block shows up here), or a button/input under 44px. Screenshots go to out-dir (default: a temp folder).
 import subprocess, re, sys, json, os, tempfile, shutil
@@ -28,7 +28,7 @@ with sync_playwright() as pw:
             pg.on('console',lambda m: errs.append(m.text) if m.type in('error','warning') else None)
             pg.on('pageerror',lambda e: errs.append(str(e)))
             pg.on('requestfailed',lambda r: errs.append('failed '+r.url))
-            for page in ('fill','builder'):
+            for page in ('fill','builder','mapper'):
                 errs.clear()
                 pg.goto(url+'/ui/'+page+'.html'); pg.wait_for_load_state('networkidle')
                 if page=='fill':
@@ -36,6 +36,10 @@ with sync_playwright() as pw:
                     pg.wait_for_selector('.vcf-card'); pg.click('.vcf-open'); pg.wait_for_selector('#vcf-form input')
                     pg.fill('#vcf-form input','38.5'); pg.click('.vcf-submit'); pg.wait_for_selector('.vcf-result')
                     probe='.vcf-open'
+                elif page=='mapper':
+                    pg.fill('#s-q','fever'); pg.click('#s-go'); pg.wait_for_selector('#s-results li')
+                    pg.fill('#r-id','demo-rel'); pg.fill('#r-why','Because'); pg.click('#v-refresh'); pg.wait_for_function("document.querySelector('#v-count').textContent.trim().length>0")
+                    probe='#r-save'
                 else:
                     pg.fill('#f-id','demo-temp'); pg.fill('#f-title','Demo temperature'); pg.fill('#f-by','Checker')
                     pg.fill('#i-link','temp'); pg.fill('#i-text','Temperature'); pg.fill('#i-code','8310-5'); pg.fill('#i-unit','Cel'); pg.select_option('#i-kind','measurement')
