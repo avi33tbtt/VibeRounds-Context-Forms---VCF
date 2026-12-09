@@ -1,0 +1,28 @@
+{
+  "banner": "PROTOTYPE. Synthetic data only. Not for clinical use.",
+  "row": "S1.05",
+  "asOf": "2026-12-08",
+  "rule": "One Bundle (type collection) per patient. Codes follow contracts/coding-rules.json. All ids are unique across the files. Dates are fixed, so every repo sees the same data.",
+  "bundles": [
+    {
+      "file": "pt-dm2-a.json",
+      "patientId": "pt-dm2-a",
+      "scenario": "Type 2 diabetes, HbA1c above target on metformin (matches the /suggest example in integration.md)"
+    },
+    {
+      "file": "pt-htn-b.json",
+      "patientId": "pt-htn-b",
+      "scenario": "Hypertension, blood pressure panel with components, on lisinopril"
+    },
+    {
+      "file": "pt-dm2htn-c.json",
+      "patientId": "pt-dm2htn-c",
+      "scenario": "Type 2 diabetes and hypertension together, with a drug allergy"
+    },
+    {
+      "file": "pt-fever-d.json",
+      "patientId": "pt-fever-d",
+      "scenario": "Acute fever, temperature and heart rate, short-term paracetamol"
+    }
+  ]
+}

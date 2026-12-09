@@ -12,7 +12,7 @@ These rows are **not** part of this repo's "do next" order until the owner asks 
 
 ## Rows for this repo
 - [ ] **EMR-1** Restyle `ui/*.html` to the analytics apps' tokens and layout (no CDN). Done when: each page checked at 1280px and 390px, light and dark.
-- [ ] **EMR-2** Contract test for `/suggest`, `/prefill`, `/extract` with a synthetic Bundle shaped like the EMR's. Done when: passes in `npm test`.
+- [~] **EMR-2** Contract test for `/suggest`, `/prefill`, `/extract` with a synthetic Bundle shaped like the EMR's. Done when: passes in `npm test`. Built (S5.04): `src/integration/emr-contract.js --selftest` passes and is registered in `scripts/run-tests.js`; fixtures in `fixtures/emr/` pinned by checksum. The full `npm test` has not been run yet.
 - [ ] **EMR-3** Optional context reader for the `fhir_*_<batch>` tables (owner wants this schema). Feed rows are pseudonymous and carry no free text. Needs an owner decision, because it changes "no database in v1" and "never reads from an EMR". Released forms stay as immutable files.
 - [ ] **EMR-4** Release at least one reviewed package, otherwise a non-demo start suggests nothing.
 

@@ -40,6 +40,7 @@ const MODULES = [
   'src/server/app.js',          // T-070 (HTTP API; starts temp servers on a loopback port chosen by the OS)
   'src/server/cds-hooks.js',    // T-074 (CDS Hooks patient-view -> link cards)
   'src/bridge/roundtrip.js',    // T-080a (extracted Observations -> the case app's real importer code, vendored unchanged)
+  'src/integration/emr-contract.js', // S5.04 (EMR-2: /suggest, /prefill, /extract with the EMR's synthetic Bundles)
 ];
 
 let failed = 0;
