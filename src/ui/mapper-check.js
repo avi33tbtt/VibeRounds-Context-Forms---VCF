@@ -22,7 +22,7 @@ async function selftest() {
   assert.ok(!/<option>reviewed<\/option>/.test(html.slice(html.indexOf('id="r-status"'), html.indexOf('id="r-by"'))), 'a new relationship cannot be marked reviewed');
 
   // 2. the Fever relationship entered on the page has the same trigger and conditions as the demo one
-  const demo = JSON.parse(read('relationships/drafts/fever-temperature.json'));
+  const demo = JSON.parse(read('fixtures/relationships/fever-temperature.json'));
   const spec = M.toSpec({ id: 'fever-temperature', status: 'proposed', formId: 'body-temperature', formVersion: 1, doneDays: '7', recentDays: '7', recentConcept: ' http://loinc.org|8310-5 ',
     setting: 'outpatient (synthetic demo)', rationale: 'Synthetic test.', evidenceType: '', evidenceRef: '', createdBy: 'tester' }, demo.trigger.anyOf);
   assert.deepStrictEqual(spec.trigger, demo.trigger);

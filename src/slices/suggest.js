@@ -82,7 +82,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
   const root = path.join(__dirname, '..', '..');
   const read = f => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
   const forms = ['body-temperature', 'hba1c', 'blood-pressure'].map(n => read(`forms/drafts/${n}.json`));
-  const own = ['fever-temperature', 'dm2-hba1c'].map(n => read(`relationships/drafts/${n}.json`));
+  const own = ['fever-temperature', 'dm2-hba1c'].map(n => read(`fixtures/relationships/${n}.json`));
   const slice = read('fixtures/slices/fever-dm2.slice.json');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-slices-'));
   try {

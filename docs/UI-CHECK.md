@@ -1,5 +1,7 @@
 # UI-CHECK: hand checks for the screens
 
+> **Since S5.09d4a (2026-12-10):** the two demo relationships moved to `fixtures/relationships/` (test material only). The demo server suggests from `slices/`, so relationship ids and the label differ from the steps below (`type-2-diabetes-signals-hba1c`, `fever-signals-body-temperature`, `draft`).
+
 > Prototype. Synthetic data only. Not for clinical use. These checks are done **by hand in a real browser**; the automated tests (`npm test`, `src/ui/ui-check.js`) only cover the code behind the screens, never the real DOM. Record the result, date, browser and your name under each section when you run it.
 
 ## Fill page (T-072e)

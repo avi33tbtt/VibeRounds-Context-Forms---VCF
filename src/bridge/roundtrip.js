@@ -133,7 +133,7 @@ async function selftest() {
   }
   // T-082: the DM2 demonstrator end to end, with the repo's own relationship, record and committed Observations file
   { const SG = require('../runtime/suggest'), CX = require('../runtime/context'), PF = require('../runtime/prefill'), RS = require('../relationships/store');
-    const ASOF = '2026-12-08', record = read('fixtures/prefill/dm2-with-hba1c.json'), rel = RS.readDraft('dm2-hba1c'), q = form('hba1c');
+    const ASOF = '2026-12-08', record = read('fixtures/prefill/dm2-with-hba1c.json'), rel = read('fixtures/relationships/dm2-hba1c.json'), q = form('hba1c');
     const forms = [{ id: 'hba1c', version: 1, status: 'draft' }];
     ok(rel.status === 'proposed' && rel.evidence.length === 0 && !('reviewedBy' in rel), 'DM2: the demo relationship is only proposed');
     ok(SG.suggestForBundle(record, [rel], { forms, asOf: ASOF }).suggestions.length === 0, 'DM2: nothing is suggested without demo mode');

@@ -17,7 +17,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo`, `--allow-authoring` |
 | `src/ui/`, `ui/` | static screens (fill, builder, mapper, llm, preview) on the shared sheet `ui/vcf-ui.css` |
-| `forms/drafts/`, `relationships/drafts/`, `released/`, `mappings/`, `fixtures/` | content and fixtures |
+| `forms/drafts/`, `slices/`, `released/`, `mappings/`, `fixtures/` | content and fixtures |
 
 ## HTTP API (docs/API.md)
 GET /health, /forms, /forms/:id/questionnaire, /relationships; POST /suggest, /prefill, /extract; POST /authoring/* (only with `--allow-authoring`); /cds-services (CDS Hooks); /ui/.
@@ -29,7 +29,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 | suggest / prefill / extract logic | `src/runtime/*`, `docs/PREFILL.md`, `docs/EXTRACT.md` |
 | API shape | `src/server/app.js`, `docs/API.md`, `docs/schemas/` |
 | EMR contract / fixtures | `src/integration/emr-contract.js`, `fixtures/emr/`, `docs/EMR-INTEGRATION.md` |
-| form or relationship content | `forms/drafts/`, `relationships/drafts/`, `docs/REVIEW*` (EMR repo `docs/REVIEW_S5_02.md`) |
+| form or relationship content | `forms/drafts/`, `slices/` (written in the Marketplace), `docs/REVIEW*` (EMR repo `docs/REVIEW_S5_02.md`) |
 | UI | `ui/*.html`, `ui/vcf-ui.css`, `src/ui/ui-style.js`, `docs/UI-CHECK.md` |
 | release | `src/release/*`, `released/` |
 | known gaps | `docs/KNOWN-LIMITS.md` |
@@ -44,7 +44,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (10 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (256 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (257 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (30 lines): Changes
 - `DECISIONS.md` (81 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -67,7 +67,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `REUSE-MAP.md` (162 lines): Reuse map (T-002)
 - `SDC-NOTES.md` (62 lines): SDC notes (T-011)
 - `TERMINOLOGY.md` (62 lines): Terminology (T-020)
-- `UI-CHECK.md` (165 lines): UI-CHECK: hand checks for the screens
+- `UI-CHECK.md` (167 lines): UI-CHECK: hand checks for the screens
 
 ### `docs/examples/`
 - `concept.json` (8 lines)
@@ -121,6 +121,10 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `hba1c.json` (46 lines)
 - `test-all-types.json` (272 lines)
 
+### `fixtures/relationships/`
+- `dm2-hba1c.json` (46 lines)
+- `fever-temperature.json` (46 lines)
+
 ### `fixtures/slices/`
 - `fever-dm2.slice.json` (153 lines)
 
@@ -139,8 +143,6 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `relationships/drafts/`
 - `.gitkeep` (0 lines)
-- `dm2-hba1c.json` (46 lines)
-- `fever-temperature.json` (46 lines)
 
 ### `released/forms/`
 - `.gitkeep` (0 lines)
@@ -153,6 +155,10 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `vendor-copy.js` (62 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
 - `ui-check-shared.py` (68 lines)
+
+### `slices/`
+- `fever-dm2.slice.json` (153 lines)
+- `installed.json` (4 lines)
 
 ### `src/`
 - `audit.js` (61 lines): Append-only audit log for forms and packages (T-041, F-051): who, when, from -> to. One JSON line per change in forms/audit.jsonl.

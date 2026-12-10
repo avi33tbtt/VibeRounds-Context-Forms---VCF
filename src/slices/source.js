@@ -90,7 +90,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
       ['fever-signals-body-temperature', ['http://snomed.info/sct|386661006'], 'body-temperature', true],
       ['type-2-diabetes-signals-hba1c', ['http://snomed.info/sct|44054006'], 'hba1c', true]]);
     // the conditions are the ones VCF's own two drafts hold
-    for (const [i, n] of [[0, 'fever-temperature'], [1, 'dm2-hba1c']]) assert.deepStrictEqual(r.relationships[i].when, readJson(path.join(root, 'relationships', 'drafts', `${n}.json`)).trigger.when);
+    for (const [i, n] of [[0, 'fever-temperature'], [1, 'dm2-hba1c']]) assert.deepStrictEqual(r.relationships[i].when, readJson(path.join(root, 'fixtures', 'relationships', `${n}.json`)).trigger.when);
     // outside demo mode drafts are hidden and said
     assert.deepStrictEqual([load({ demo: false }).relationships, load({ demo: false }).leftOut.map(x => x.reason)], [[], ['draft-hidden', 'draft-hidden']]);
     // no form, or two forms, bound to the target: left out
