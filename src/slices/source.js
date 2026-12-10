@@ -1,0 +1,111 @@
+'use strict';
+// S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. Nothing serves from it yet (S5.09d3).
+//   loadSlices({ dir, forms, demo })  -> { merged, relationships, leftOut }
+//     dir      folder with *.slice.json and installed.json = { "format": "vcf/installed-slices/1", "slices": ["<slice id>"] }
+//              Only the slices named there are used; no installed.json means none.
+//     forms    the forms that may be suggested: [{ id, contextConcepts: ["system|code"] }] (several versions of one id are one form)
+//     demo     false (default): draft relations are left out
+//     merged   mergeSlices of the used slices, for the matcher (vendor/vcc/matcher.js)
+//     relationships  signals relations to an element that exactly one form is bound to: { id, version, reviewState, demo, slice, triggers, target, formId, when }
+//     leftOut  [{ id, reason }]: every file, slice or relation not used, never silently
+// A slice is checked with its checksum (vendor/vcc/slice.js); an altered file is left out. The form is found by concept code only, never by name.
+// Self-test:  node src/slices/source.js --selftest
+const fs = require('fs');
+const path = require('path');
+const { validateSlice, mergeSlices } = require('../../vendor/vcc/slice');
+
+const INSTALLED = 'vcf/installed-slices/1';
+const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return undefined; } };
+
+function loadSlices({ dir, forms, demo = false }) {
+  if (!Array.isArray(forms)) throw new TypeError('forms must be a list');
+  const leftOut = [], out = (id, reason) => leftOut.push({ id, reason });
+  const listFile = path.join(dir, 'installed.json');
+  const list = fs.existsSync(listFile) ? readJson(listFile) : null;
+  let wanted = [];
+  if (list === null) out('installed.json', 'no-install-list');
+  else if (!list || list.format !== INSTALLED || !Array.isArray(list.slices) || !list.slices.every(x => typeof x === 'string')) out('installed.json', 'bad-install-list');
+  else wanted = [...new Set(list.slices)].sort();
+
+  const found = new Map();   // slice id -> [{ file, slice, ok }]
+  for (const file of fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => n.endsWith('.slice.json')).sort() : []) {
+    const slice = readJson(path.join(dir, file));
+    if (!slice || typeof slice.id !== 'string') { out(file, 'unreadable'); continue; }
+    if (!wanted.includes(slice.id)) { out(slice.id, 'not-installed'); continue; }
+    if (!found.has(slice.id)) found.set(slice.id, []);
+    found.get(slice.id).push(slice);
+  }
+  const used = [];
+  for (const id of wanted) {
+    const files = found.get(id) || [];
+    if (!files.length) out(id, 'not-found');
+    else if (files.length > 1) out(id, 'two-files');
+    else if (!validateSlice(files[0]).ok) out(id, 'invalid-or-altered');
+    else used.push(files[0]);
+  }
+
+  const merged = mergeSlices(used);
+  for (const c of merged.conflicts) out(c.id || c.kind, 'conflict');
+  const codes = new Map((merged.concepts || []).map(c => [c.element, c.codes.map(x => `${x.system}|${x.code}`)]));
+  const relationships = [];
+  for (const r of merged.relations) {
+    if (r.relationType !== 'signals') continue;
+    if (!demo && r.reviewStatus !== 'reviewed') { out(r.id, 'draft-hidden'); continue; }
+    if (r.to.kind !== 'element') { out(r.id, 'target-not-an-element'); continue; }
+    const target = codes.get(r.to.id) || [];
+    const ids = [...new Set(forms.filter(f => (f.contextConcepts || []).some(c => target.includes(c))).map(f => f.id))];
+    if (ids.length !== 1) { out(r.id, ids.length ? 'several-forms' : 'no-form'); continue; }
+    const from = r.from.kind === 'group'
+      ? merged.relations.filter(m => m.relationType === 'memberOf' && m.to.id === r.from.id && (demo || m.reviewStatus === 'reviewed')).map(m => m.from.id)
+      : [r.from.id];
+    const triggers = [...new Set(from.flatMap(el => codes.get(el) || []))].sort();
+    if (!triggers.length) { out(r.id, 'no-trigger-code'); continue; }
+    relationships.push({ id: r.id, version: r.version, reviewState: r.reviewStatus, demo: r.reviewStatus !== 'reviewed',
+      slice: used.find(s => s.relations.some(x => x.id === r.id)).id, triggers, target: r.to.id, formId: ids[0], when: r.when || null });
+  }
+  relationships.sort((a, b) => (a.id < b.id ? -1 : 1));
+  return { merged, relationships, leftOut };
+}
+
+module.exports = { INSTALLED, loadSlices };
+
+if (require.main === module && process.argv.includes('--selftest')) {
+  const assert = require('assert');
+  const os = require('os');
+  const root = path.join(__dirname, '..', '..');
+  const forms = ['body-temperature', 'hba1c', 'blood-pressure'].map(n => readJson(path.join(root, 'forms', 'drafts', `${n}.json`)));
+  const slice = readJson(path.join(root, 'fixtures', 'slices', 'fever-dm2.slice.json'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-slices-'));
+  const put = (name, x) => fs.writeFileSync(path.join(dir, name), typeof x === 'string' ? x : JSON.stringify(x));
+  const install = (...slices) => put('installed.json', { format: INSTALLED, slices });
+  const load = o => loadSlices({ dir, forms, demo: true, ...o });
+  const why = r => r.leftOut.map(x => `${x.id}:${x.reason}`);
+  try {
+    put('a.slice.json', slice);
+    assert.deepStrictEqual([load().relationships, why(load())], [[], ['installed.json:no-install-list', `${slice.id}:not-installed`]]);
+    install(slice.id);
+    const r = load();
+    assert.deepStrictEqual(r.leftOut, []);
+    assert.deepStrictEqual(r.relationships.map(x => [x.id, x.triggers, x.formId, x.demo]), [
+      ['fever-signals-body-temperature', ['http://snomed.info/sct|386661006'], 'body-temperature', true],
+      ['type-2-diabetes-signals-hba1c', ['http://snomed.info/sct|44054006'], 'hba1c', true]]);
+    // the conditions are the ones VCF's own two drafts hold
+    for (const [i, n] of [[0, 'fever-temperature'], [1, 'dm2-hba1c']]) assert.deepStrictEqual(r.relationships[i].when, readJson(path.join(root, 'relationships', 'drafts', `${n}.json`)).trigger.when);
+    // outside demo mode drafts are hidden and said
+    assert.deepStrictEqual([load({ demo: false }).relationships, load({ demo: false }).leftOut.map(x => x.reason)], [[], ['draft-hidden', 'draft-hidden']]);
+    // no form, or two forms, bound to the target: left out
+    assert.deepStrictEqual(why(load({ forms: [] })), ['fever-signals-body-temperature:no-form', 'type-2-diabetes-signals-hba1c:no-form']);
+    assert.deepStrictEqual(why(load({ forms: [...forms, { ...forms[1], id: 'other' }] })), ['type-2-diabetes-signals-hba1c:several-forms']);
+    // altered, missing, doubled, unlisted, unreadable
+    put('a.slice.json', { ...slice, version: '0.2.0' });
+    assert.deepStrictEqual([load().relationships, why(load())], [[], [`${slice.id}:invalid-or-altered`]]);
+    put('a.slice.json', slice); put('b.slice.json', slice);
+    assert.deepStrictEqual(why(load()), [`${slice.id}:two-files`]);
+    fs.rmSync(path.join(dir, 'b.slice.json')); put('c.slice.json', '{'); install(slice.id, 'gone.slice');
+    assert.deepStrictEqual(why(load()), ['c.slice.json:unreadable', 'gone.slice:not-found']);
+    assert.strictEqual(load().relationships.length, 2);
+    put('installed.json', '[');
+    assert.ok(why(load()).includes('installed.json:bad-install-list') && !load().relationships.length);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  console.log('src/slices/source.js selftest: ok');
+}

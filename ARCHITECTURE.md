@@ -12,6 +12,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/forms/` | form builder, SDC validator |
 | `src/relationships/` | relationship authoring and review state (proposed, draft, reviewed) |
 | `src/runtime/` | context from Bundle, suggestion, prefill, extract |
+| `src/slices/` | connectome slice reader (installed slices only, checksum checked); not served yet (S5.09d3) |
 | `src/release/` | `releasePackage` (refuses proposed/draft relationships) and verify |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo`, `--allow-authoring` |
@@ -43,7 +44,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (10 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (245 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (246 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (30 lines): Changes
 - `DECISIONS.md` (81 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -144,7 +145,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `scripts/`
 - `build-preview.js` (74 lines): Builds ui/preview.html (T-036): ONE self-contained page (no CDN, no network) that previews and fills the three starter forms
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
-- `run-tests.js` (55 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
+- `run-tests.js` (56 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (62 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
@@ -239,7 +240,10 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `observation-case.snippet.js` (36 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 
 ### `vendor/vcc/`
+- `matcher.js` (269 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 - `reader.js` (282 lines): VENDORED FILE. DO NOT EDIT BY HAND.
+- `slice.js` (291 lines): VENDORED FILE. DO NOT EDIT BY HAND.
+- `when.js` (165 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 
 <!-- FILEMAP:END -->
 Refresh after adding or moving files: `python3 <EMR>/program/tools/gen_filemap.py . ARCHITECTURE.md`.

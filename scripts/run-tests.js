@@ -26,6 +26,7 @@ const MODULES = [
   'src/runtime/bundle-check.js',// T-060
   'src/runtime/context.js',     // T-061
   'src/runtime/suggest.js',     // T-062
+  'src/slices/source.js',       // S5.09d2
   'src/runtime/explain.js',     // T-063
   'src/runtime/safety.js',      // T-064
   'src/render/render-check.js', // T-036 (tests ui/renderer.js and the generated ui/preview.html)
