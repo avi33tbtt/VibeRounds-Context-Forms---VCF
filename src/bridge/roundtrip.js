@@ -132,7 +132,7 @@ async function selftest() {
     ok(tweak(o => { delete o.valueQuantity; o.component = [{ valueQuantity: { value: 8.2, unit: '%' } }]; })[5] === null, 'a value inside component[] is ignored by the importer');
   }
   // T-082: the DM2 demonstrator end to end, with the repo's own relationship, record and committed Observations file
-  { const SG = require('../runtime/suggest'), CX = require('../runtime/context'), PF = require('../runtime/prefill'), RS = require('../relationships/store');
+  { const SG = require('../runtime/suggest'), CX = require('../runtime/context'), PF = require('../runtime/prefill');
     const ASOF = '2026-12-08', record = read('fixtures/prefill/dm2-with-hba1c.json'), rel = read('fixtures/relationships/dm2-hba1c.json'), q = form('hba1c');
     const forms = [{ id: 'hba1c', version: 1, status: 'draft' }];
     ok(rel.status === 'proposed' && rel.evidence.length === 0 && !('reviewedBy' in rel), 'DM2: the demo relationship is only proposed');

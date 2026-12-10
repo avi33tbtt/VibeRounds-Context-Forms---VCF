@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // Append-only audit log for forms and packages (T-041, F-051): who, when, from -> to. One JSON line per change in forms/audit.jsonl.
-// Relationships keep their own log (relationships/audit.jsonl, F-024). This module only appends and reads: it has no edit or remove function.
+// Relationships are no longer authored here (D-11), so there is no relationship log. This module only appends and reads: it has no edit or remove function.
 // It is append-only through this API, not tamper-proof: anyone with file access can still change the file (git history is the check).
 //   append(root, { kind, id, version, from, to, by }, { now? }) -> the written line (seq and at added here)
 //   read(root) -> [line]
@@ -49,7 +49,7 @@ function selftest() {
     assert.strictEqual(read(root).length, 2, 'a refused change logs nothing');
     const forged = append(root, { kind: 'form', id: 'x', version: 1, from: null, to: 'draft', by: 'a', seq: 1, at: 'then' });
     assert.strictEqual(forged.seq, 3); assert.notStrictEqual(forged.at, 'then');
-    for (const m of [FS, require('./relationships/store')]) assert.ok(!Object.keys(m).some(k => /(edit|delete|remove|clear|write)\w*audit/i.test(k)));
+    for (const m of [FS]) assert.ok(!Object.keys(m).some(k => /(edit|delete|remove|clear|write)\w*audit/i.test(k)));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
   console.log('audit selftest OK');
 }

@@ -18,8 +18,6 @@ const MODULES = [
   'src/forms/store.js',         // T-040
   'src/audit.js',               // T-041 (append-only log for form and package changes)
   'src/forms/versions.js',      // T-033 (new version of a released form, diff summary)
-  'src/relationships/store.js', // T-050
-  'src/relationships/queries.js',// T-051 (graph queries, read-only)
   'src/release/package.js',     // T-053
   'src/release/export.js',      // T-091 (release -> Marketplace-shaped folder, checked by the vendored reader)
   'src/runtime/bundle-check.js',// T-060

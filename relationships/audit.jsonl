@@ -1,2 +1,0 @@
-{"seq":1,"at":"2026-12-08T00:00:00Z","relationshipId":"fever-temperature","version":1,"action":"create","from":null,"to":"proposed","by":"demo-author","checksum":"sha256:19a54717bfa38d15baf17555c4b7443e1723f62cfb9a2ce81b7f56b5522177c3"}
-{"seq":2,"at":"2026-12-07T20:20:50.342Z","relationshipId":"dm2-hba1c","version":1,"action":"create","from":null,"to":"proposed","by":"demo-author","checksum":"sha256:3ab9f16c130890c640d8532921df0dbca33169eba87b3d1c8745d8a4df356a02"}
