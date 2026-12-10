@@ -2,7 +2,7 @@
 'use strict';
 // VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 //
-//   node src/server/app.js [--port 8080] [--host 127.0.0.1] [--root DIR] [--demo] [--allow-authoring] [--allow-admin]
+//   node src/server/app.js [--port 8080] [--host 127.0.0.1] [--root DIR] [--demo] [--allow-authoring] [--allow-admin] [--market DIR] [--installed DIR]
 //
 // Read routes (always on):
 //   GET  /                                redirects to /ui/fill.html
@@ -18,6 +18,8 @@
 // Admin routes (S5.10b; exist ONLY with --allow-admin, which also requires a loopback --host; no login: whoever uses the machine is admin):
 //   GET  /admin/relations                 installed slices and their relations, on or off
 //   PUT  /admin/relations                 body: { "activated": ["<relation id>"] } -> saved to slices/installed.json (S5.11: only activated relations are suggested)
+//   GET  /admin/market                    S5.16b: what the Marketplace offers VCF and what is installed (needs --market DIR, a local Marketplace folder; no network). 409 no-market without it
+//   POST /admin/market/install            body: { kind, id, version } -> checksum-verified install into --installed DIR (default <root>/market-installed, ignored by git). A refusal (altered file, not offered, bad path) changes nothing. Installing is not activating (S5.16c)
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
 //   GET  /authoring/concepts?q=TEXT[&system=URI]   search the demo terminology (T-034)
@@ -45,6 +47,7 @@ const LL = require('../llm-log');
 const SL = require('../slices/source');
 const SS = require('../slices/suggest');
 const AD = require('../slices/admin');
+const MK = require('../market/install');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -276,6 +279,21 @@ function route(method, segs, ctx) {
     catch (e) { if (e instanceof AD.AdminError) throw new ApiError(e.code === 'no-install-list' ? 409 : 422, e.code, e.message); throw e; }
   } };
 
+  if (ctx.allowAdmin && a === 'admin' && b === 'market' && (n === 2 || (n === 3 && c === 'install'))) return { allow: n === 2 ? ['GET'] : ['POST'], authoring: true, run: async req => {   // S5.16b
+    if (!ctx.marketDir) throw new ApiError(409, 'no-market', 'no Marketplace folder was given (start VCF with --market DIR)');
+    const o = { marketDir: ctx.marketDir, dir: ctx.installedDir };
+    const wrap = fn => { try { return fn(); } catch (e) {
+      if (!(e instanceof MK.MarketError)) throw e;
+      const status = ['no-list', 'bad-list', 'bad-record'].includes(e.code) ? 409 : e.code === 'not-offered' ? 404 : 422;
+      throw new ApiError(status, e.code, e.message);
+    } };
+    if (n === 2) return { status: 200, body: wrap(() => ({ offered: MK.offered(o.marketDir), installed: MK.loadRecord(o.dir).items })) };
+    const input = await readJson(req);
+    if (!isObj(input)) throw new ApiError(400, 'bad-body', 'the body must be an object { kind, id, version }');
+    const record = wrap(() => MK.install(o, { kind: input.kind, id: input.id, version: input.version }, { at: ctx.now().toISOString() }));
+    return { status: 200, body: { installed: record.items } };
+  } };
+
   if (!allowAuthoring) return null;                       // authoring routes do not exist without the flag: an ordinary 404
 
   if (n === 2 && a === 'authoring' && b === 'concepts') return { allow: ['GET'], authoring: true, run: async (req, url) => {   // T-034: search the demo terminology
@@ -325,6 +343,10 @@ function createServer(options) {
   const { root = REPO_ROOT, demo = false, allowAuthoring = false, allowAdmin = false, host = '127.0.0.1', now = () => new Date(), log = () => {}, uiDir = path.join(REPO_ROOT, 'ui') } = o;
   const slicesDir = o.slicesDir === undefined ? path.join(root, 'slices') : o.slicesDir;
   if (typeof slicesDir !== 'string' || !slicesDir) throw new TypeError('slicesDir must be a folder path');
+  const marketDir = o.marketDir === undefined ? null : o.marketDir;
+  const installedDir = o.installedDir === undefined ? path.join(root, 'market-installed') : o.installedDir;
+  if (marketDir !== null && (typeof marketDir !== 'string' || !marketDir)) throw new TypeError('marketDir must be a folder path');
+  if (typeof installedDir !== 'string' || !installedDir) throw new TypeError('installedDir must be a folder path');
   if (typeof root !== 'string' || !root) throw new TypeError('root must be a folder path');
   if (typeof demo !== 'boolean') throw new TypeError('demo must be true or false');
   if (typeof allowAuthoring !== 'boolean') throw new TypeError('allowAuthoring must be true or false');
@@ -335,7 +357,7 @@ function createServer(options) {
   const loopback = LOOPBACK.includes(host);
   if (allowAuthoring && !loopback) throw new TypeError('--allow-authoring needs a loopback host (127.0.0.1, ::1 or localhost)');
   if (allowAdmin && !loopback) throw new TypeError('--allow-admin needs a loopback host (127.0.0.1, ::1 or localhost)');
-  const ctx = { root, demo, allowAuthoring, allowAdmin, now, uiDir, slicesDir };
+  const ctx = { root, demo, allowAuthoring, allowAdmin, now, uiDir, slicesDir, marketDir, installedDir };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -387,6 +409,8 @@ function parseArgs(argv) {
     else if (a === '--host') out.host = val();
     else if (a === '--root') out.root = path.resolve(val());
     else if (a === '--slices') out.slicesDir = path.resolve(val());
+    else if (a === '--market') out.marketDir = path.resolve(val());
+    else if (a === '--installed') out.installedDir = path.resolve(val());
     else if (a === '--demo') out.demo = true;
     else if (a === '--allow-authoring') out.allowAuthoring = true;
     else if (a === '--allow-admin') out.allowAdmin = true;
@@ -843,6 +867,53 @@ async function selftest() {
     assert.throws(() => parseArgs(['--allow-admin', '--host', '0.0.0.0']), Error);
   }
 
+  // 4c. admin market routes (S5.16b): browse and install; an altered file is refused and the record is unchanged
+  {
+    const mk = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-mk-')); tmpDirs.push(mk);
+    const marketDir = path.join(mk, 'market'), installedDir = path.join(mk, 'installed');
+    const body = '{"format":"x","n":1}\n', sum = b => 'sha256:' + require('crypto').createHash('sha256').update(b).digest('hex');
+    fs.mkdirSync(marketDir);
+    fs.writeFileSync(path.join(marketDir, 'a.json'), body);
+    fs.writeFileSync(path.join(marketDir, 'install-list.json'), JSON.stringify({ format: 'vibe-market-install-list/1', entries: [
+      { id: 'a.set', kind: 'relation', version: '0.1.0', status: 'draft', title: 'A set', checksum: sum(body), path: 'a.json', fits: ['vcf'], dataNeeds: [] }] }));
+    const pick = { kind: 'relation', id: 'a.set', version: '0.1.0' }, post = (s, b, extra) => call(s, 'POST', '/admin/market/install', { body: b, ...extra });
+    let s = await start({ root: mk, port: 0, now, marketDir, installedDir });
+    s.port = s.address().port;
+    assert.strictEqual((await call(s, 'GET', '/admin/market')).status, 404, 'no admin flag, no route');
+    assert.strictEqual((await post(s, pick)).status, 404);
+    await new Promise(r => s.close(r));
+    s = await start({ root: mk, port: 0, now, allowAdmin: true });
+    s.port = s.address().port;
+    assert.strictEqual(errorCode(await call(s, 'GET', '/admin/market')), 'no-market', 'no folder given');
+    await new Promise(r => s.close(r));
+    s = await start({ root: mk, port: 0, now, allowAdmin: true, marketDir, installedDir });
+    s.port = s.address().port;
+    const got = (await call(s, 'GET', '/admin/market')).json;
+    assert.deepStrictEqual([got.offered.map(x => [x.id, x.draft]), got.installed], [[['a.set', true]], []]);
+    assert.strictEqual((await post(s, pick, { headers: { Origin: 'http://evil.example' } })).status, 403);
+    assert.strictEqual((await post(s, pick, { type: 'text/plain' })).status, 415);
+    assert.strictEqual((await post(s, { ...pick, id: 'nope' })).status, 404);
+    assert.strictEqual((await post(s, { ...pick, kind: 'Bad Kind' })).status, 404);
+    fs.writeFileSync(path.join(marketDir, 'a.json'), '{"n":2}\n');   // altered after listing
+    const refused = await post(s, pick);
+    assert.deepStrictEqual([refused.status, errorCode(refused)], [422, 'checksum-mismatch']);
+    assert.ok(!fs.existsSync(installedDir), 'a refusal leaves nothing behind');
+    fs.writeFileSync(path.join(marketDir, 'a.json'), body);
+    const ok = await post(s, pick);
+    assert.strictEqual(ok.status, 200);
+    const recordText = fs.readFileSync(path.join(installedDir, 'installed.json'), 'utf8');
+    assert.strictEqual((await call(s, 'GET', '/admin/market')).json.installed.length, 1);
+    fs.writeFileSync(path.join(marketDir, 'a.json'), '{"n":3}\n');
+    assert.strictEqual((await post(s, pick)).status, 422);
+    assert.strictEqual(fs.readFileSync(path.join(installedDir, 'installed.json'), 'utf8'), recordText, 'the record is unchanged after a refusal');
+    fs.writeFileSync(path.join(installedDir, 'installed.json'), 'x');
+    assert.strictEqual(errorCode(await call(s, 'GET', '/admin/market')), 'bad-record');
+    await new Promise(r => s.close(r));
+    assert.deepStrictEqual(parseArgs(['--market', '/tmp/m', '--installed', '/tmp/i']).marketDir, path.resolve('/tmp/m'));
+    assert.throws(() => createServer({ marketDir: 5 }), TypeError);
+    assert.throws(() => createServer({ installedDir: '' }), TypeError);
+  }
+
   // 5. options and command line
   for (const [label, o] of [['demo not boolean', { demo: 'true' }], ['demo 1', { demo: 1 }], ['authoring not boolean', { allowAuthoring: 'yes' }], ['authoring on a public host', { allowAuthoring: true, host: '0.0.0.0' }], ['authoring on a LAN host', { allowAuthoring: true, host: '192.168.1.5' }],
     ['root empty', { root: '' }], ['root number', { root: 5 }], ['now not a function', { now: '2026-12-07' }], ['options not an object', []], ['host empty', { host: '' }]]) assert.throws(() => createServer(o), TypeError, label);
@@ -864,7 +935,7 @@ if (require.main === module) {
     selftest().catch(e => { console.error(e); process.exit(1); });
   } else {
     let opts;
-    try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`error: ${e.message}\nusage: node src/server/app.js [--port N] [--host H] [--root DIR] [--demo] [--allow-authoring] [--allow-admin]`); process.exit(2); }
+    try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`error: ${e.message}\nusage: node src/server/app.js [--port N] [--host H] [--root DIR] [--demo] [--allow-authoring] [--allow-admin] [--market DIR] [--installed DIR]`); process.exit(2); }
     start({ ...opts, log: e => console.error(e) }).then(s => {
       console.log(`VCF API on http://${opts.host}:${s.address().port}  (read-only toward the EMR; demo ${opts.demo ? 'ON' : 'off'}; authoring ${opts.allowAuthoring ? 'ON (drafts only)' : 'off'}; admin ${opts.allowAdmin ? 'ON' : 'off'})\n${NOTICE}`);
     }).catch(e => { console.error(`error: cannot start: ${e.message}`); process.exit(1); });

@@ -77,3 +77,13 @@ The Fill page itself (T-072d), extraction (T-073), CDS Hooks (T-074), authentica
 ## Where relationships come from (S5.09d3b)
 `/suggest`, `/relationships` and CDS Hooks use **only** the installed connectome slices in `<root>/slices` (or `--slices <folder>`; the list is `installed.json`) (checksum verified; draft relations only with `--demo`). Relationship ids are the slice relation ids and version `a.b.c` is given as `a*10000 + b*100 + c`. Anything the reader leaves out is listed in `/health` (`problems.slices`).
 Relationships written or reviewed inside VCF (the review command `src/relationships/review.js` was removed in S5.09d4b3; the route `POST /authoring/relationships` is gone since S5.09d4b2 and answers 404) are **never served** (since S5.09d4b4a `/suggest`, `/relationships` and CDS Hooks do not read `relationships/` at all); write and review relations in the Marketplace (owner decision 2026-12-10, D-11). A folder without `installed.json` gives no relationships and no suggestions, and `/health` lists `no-install-list` under `problems.slices` (status `degraded`).
+
+## Admin: Marketplace (S5.16b)
+Only with `--allow-admin` (loopback host) and `--market DIR` (a local Marketplace folder with `install-list.json`). Installed copies go to `--installed DIR` (default `<root>/market-installed`, ignored by git). No network. Same-origin guard as the other admin routes.
+
+| Route | Body | Result |
+|---|---|---|
+| `GET /admin/market` | | `{ offered: [...], installed: [...] }` (offered = entries that fit `vcf`, with `draft` true unless reviewed or published) |
+| `POST /admin/market/install` | `{ kind, id, version }` | `{ installed: [...] }` after the sha256 check |
+
+Refusals change nothing: `409 no-market` (no folder given), `409 no-list` / `bad-list` / `bad-record`, `404 not-offered`, `422 checksum-mismatch` / `bad-path` / `no-file` / `not-installable`. Installing is not activating (S5.16c).

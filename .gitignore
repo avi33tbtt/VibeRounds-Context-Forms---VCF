@@ -8,3 +8,5 @@ node_modules/
 terminology/licensed/
 *.rf2
 Snapshot/
+# S5.16b: checksum-verified copies installed from the Marketplace (admin)
+/market-installed/

@@ -13,7 +13,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/relationships/` | relationship contract (`schema.js`) and condition grammar (`when.js`) only; no store, no review (D-11: relationships are written and reviewed in the Marketplace) |
 | `src/runtime/` | context from Bundle, suggestion, prefill, extract |
 | `src/slices/` | connectome slice reader (installed slices only, checksum checked); the only relationship source for `/suggest`, `/relationships` and CDS Hooks (no install list: no relationships, said in `/health`) |
-| `src/market/` | what the Marketplace install list offers VCF; checksum-verified install of a pinned copy (S5.16a; not read by `/suggest` yet) |
+| `src/market/` | what the Marketplace install list offers VCF; checksum-verified install of a pinned copy (S5.16a; served by `/admin/market` since S5.16b; not read by `/suggest` yet) |
 | `src/release/` | `releasePackage` (forms only, since D-11) and verify; export to a Marketplace-shaped folder (forms only) |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo`, `--allow-authoring` |
@@ -42,11 +42,11 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### Root
 - `.gitattributes` (1 lines)
-- `.gitignore` (10 lines)
+- `.gitignore` (12 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
 - `ARCHITECTURE.md` (255 lines): VCF architecture (VibeRounds Context Forms)
-- `CHANGES.md` (34 lines): Changes
+- `CHANGES.md` (35 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
@@ -56,7 +56,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `docs/`
 - `.gitkeep` (0 lines)
 - `ANALYTICS-BRIDGE.md` (44 lines): Analytics bridge (T-081)
-- `API.md` (79 lines): VCF HTTP API (T-070)
+- `API.md` (89 lines): VCF HTTP API (T-070)
 - `ARTEFACT-PROPOSAL.md` (40 lines): Proposal: VCF content in the Marketplace (T-090)
 - `CONTRACTS.md` (219 lines): VCF contracts (T-010)
 - `DM2-WALKTHROUGH.md` (36 lines): Walk-through: DM2 -> HbA1c form -> case analytics (T-082)
@@ -174,6 +174,9 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `src/integration/`
 - `emr-contract.js` (106 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
 
+### `src/market/`
+- `install.js` (112 lines): S5.16a: what the Marketplace offers VCF, and installing one item. PROTOTYPE. Synthetic data only.
+
 ### `src/relationships/`
 - `.gitkeep` (0 lines)
 - `schema.js` (286 lines): VCF contracts (T-012): vcf/relationship/1 and vcf/suggestion/1. Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
@@ -199,7 +202,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (872 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (943 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
