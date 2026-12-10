@@ -44,7 +44,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (10 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (251 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (252 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (33 lines): Changes
 - `DECISIONS.md` (86 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -221,10 +221,12 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `ui/`
 - `vcf-ui.css` (52 lines): VCF shared look (S5.05a, EMR-1). PROTOTYPE. Synthetic data only. Not for clinical use. Colour, radius, spacing and shadow tokens are VENDORED: the block between the BEGIN
 - `.gitkeep` (0 lines)
+- `admin.html` (20 lines): VCF admin: what VCF suggests
 - `builder.html` (52 lines): VCF form builder
 - `fill.html` (21 lines): VCF fill page
 - `llm.html` (40 lines): VCF AI settings
 - `preview.html` (466 lines): VCF form preview
+- `admin.js` (46 lines): S5.10c: the admin screen over GET and PUT /admin/relations. Text is set with textContent only.
 - `builder.js` (151 lines): VCF form builder page (T-034). Plain browser JS; also require-able for tests.
 - `fill.js` (376 lines): VCF fill page (T-072d, decision F-037): plain browser JS, no libraries, no inline code.
 - `llm.js` (361 lines): VCF AI settings (T-100a). Plain browser JS; also require-able for tests.
