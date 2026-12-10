@@ -13,6 +13,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/relationships/` | relationship contract (`schema.js`) and condition grammar (`when.js`) only; no store, no review (D-11: relationships are written and reviewed in the Marketplace) |
 | `src/runtime/` | context from Bundle, suggestion, prefill, extract |
 | `src/slices/` | connectome slice reader (installed slices only, checksum checked); the only relationship source for `/suggest`, `/relationships` and CDS Hooks (no install list: no relationships, said in `/health`) |
+| `src/market/` | what the Marketplace install list offers VCF; checksum-verified install of a pinned copy (S5.16a; not read by `/suggest` yet) |
 | `src/release/` | `releasePackage` (forms only, since D-11) and verify; export to a Marketplace-shaped folder (forms only) |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo`, `--allow-authoring` |
@@ -44,9 +45,9 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (10 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (252 lines): VCF architecture (VibeRounds Context Forms)
-- `CHANGES.md` (33 lines): Changes
-- `DECISIONS.md` (86 lines): DECISIONS
+- `ARCHITECTURE.md` (255 lines): VCF architecture (VibeRounds Context Forms)
+- `CHANGES.md` (34 lines): Changes
+- `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
 - `PLAN.md` (420 lines): VCF: VibeRounds Context Forms — PLAN & TRACKER
@@ -144,7 +145,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `scripts/`
 - `build-preview.js` (74 lines): Builds ui/preview.html (T-036): ONE self-contained page (no CDN, no network) that previews and fills the three starter forms
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
-- `run-tests.js` (53 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
+- `run-tests.js` (54 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (62 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
@@ -171,7 +172,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `versions.js` (124 lines): Form versioning (T-033): a released form never changes; editing it starts a new draft with the next version number.
 
 ### `src/integration/`
-- `emr-contract.js` (102 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
+- `emr-contract.js` (106 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
 
 ### `src/relationships/`
 - `.gitkeep` (0 lines)
@@ -202,8 +203,8 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
-- `admin.js` (65 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
-- `source.js` (124 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
+- `admin.js` (71 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
+- `source.js` (131 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
 - `suggest.js` (119 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
 
 ### `src/terminology/`

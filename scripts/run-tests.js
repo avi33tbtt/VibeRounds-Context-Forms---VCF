@@ -25,6 +25,7 @@ const MODULES = [
   'src/runtime/suggest.js',     // T-062
   'src/slices/source.js',       // S5.09d2
   'src/slices/suggest.js',      // S5.09d3a
+  'src/market/install.js',      // S5.16a
   'src/runtime/explain.js',     // T-063
   'src/runtime/safety.js',      // T-064
   'src/render/render-check.js', // T-036 (tests ui/renderer.js and the generated ui/preview.html)
