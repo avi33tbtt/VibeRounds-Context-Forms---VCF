@@ -1,0 +1,109 @@
+'use strict';
+// S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
+// that src/slices/source.js can read. PROTOTYPE. Synthetic data only. Pure: no files, no network, no clock.
+//   relationSetToSlice(set, elements) -> { slice, leftOut: [{ id, reason }] }
+//     set       the relation set, as installed (checksum already verified by src/market/install.js)
+//     elements  { "<element id>": <vibe-encyclopedia-element/1 document> } for every element the kept relations name; the codes
+//               come ONLY from each element's anchor.codes (a relation set holds no codes, and none are invented here)
+//     slice     sealed with its checksum, id "<set id>.slice", status draft unless the set says reviewed or published
+//     leftOut   relations not kept, never silently: "end-not-element" (an end that is not an element, for example measuredBy a form:
+//               the form is found by concept code, and a form has no version to put in a slice node)
+// Relations are kept exactly as written (nothing reworded, no review state changed). A relation the slice format would refuse
+// makes the whole conversion fail with the validator's messages, so nothing half-converted is returned.
+// Throws MarketError: bad-set, no-element, bad-element, bad-slice.
+// Self-test:  node src/market/to-slice.js --selftest
+const { MarketError } = require('./install');
+const { validateSlice, sliceChecksum } = require('../../vendor/vcc/slice');
+
+const SET_FORMAT = 'vibe-encyclopedia-relation-set/1';
+const ELEMENT_FORMAT = 'vibe-encyclopedia-element/1';
+const fail = (code, message) => { throw new MarketError(code, message); };
+const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function relationSetToSlice(set, elements) {
+  if (!isObj(set) || set.format !== SET_FORMAT || typeof set.id !== 'string' || !Array.isArray(set.relations) || !set.relations.length) fail('bad-set', 'not a Marketplace relation set');
+  if (!isObj(elements)) fail('bad-element', 'elements must be an object keyed by element id');
+  const leftOut = [], kept = [];
+  for (const r of set.relations) {
+    if (!isObj(r) || !isObj(r.from) || !isObj(r.to)) fail('bad-set', 'a relation in the set has no from and to');
+    if (r.from.kind === 'element' && r.to.kind === 'element') kept.push(JSON.parse(JSON.stringify(r)));
+    else leftOut.push({ id: r.id, reason: 'end-not-element' });
+  }
+  const ids = [...new Set(kept.flatMap(r => [r.from.id, r.to.id]))].sort();
+  const nodes = [], concepts = [];
+  for (const id of ids) {
+    const el = elements[id];
+    if (el === undefined) fail('no-element', `element ${id} is named by the set but was not given`);
+    if (!isObj(el) || el.format !== ELEMENT_FORMAT || el.id !== id) fail('bad-element', `${id} is not that encyclopedia element`);
+    nodes.push({ kind: 'element', id, version: el.version, name: el.name });
+    const codes = isObj(el.anchor) && Array.isArray(el.anchor.codes) ? el.anchor.codes : [];
+    if (codes.length) concepts.push({ element: id, codes: codes.map(c => ({ system: c.system, code: c.code, version: c.version })) });
+  }
+  const slice = {
+    format: 'connectome-slice/1', id: `${set.id}.slice`, version: set.version,
+    status: set.status === 'reviewed' || set.status === 'published' ? 'released' : 'draft',
+    package: { id: set.id, type: 'profile', version: set.version },
+    nodes, relations: kept, concepts, requirements: []
+  };
+  slice.checksum = sliceChecksum(slice);
+  const v = validateSlice(slice);
+  if (!v.ok) fail('bad-slice', `the converted slice is not valid: ${v.errors.join('; ')}`);
+  return { slice, leftOut };
+}
+
+module.exports = { relationSetToSlice };
+
+if (require.main === module && process.argv.includes('--selftest')) {
+  const assert = require('assert');
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { INSTALLED, loadSlices } = require('../slices/source');
+  const root = path.join(__dirname, '..', '..');
+  const read = f => JSON.parse(fs.readFileSync(path.join(root, f), 'utf8'));
+  const fixture = read('fixtures/slices/fever-dm2.slice.json');
+  const el = (id, name, system, code) => ({ format: ELEMENT_FORMAT, id, version: '0.1.0', name, anchor: { codes: [{ system, code, version: 'demo-1' }] } });
+  const elements = { 'core.fever': el('core.fever', 'Fever', 'http://snomed.info/sct', '386661006'), 'core.body-temperature': el('core.body-temperature', 'Body temperature', 'http://loinc.org', '8310-5') };
+  const sig = fixture.relations[0];
+  const measured = { id: 'body-temperature-measured-by-form', relationType: 'measuredBy', from: { kind: 'element', id: 'core.body-temperature' }, to: { kind: 'form', id: 'body-temperature' },
+    rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' };
+  const set = { format: SET_FORMAT, type: 'relation-set', id: 'core.fever-relations', version: '0.1.0', name: 'Fever relations', status: 'draft', relations: [sig, measured] };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-toslice-'));
+  try {
+    const { slice, leftOut } = relationSetToSlice(set, elements);
+    assert.deepStrictEqual(leftOut, [{ id: 'body-temperature-measured-by-form', reason: 'end-not-element' }], 'the form relation is said, not dropped silently');
+    assert.strictEqual(slice.id, 'core.fever-relations.slice');
+    assert.strictEqual(slice.status, 'draft');
+    assert.ok(validateSlice(slice).ok);
+    // same relation, same condition, same codes as VCF's own fixture slice: nothing reworded
+    assert.deepStrictEqual(slice.relations, [sig]);
+    assert.deepStrictEqual(slice.concepts, fixture.concepts.filter(c => elements[c.element]).sort((a, b) => (a.element < b.element ? -1 : 1)));
+    assert.deepStrictEqual(slice.nodes.map(n => [n.id, n.name]), [['core.body-temperature', 'Body temperature'], ['core.fever', 'Fever']]);
+    // the existing reader takes it: nothing until activated, then the fever relation suggests the temperature form
+    const forms = ['body-temperature', 'hba1c', 'blood-pressure'].map(n => read(`forms/drafts/${n}.json`));
+    fs.writeFileSync(path.join(dir, 'x.slice.json'), JSON.stringify(slice));
+    const choose = activated => fs.writeFileSync(path.join(dir, 'installed.json'), JSON.stringify({ format: INSTALLED, slices: [slice.id], ...(activated ? { activated } : {}) }));
+    choose();
+    assert.strictEqual(loadSlices({ dir, forms, demo: true }).relationships.length, 0, 'not activated: nothing suggested');
+    choose([sig.id]);
+    const got = loadSlices({ dir, forms, demo: true });
+    assert.deepStrictEqual(got.leftOut, []);
+    assert.deepStrictEqual(got.relationships.map(x => [x.id, x.triggers, x.formId, x.demo]), [[sig.id, ['http://snomed.info/sct|386661006'], 'body-temperature', true]]);
+    assert.strictEqual(loadSlices({ dir, forms, demo: false }).relationships.length, 0, 'a draft stays hidden outside demo mode');
+    // a reviewed set gives a released slice; its relations keep their own review state
+    assert.strictEqual(relationSetToSlice({ ...set, status: 'reviewed' }, elements).slice.status, 'released');
+    // refusals
+    assert.throws(() => relationSetToSlice({ ...set, format: 'x' }, elements), { code: 'bad-set' });
+    assert.throws(() => relationSetToSlice({ ...set, relations: [] }, elements), { code: 'bad-set' });
+    assert.throws(() => relationSetToSlice(set, { 'core.fever': elements['core.fever'] }), { code: 'no-element' });
+    assert.throws(() => relationSetToSlice(set, { ...elements, 'core.fever': { ...elements['core.fever'], id: 'core.other' } }), { code: 'bad-element' });
+    assert.throws(() => relationSetToSlice(set, { ...elements, 'core.fever': el('core.fever', 'Fever', 'http://example.org/x', '1') }), { code: 'bad-slice' });
+    assert.throws(() => relationSetToSlice({ ...set, relations: [{ ...sig, extra: 1 }] }, elements), { code: 'bad-slice' }, 'a field the slice format refuses is not dropped');
+    // an element with no code still converts; the reader then says why it cannot trigger
+    const bare = { ...elements, 'core.fever': { ...elements['core.fever'], anchor: { codes: [] } } };
+    assert.deepStrictEqual(relationSetToSlice(set, bare).slice.concepts.map(c => c.element), ['core.body-temperature']);
+    // the input is not changed
+    assert.strictEqual(set.relations[0], sig);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  console.log('src/market/to-slice.js selftest: ok');
+}

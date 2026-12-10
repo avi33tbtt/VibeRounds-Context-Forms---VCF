@@ -4,7 +4,7 @@
 //   offered(marketDir) -> [{ kind, id, version, status, draft, title, path, checksum, dataNeeds }]  entries that fit "vcf"
 //   loadRecord(dir)    -> { format, items }   what is installed (<dir>/installed.json)
 //   install({ marketDir, dir }, { kind, id, version }, { at }) -> record. Checks the sha256, keeps a pinned copy, records when.
-// Installing is NOT activating: nothing here is read by /suggest (S5.16c, S5.11). Only "relation" can be installed today.
+// Installing is NOT activating: nothing here is read by /suggest (S5.16c, S5.11); to-slice.js (S5.16c1) converts a pinned relation set, wiring is S5.16c2. Only "relation" can be installed today.
 // Self-test:  node src/market/install.js --selftest
 const fs = require('fs');
 const path = require('path');

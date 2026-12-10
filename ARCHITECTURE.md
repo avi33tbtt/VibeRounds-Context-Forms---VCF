@@ -13,7 +13,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/relationships/` | relationship contract (`schema.js`) and condition grammar (`when.js`) only; no store, no review (D-11: relationships are written and reviewed in the Marketplace) |
 | `src/runtime/` | context from Bundle, suggestion, prefill, extract |
 | `src/slices/` | connectome slice reader (installed slices only, checksum checked); the only relationship source for `/suggest`, `/relationships` and CDS Hooks (no install list: no relationships, said in `/health`) |
-| `src/market/` | what the Marketplace install list offers VCF; checksum-verified install of a pinned copy (S5.16a; served by `/admin/market` since S5.16b; not read by `/suggest` yet) |
+| `src/market/` | what the Marketplace install list offers VCF; checksum-verified install of a pinned copy (S5.16a; served by `/admin/market` since S5.16b; not read by `/suggest` yet); `to-slice.js` turns an installed relation set plus its encyclopedia elements into a slice (S5.16c1; pure, not yet called by install) |
 | `src/release/` | `releasePackage` (forms only, since D-11) and verify; export to a Marketplace-shaped folder (forms only) |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo`, `--allow-authoring` |
@@ -45,7 +45,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (12 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (255 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (258 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (35 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -145,7 +145,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `scripts/`
 - `build-preview.js` (74 lines): Builds ui/preview.html (T-036): ONE self-contained page (no CDN, no network) that previews and fills the three starter forms
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
-- `run-tests.js` (54 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
+- `run-tests.js` (55 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (62 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
