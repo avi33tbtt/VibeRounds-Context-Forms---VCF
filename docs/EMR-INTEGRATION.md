@@ -8,7 +8,7 @@ VCF never writes to an EMR and never reads from one. The EMR (or a person) sends
 ## Before you start
 
 - Start the server: `node src/server/app.js` (loopback, port 8080).
-- **Without `--demo`, only released forms and reviewed relationships are used.** The repository ships drafts and proposed relationships only, so a default start suggests nothing. Use `--demo` to try it (every suggestion is labelled DEMO), or review and release your own content (`src/relationships/review.js`, `src/release/package.js`).
+- **Without `--demo`, only released forms and reviewed relations from installed connectome slices are used.** The repository ships draft slices only, so a default start suggests nothing. Use `--demo` to try it (every suggestion is labelled DEMO), or install reviewed slices written in the Marketplace (`slices/installed.json`). Without an install list there are no suggestions, and `/health` says `no-install-list`.
 - The server has **no authentication and no TLS**. `--host` accepts a non-loopback address for the read routes, including the POST routes that take patient bundles. Do not do that outside an isolated test network.
 
 ## Two ways to connect

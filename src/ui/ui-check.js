@@ -866,16 +866,15 @@ async function runExtractSection(env) {
 async function withAppServer(fn) {
   const os = require('os');
   const { createServer } = require('../server/app.js');
-  const { createRelationship } = require('../relationships/store.js');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-ui-'));
   const servers = [];
   try {
     fs.mkdirSync(path.join(root, 'forms', 'drafts'), { recursive: true });
     for (const f of fs.readdirSync(path.join(ROOT, 'forms', 'drafts'))) fs.copyFileSync(path.join(ROOT, 'forms', 'drafts', f), path.join(root, 'forms', 'drafts', f));
-    for (const d of ['released/forms', 'released/packages', 'relationships/reviewed']) fs.mkdirSync(path.join(root, d), { recursive: true });
-    createRelationship({ id: 'fever-temperature', trigger: { anyOf: ['http://snomed.info/sct|386661006'],   // proposed, never reviewed; suppressed when a temperature is 7 days old or newer
-      when: { not: { op: 'recency', concept: 'http://loinc.org|8310-5', state: 'within', days: 7 } } },
-      form: { id: 'body-temperature', version: 1 }, rationale: 'Example only (draft / synthetic).', provenance: { source: 'ui-check selftest (synthetic)' }, createdBy: 'selftest-author' }, { root });
+    for (const d of ['released/forms', 'released/packages']) fs.mkdirSync(path.join(root, d), { recursive: true });
+    const sd = path.join(root, 'slices'); fs.mkdirSync(sd, { recursive: true });   // the demo slice: draft relations, so the screens run in demo mode only
+    fs.copyFileSync(path.join(ROOT, 'fixtures', 'slices', 'fever-dm2.slice.json'), path.join(sd, 'fever-dm2.slice.json'));
+    fs.writeFileSync(path.join(sd, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: ['when.fever-dm2.slice'] }));
     const listen = async o => { const sv = createServer(o); servers.push(sv); await new Promise(r => sv.listen(0, '127.0.0.1', r)); return sv; };
     const live = await listen({ root, demo: true });
     const gone = await listen({ root, demo: true }); const gonePort = gone.address().port; await new Promise(r => gone.close(r));

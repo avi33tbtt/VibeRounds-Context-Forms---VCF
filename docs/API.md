@@ -11,7 +11,7 @@ node src/server/app.js [--port 8080] [--host 127.0.0.1] [--root DIR] [--demo] [-
 | --- | --- |
 | `--port N` | Port, 0-65535 (default 8080; 0 lets the OS choose). |
 | `--host H` | Interface (default `127.0.0.1`). Another interface is allowed for the read routes only. |
-| `--root DIR` | Repo root holding `forms/`, `released/`, `relationships/` (default: this repo). |
+| `--root DIR` | Repo root holding `forms/`, `released/`, `slices/` (default: this repo). |
 | `--demo` | Also load draft forms and draft/proposed relationships. Every suggestion that depends on one is labelled `DEMO (relationship not reviewed): ` (F-004). Off by default. |
 | `--allow-authoring` | Adds the authoring routes below. Needs a loopback `--host`. Off by default. |
 
@@ -75,5 +75,5 @@ There is **no route that reviews, promotes, publishes, retires or releases** any
 The Fill page itself (T-072d), extraction (T-073), CDS Hooks (T-074), authentication, HTTPS, HEAD/OPTIONS, rate limiting. The `docs/EMR-INTEGRATION.md` guide is T-075.
 
 ## Where relationships come from (S5.09d3b)
-If the slices folder (`<root>/slices`, or `--slices <folder>`) has `installed.json`, `/suggest`, `/relationships` and CDS Hooks use **only** the installed connectome slices (checksum verified; draft relations only with `--demo`). Relationship ids are the slice relation ids and version `a.b.c` is given as `a*10000 + b*100 + c`. Anything the reader leaves out is listed in `/health` (`problems.slices`).
-Relationships written or reviewed inside VCF (the review command `src/relationships/review.js` was removed in S5.09d4b3; the route `POST /authoring/relationships` is gone since S5.09d4b2 and answers 404) are still saved but are **not served** while slices are installed; write and review relations in the Marketplace (owner decision 2026-12-10: the relationship mapper page and the AI page's relationship proposals are removed, the rest follows in S5.09d4b). A folder without `installed.json` uses VCF's own files, as before.
+`/suggest`, `/relationships` and CDS Hooks use **only** the installed connectome slices in `<root>/slices` (or `--slices <folder>`; the list is `installed.json`) (checksum verified; draft relations only with `--demo`). Relationship ids are the slice relation ids and version `a.b.c` is given as `a*10000 + b*100 + c`. Anything the reader leaves out is listed in `/health` (`problems.slices`).
+Relationships written or reviewed inside VCF (the review command `src/relationships/review.js` was removed in S5.09d4b3; the route `POST /authoring/relationships` is gone since S5.09d4b2 and answers 404) are **never served** (since S5.09d4b4a `/suggest`, `/relationships` and CDS Hooks do not read `relationships/` at all); write and review relations in the Marketplace (owner decision 2026-12-10, D-11). A folder without `installed.json` gives no relationships and no suggestions, and `/health` lists `no-install-list` under `problems.slices` (status `degraded`).

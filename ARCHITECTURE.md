@@ -12,7 +12,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/forms/` | form builder, SDC validator |
 | `src/relationships/` | relationship authoring and review state (proposed, draft, reviewed) |
 | `src/runtime/` | context from Bundle, suggestion, prefill, extract |
-| `src/slices/` | connectome slice reader (installed slices only, checksum checked); served by `/suggest`, `/relationships` and CDS Hooks when `slices/installed.json` exists |
+| `src/slices/` | connectome slice reader (installed slices only, checksum checked); the only relationship source for `/suggest`, `/relationships` and CDS Hooks (no install list: no relationships, said in `/health`) |
 | `src/release/` | `releasePackage` (refuses proposed/draft relationships) and verify |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo`, `--allow-authoring` |
@@ -44,9 +44,9 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (10 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (260 lines): VCF architecture (VibeRounds Context Forms)
-- `CHANGES.md` (32 lines): Changes
-- `DECISIONS.md` (84 lines): DECISIONS
+- `ARCHITECTURE.md` (259 lines): VCF architecture (VibeRounds Context Forms)
+- `CHANGES.md` (33 lines): Changes
+- `DECISIONS.md` (85 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
 - `PLAN.md` (420 lines): VCF: VibeRounds Context Forms — PLAN & TRACKER
@@ -206,8 +206,8 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (833 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
-- `cds-hooks.js` (174 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
+- `app.js` (827 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
 - `source.js` (111 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
@@ -222,7 +222,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `src/ui/`
 - `builder-check.js` (71 lines): Tests for the form builder page (T-034): static rules, the spec the page produces, and the two authoring routes it uses.
 - `llm-check.js` (404 lines): Tests for the AI settings page (T-100a): ui/llm.js (settings kept in the browser, one request to OpenRouter), ui/llm.html,
-- `ui-check.js` (991 lines): Static guard for the Fill page (T-072d1, F-037) and the tests of its later pieces (d2 to d5 add sections here).
+- `ui-check.js` (990 lines): Static guard for the Fill page (T-072d1, F-037) and the tests of its later pieces (d2 to d5 add sections here).
 - `ui-style.js` (95 lines): VCF shared look checks (S5.05a, EMR-1). Prototype. Synthetic data only. Not for clinical use.
 
 ### `ui/`

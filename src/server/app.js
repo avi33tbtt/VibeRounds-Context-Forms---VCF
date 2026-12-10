@@ -34,8 +34,6 @@ const Q = require('../forms/questionnaire');
 const FS = require('../forms/store');
 const FB = require('../forms/builder');
 const T = require('../terminology/index.js');
-const RS = require('../relationships/store');
-const SG = require('../runtime/suggest');
 const CX = require('../runtime/context');
 const PF = require('../runtime/prefill');
 const EX = require('../runtime/extract');
@@ -106,26 +104,13 @@ function formSummaries(entries) {
     };
   });
 }
-function loadRelationships(root, demo) {
-  const items = RS.listReleasable({ root }).map(rel => ({ rel, demo: false })), unavailable = [];
-  if (demo) {
-    for (const id of RS.listDrafts({ root })) {
-      try { items.push({ rel: RS.readDraft(id, { root }), demo: true }); }
-      catch (e) { unavailable.push({ id, code: errCode(e) }); }
-    }
-  }
-  return { items, unavailable };
-}
-
-// S5.09d3b: when the slices folder has an install list, suggestions and /relationships come from the slices ONLY; VCF's own
-// relationship files are then not served. A folder without installed.json keeps the old source (until S5.09d4).
+// S5.09d4b4a: suggestions and /relationships come from the installed connectome slices ONLY. VCF never reads its own
+// relationship files. With no install list there are no relationships, and /health says so ('no-install-list').
 function loadSliceSource(ctx, forms) {
-  if (!fs.existsSync(path.join(ctx.slicesDir, 'installed.json'))) return null;
   return SL.loadSlices({ dir: ctx.slicesDir, forms: forms.entries.map(e => e.form), demo: ctx.demo });
 }
 function suggestFor(ctx, bundle, forms, options) {
   const slices = loadSliceSource(ctx, forms);
-  if (!slices) return SG.suggestForBundle(bundle, loadRelationships(ctx.root, ctx.demo).items.map(i => i.rel), options);
   const { asOf, patientId, ...rest } = options;
   return SS.suggestFromSlices(CX.resolveContext(bundle, { asOf, patientId }), slices, rest);
 }
@@ -189,14 +174,13 @@ function route(method, segs, ctx) {
   if (n === 1 && a === '' && ctx.rawPath === '/') return { allow: ['GET'], run: async () => ({ status: 302, body: { see: '/ui/fill.html', notice: NOTICE }, headers: { Location: '/ui/fill.html' } }) };
 
   if (n === 1 && a === 'health') return { allow: ['GET'], run: async () => {
-    const f = loadForms(root, demo), r = loadRelationships(root, demo);
-    const problems = { forms: FS.verifyReleased({ root }), relationships: RS.verifyReviewed({ root }), unavailableForms: f.unavailable, unavailableRelationships: r.unavailable };
+    const f = loadForms(root, demo);
     const slices = loadSliceSource(ctx, f);
-    if (slices) problems.slices = slices.leftOut.filter(x => !['draft-hidden', 'not-installed'].includes(x.reason));
-    const bad = problems.forms.length + problems.relationships.length + f.unavailable.length + r.unavailable.length + (slices ? problems.slices.length : 0);
+    const problems = { forms: FS.verifyReleased({ root }), unavailableForms: f.unavailable, slices: slices.leftOut.filter(x => !['draft-hidden', 'not-installed'].includes(x.reason)) };
+    const bad = problems.forms.length + f.unavailable.length + problems.slices.length;
     return { status: 200, body: {
       status: bad ? 'degraded' : 'ok', name: PKG.name, version: PKG.version, notice: NOTICE, readOnlyTowardEmr: true,
-      mode: { demo, authoring: allowAuthoring }, counts: { forms: formSummaries(f.entries).length, relationships: slices ? slices.relationships.length : r.items.length }, relationshipSource: slices ? 'slices' : 'files', problems
+      mode: { demo, authoring: allowAuthoring }, counts: { forms: formSummaries(f.entries).length, relationships: slices.relationships.length }, relationshipSource: 'slices', problems
     } };
   } };
 
@@ -212,9 +196,7 @@ function route(method, segs, ctx) {
 
   if (n === 1 && a === 'relationships') return { allow: ['GET'], run: async () => {
     const slices = loadSliceSource(ctx, loadForms(root, demo));
-    if (slices) return { status: 200, body: { demo, relationships: slices.relationships.map(x => SS.relationshipView(x, slices.merged)), unavailable: slices.leftOut.filter(x => x.reason !== 'not-installed') } };
-    const r = loadRelationships(root, demo);
-    return { status: 200, body: { demo, relationships: r.items.map(i => ({ reviewState: i.rel.status, demo: i.demo, relationship: i.rel })), unavailable: r.unavailable } };
+    return { status: 200, body: { demo, relationships: slices.relationships.map(x => SS.relationshipView(x, slices.merged)), unavailable: slices.leftOut.filter(x => x.reason !== 'not-installed') } };
   } };
 
   if (n === 1 && a === 'suggest') return { allow: ['POST'], run: async (req, url) => {
@@ -406,7 +388,6 @@ async function selftest() {
   const assert = require('assert');
   const os = require('os');
   const crypto = require('crypto');
-  const R = require('../relationships/schema');
   const clone = x => JSON.parse(JSON.stringify(x));
   const read = f => JSON.parse(fs.readFileSync(path.join(REPO_ROOT, f), 'utf8'));
   const man = read('fixtures/bundles/manifest.json'), ASOF = man.asOf;
@@ -417,31 +398,39 @@ async function selftest() {
   const tmp = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-api-')); tmpDirs.push(d); return d; };
   const now = () => new Date(`${ASOF}T10:00:00.000Z`);
 
-  // content of the temp stores
-  const spec = (id, trigger, form, over = {}) => ({ id, trigger, form, rationale: 'Synthetic test relationship (draft / synthetic): not a clinical claim.', provenance: { source: 'server selftest (synthetic)' }, createdBy: 'test-author', ...over });
-  const REL_SPECS = [
-    spec('fever-suggests-body-temperature', { anyOf: [FEVER], when: { all: [{ op: 'absent', concept: TEMP }, { not: { op: 'form-completed', formId: 'body-temperature', withinDays: 1 } }] } }, { id: 'body-temperature', version: 1 }),
-    spec('dm2-suggests-hba1c', { anyOf: [DM2], when: { not: { op: 'recency', concept: A1C, state: 'within', days: 90 } } }, { id: 'hba1c' }),
-    spec('htn-suggests-blood-pressure', { anyOf: [HTN], when: { not: { op: 'recency', concept: SYS, state: 'within', days: 90 } } }, { id: 'blood-pressure', version: 1 })
-  ];
-  const review = (root, s) => {
-    RS.createRelationship(s, { root, now });
-    return RS.promoteToReviewed(s.id, { reviewedBy: 'dr-test-reviewer', evidence: [{ type: 'other', ref: 'synthetic test evidence' }], context: { setting: 'outpatient (synthetic test)' }, root, now });
-  };
+  // content of the temp stores: forms, and a connectome slice folder (the only relationship source since S5.09d4b4a)
+  const VS = require('../../vendor/vcc/slice');
+  const baseSlice = read('fixtures/slices/fever-dm2.slice.json');
+  const REVIEWED_BY = { reviewer: 'dr-test-reviewer', evidence: 'synthetic test evidence' };
+  const sealSlice = x => { const y = clone(x); delete y.checksum; y.checksum = VS.sliceChecksum(y); return y; };
+  const rel = (id, from, to, when, reviewStatus) => ({ id, relationType: 'signals', from: { kind: 'element', id: from }, to: { kind: 'element', id: to }, rationale: 'Synthetic test relation (draft / synthetic): not a clinical claim.', source: 'authored', reviewStatus, version: '0.1.0', when, ...(reviewStatus === 'reviewed' ? REVIEWED_BY : {}) });
+  function testSlice(reviewStatus, only) {      // three relations at reviewStatus, plus one draft that must never fire without demo
+    const x = clone(baseSlice);
+    x.nodes.push({ kind: 'element', id: 'core.hypertension', version: '0.1.0', name: 'Hypertension' }, { kind: 'element', id: 'core.systolic', version: '0.1.0', name: 'Systolic blood pressure' });
+    x.concepts.push({ element: 'core.hypertension', codes: [{ system: SN, code: '38341003', version: 'demo-1' }] }, { element: 'core.systolic', codes: [{ system: LN, code: '8480-6', version: 'demo-1' }] });
+    const [fever, dm2] = x.relations;
+    Object.assign(fever, { reviewStatus }, reviewStatus === 'reviewed' ? REVIEWED_BY : {}); Object.assign(dm2, { reviewStatus }, reviewStatus === 'reviewed' ? REVIEWED_BY : {});
+    x.relations = [fever, dm2, rel('htn-signals-blood-pressure', 'core.hypertension', 'core.systolic', { not: { op: 'recency', concept: SYS, state: 'within', days: 90 } }, reviewStatus),
+      rel('proposed-fever-hba1c', 'core.fever', 'dm.hba1c', undefined, 'draft')];
+    x.relations.forEach(r => { if (r.when === undefined) delete r.when; });
+    if (only) x.relations = x.relations.filter(r => only.includes(r.id));
+    return sealSlice(x);
+  }
+  function writeSlices(root, slice) {
+    const d = path.join(root, 'slices'); fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, `${slice.id}.slice.json`), JSON.stringify(slice, null, 2));
+    fs.writeFileSync(path.join(d, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: [slice.id] }, null, 2));
+  }
   function releasedRoot() {
     const root = tmp();
     for (const id of STARTERS) { FS.saveDraft(read(`forms/drafts/${id}.json`), { root }); FS.publishForm(id, { reviewedBy: 'dr-test-reviewer', root }); }
-    for (const s of REL_SPECS) review(root, s);
-    // a retired rule (reviewed v1, then retired v2) and a proposed rule: neither may ever be listed or fire when demo is off
-    review(root, spec('retired-dm2-blood-pressure', { anyOf: [DM2] }, { id: 'blood-pressure', version: 1 }));
-    RS.retireRelationship('retired-dm2-blood-pressure', { by: 'dr-test-reviewer', root, now });
-    RS.createRelationship(spec('proposed-fever-hba1c', { anyOf: [FEVER] }, { id: 'hba1c', version: 1 }), { root, now });
+    writeSlices(root, testSlice('reviewed'));       // three reviewed relations and one draft: the draft may never be listed or fire when demo is off
     return root;
   }
-  function demoRoot() {                       // drafts only: nothing released, one proposed relationship
+  function demoRoot() {                       // drafts only: nothing released, one draft relation
     const root = tmp();
     for (const id of STARTERS) FS.saveDraft(read(`forms/drafts/${id}.json`), { root });
-    RS.createRelationship(spec('proposed-fever-body-temperature', { anyOf: [FEVER] }, { id: 'body-temperature', version: 1 }), { root, now });
+    writeSlices(root, testSlice('draft', ['fever-signals-body-temperature']));
     return root;
   }
   const snapshot = (root, skip = []) => {     // every file: relative path -> sha256 (so a write, delete or rename anywhere shows)
@@ -485,9 +474,9 @@ async function selftest() {
   try {
     // 1a. health, forms, questionnaires, relationships
     let r = await call(srv, 'GET', '/health');
-    assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'ok'); assert.strictEqual(r.json.name, 'vcf');
+    assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'ok', JSON.stringify(r.json.problems)); assert.strictEqual(r.json.name, 'vcf');
     assert.deepStrictEqual(r.json.mode, { demo: false, authoring: false }); assert.strictEqual(r.json.readOnlyTowardEmr, true);
-    assert.deepStrictEqual(r.json.counts, { forms: 3, relationships: 3 }, 'retired and proposed relationships are not counted');
+    assert.deepStrictEqual(r.json.counts, { forms: 3, relationships: 3 }, 'a draft relation is not counted');
     assert.ok(/synthetic/i.test(r.json.notice) && /not for clinical use/i.test(r.json.notice) && /synthetic/i.test(r.headers['x-vcf-notice']));
     assert.strictEqual(r.headers['cache-control'], 'no-store'); assert.strictEqual(r.headers['x-content-type-options'], 'nosniff');
     assert.ok(!Object.keys(r.headers).some(k => k.startsWith('access-control-')), 'no CORS headers');
@@ -510,22 +499,23 @@ async function selftest() {
     }
 
     r = await call(srv, 'GET', '/relationships');
-    assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json.relationships.map(x => x.relationship.id), ['dm2-suggests-hba1c', 'fever-suggests-body-temperature', 'htn-suggests-blood-pressure']);
-    for (const x of r.json.relationships) { assert.strictEqual(x.reviewState, 'reviewed'); assert.strictEqual(x.demo, false); assert.deepStrictEqual(R.validateRelationship(x.relationship).errors, []); assert.ok(x.relationship.reviewedBy && x.relationship.evidence.length); }
+    assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json.relationships.map(x => x.relationship.id), ['fever-signals-body-temperature', 'htn-signals-blood-pressure', 'type-2-diabetes-signals-hba1c']);
+    for (const x of r.json.relationships) { assert.strictEqual(x.reviewState, 'reviewed'); assert.strictEqual(x.demo, false); assert.strictEqual(x.relationship.status, 'reviewed'); assert.ok(x.relationship.trigger.anyOf.length && x.relationship.form.id); }
+    assert.deepStrictEqual(r.json.unavailable.map(u => u.reason), ['draft-hidden'], 'the draft relation is said to be hidden, not served')
 
     // 1b. suggestions: all six fixtures; same answer as calling the runtime directly on the same stored data
-    const rels = RS.listReleasable({ root }), forms = STARTERS.map(id => ({ id, version: 1, status: 'released' }));
-    const SGR = require('../runtime/suggest');
+    const forms = STARTERS.map(id => ({ id, version: 1, status: 'released' })), slicesNow = () => require('../slices/source').loadSlices({ dir: path.join(root, 'slices'), forms: STARTERS.map(id => FS.readReleased(id, 1, { root })), demo: false });
+    const SSR = require('../slices/suggest'), CXR0 = require('../runtime/context');
     for (const name of Object.keys(expected)) {
       r = await sg(srv, name);
       assert.strictEqual(r.status, 200, name); assert.strictEqual(r.json.status, 'ok', name); assert.strictEqual(r.json.demo, false);
       assert.deepStrictEqual(r.json.suggestions.map(s => s.formId).sort(), expected[name], name);
-      r.json.suggestions.forEach(s => { assert.deepStrictEqual(R.validateSuggestion(s).errors, []); assert.strictEqual(s.demo, false); assert.strictEqual(s.reviewState, 'reviewed'); assert.ok(!s.text.startsWith('DEMO')); });
-      assert.deepStrictEqual(r.json, SGR.suggestForBundle(bundleOf(name), rels, { asOf: ASOF, forms, demo: false }), name + ': the API adds nothing and drops nothing');
+      r.json.suggestions.forEach(s => { assert.strictEqual(s.demo, false); assert.strictEqual(s.reviewState, 'reviewed'); assert.ok(!s.text.startsWith('DEMO')); });
+      assert.deepStrictEqual(r.json, SSR.suggestFromSlices(CXR0.resolveContext(bundleOf(name), { asOf: ASOF }), slicesNow(), { forms, demo: false }), name + ': the API adds nothing and drops nothing');
       assert.deepStrictEqual((await sg(srv, name, '')).json, r.json, name + ': the default asOf is the (injected) clock date at the edge');
       assert.deepStrictEqual((await call(srv, 'POST', `/suggest?asOf=${ASOF}`, { body: bundleOf(name), type: 'application/fhir+json; charset=utf-8' })).json, r.json, name + ': fhir+json accepted');
     }
-    r = await sg(srv, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions.map(s => s.relationshipId), ['fever-suggests-body-temperature'], 'the proposed and the retired rule never fire');
+    r = await sg(srv, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions.map(s => s.relationshipId), ['fever-signals-body-temperature'], 'the draft rule never fires');
     r = await sg(srv, 'fever-recent-temperature'); assert.strictEqual(r.json.suppressed.length, 1, 'suppression is reported, not hidden');
     r = await sg(srv, 'dm2-htn', `?asOf=${ASOF}&patientId=nobody`); assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'insufficient-context'); assert.deepStrictEqual(r.json.suggestions, []);
     r = await call(srv, 'POST', '/suggest', { body: {} }); assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'insufficient-context'); assert.deepStrictEqual(r.json.suggestions, [], 'a non-Bundle object gives insufficient context, never a guess');
@@ -624,7 +614,7 @@ async function selftest() {
     }
     assert.strictEqual((await call(srv, 'GET', '/health', { headers: { Host: `localhost:${srv.port}` } })).status, 200); assert.strictEqual((await call(srv, 'GET', '/health', { headers: { Host: `[::1]:${srv.port}` } })).status, 200);
     const unknown = await call(srv, 'GET', '/authoring/forms/hba1c');
-    for (const [m, p, body] of [['GET', '/authoring/forms/hba1c'], ['PUT', '/authoring/forms/hba1c', read('forms/drafts/hba1c.json')], ['POST', '/authoring/relationships', REL_SPECS[0]], ['DELETE', '/authoring/forms/hba1c'], ['POST', '/authoring/relationships/x/promote', {}], ['POST', '/authoring', {}], ['PUT', '/authoring/relationships', {}]]) {
+    for (const [m, p, body] of [['GET', '/authoring/forms/hba1c'], ['PUT', '/authoring/forms/hba1c', read('forms/drafts/hba1c.json')], ['POST', '/authoring/relationships', { id: 'x' }], ['DELETE', '/authoring/forms/hba1c'], ['POST', '/authoring/relationships/x/promote', {}], ['POST', '/authoring', {}], ['PUT', '/authoring/relationships', {}]]) {
       r = await call(srv, m, p, body === undefined ? {} : { body });
       assert.strictEqual(r.status, 404, `${m} ${p} is a plain 404 without --allow-authoring`); assert.deepStrictEqual(r.json, unknown.json, `${m} ${p}: the same answer as any unknown route`);
     }
@@ -712,11 +702,17 @@ async function selftest() {
       assert.strictEqual((await call(s, 'GET', '/forms/body-temperature/questionnaire')).status, 404, 'a tampered form is never served');
       r = await call(s, 'GET', '/health'); assert.strictEqual(r.json.status, 'degraded'); assert.ok(r.json.problems.forms.some(p => p.file.includes('body-temperature')));
       r = await sg(s, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions, [], 'a suggestion for a form that cannot be served is not made');
-      // a hand-placed relationship file with a bad checksum is not listed and does not fire
-      const rf = path.join(rt, 'relationships', 'reviewed', 'dm2-suggests-hba1c', '1.json'); fs.chmodSync(rf, 0o644);
-      const x = JSON.parse(fs.readFileSync(rf, 'utf8')); x.rationale += ' edited'; fs.writeFileSync(rf, JSON.stringify(x, null, 2));
-      r = await call(s, 'GET', '/relationships'); assert.ok(!r.json.relationships.some(y => y.relationship.id === 'dm2-suggests-hba1c'));
-      assert.deepStrictEqual((await sg(s, 'dm2-no-hba1c')).json.suggestions, [], 'a tampered relationship never fires');
+      // an altered slice file (content changed, checksum not) is not served, is said in /health, and nothing fires from it
+      const sf = path.join(rt, 'slices', `${baseSlice.id}.slice.json`);
+      const x = JSON.parse(fs.readFileSync(sf, 'utf8')); x.version = '0.9.9'; fs.writeFileSync(sf, JSON.stringify(x, null, 2));
+      r = await call(s, 'GET', '/relationships'); assert.deepStrictEqual(r.json.relationships, []); assert.ok(r.json.unavailable.some(u => u.reason === 'invalid-or-altered'));
+      assert.deepStrictEqual((await sg(s, 'dm2-no-hba1c')).json.suggestions, [], 'an altered slice never fires');
+      r = await call(s, 'GET', '/health'); assert.ok(r.json.problems.slices.some(p => p.reason === 'invalid-or-altered'));
+      // no install list at all: no relationships, said in /health, still answers 200 (a missing source is shown as missing)
+      fs.rmSync(path.join(rt, 'slices'), { recursive: true });
+      r = await call(s, 'GET', '/relationships'); assert.deepStrictEqual([r.status, r.json.relationships], [200, []]);
+      r = await sg(s, 'dm2-no-hba1c'); assert.deepStrictEqual([r.status, r.json.suggestions], [200, []]);
+      r = await call(s, 'GET', '/health'); assert.ok(r.json.problems.slices.some(p => p.reason === 'no-install-list') && r.json.counts.relationships === 0 && r.json.relationshipSource === 'slices');
       // junk in the stores: stray files and bad names are reported, the rest keeps working
       fs.writeFileSync(path.join(rt, 'released', 'forms', 'hba1c', 'notes.txt'), 'x'); fs.mkdirSync(path.join(rt, 'released', 'forms', 'Bad_Name'));
       r = await call(s, 'GET', '/forms'); assert.ok(r.json.unavailable.some(u => u.code === 'bad-id')); assert.strictEqual((await call(s, 'GET', '/health')).status, 200);
@@ -731,10 +727,10 @@ async function selftest() {
       assert.deepStrictEqual((await call(plain, 'GET', '/relationships')).json.relationships, []); assert.deepStrictEqual((await sg(plain, 'fever-no-temperature')).json.suggestions, []);
       r = await call(demo, 'GET', '/forms'); assert.deepStrictEqual(r.json.forms.map(f => [f.id, f.status, f.demo]), [['blood-pressure', 'draft', true], ['body-temperature', 'draft', true], ['hba1c', 'draft', true]]);
       r = await call(demo, 'GET', '/forms/hba1c/questionnaire'); assert.strictEqual(r.status, 200); assert.strictEqual(r.headers['x-vcf-status'], 'draft (demo)');
-      r = await call(demo, 'GET', '/relationships'); assert.deepStrictEqual(r.json.relationships.map(x => [x.relationship.id, x.reviewState, x.demo]), [['proposed-fever-body-temperature', 'proposed', true]]);
+      r = await call(demo, 'GET', '/relationships'); assert.deepStrictEqual(r.json.relationships.map(x => [x.relationship.id, x.reviewState, x.demo]), [['fever-signals-body-temperature', 'draft', true]]);
       assert.strictEqual((await call(demo, 'GET', '/health')).json.mode.demo, true);
       r = await sg(demo, 'fever-no-temperature'); assert.strictEqual(r.json.demo, true); assert.strictEqual(r.json.suggestions.length, 1);
-      const s = r.json.suggestions[0]; assert.strictEqual(s.demo, true); assert.strictEqual(s.reviewState, 'proposed'); assert.ok(s.text.startsWith('DEMO (relationship not reviewed): ')); assert.deepStrictEqual(R.validateSuggestion(s).errors, []);
+      const s = r.json.suggestions[0]; assert.strictEqual(s.demo, true); assert.strictEqual(s.reviewState, 'draft'); assert.ok(s.text.startsWith('DEMO (relationship not reviewed): '));
       assert.deepStrictEqual((await sg(demo, 'empty')).json.suggestions, []);
       const pfb = read('fixtures/prefill/dm2-with-hba1c.json');         // prefill: a draft form is usable only in demo mode, and is labelled
       r = await call(plain, 'POST', `/prefill?formId=hba1c&asOf=${ASOF}`, { body: pfb }); assert.strictEqual(r.status, 404, 'a draft form is not prefilled without demo');
@@ -748,10 +744,9 @@ async function selftest() {
     const ra = releasedRoot(), s = await open({ root: ra, allowAuthoring: true });
     try {
       assert.strictEqual((await call(s, 'GET', '/health')).json.mode.authoring, true);
-      const frozen = ['released', 'relationships/reviewed'];
-      const guarded = () => { const o = snapshot(ra); for (const k of Object.keys(o)) if (!(k.startsWith('released/') || k.startsWith('relationships/reviewed/'))) delete o[k]; return o; };
-      const relOf = () => { const o = snapshot(ra); for (const k of Object.keys(o)) if (!k.startsWith('relationships/')) delete o[k]; return o; }; const relBefore = relOf();
-      const lockedBefore = guarded(); assert.ok(Object.keys(lockedBefore).length > 6);
+      const frozen = ['released', 'slices'];
+      const guarded = () => { const o = snapshot(ra); for (const k of Object.keys(o)) if (!(k.startsWith('released/') || k.startsWith('slices/'))) delete o[k]; return o; };
+            const lockedBefore = guarded(); assert.ok(Object.keys(lockedBefore).length > 4);
       const f1 = read('forms/drafts/hba1c.json');
       // forms
       let r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f1 }); assert.strictEqual(r.status, 409); assert.strictEqual(errorCode(r), 'version-released', 'a released version is never overwritten');
@@ -772,15 +767,14 @@ async function selftest() {
       // D-11: VCF no longer writes relationships; the route is gone even with the flag (the same 404 as any unknown route)
       const unknownA = await call(s, 'GET', '/authoring/nothing-here');
       for (const [m, p] of [['POST', '/authoring/relationships'], ['GET', '/authoring/relationships'], ['PUT', '/authoring/relationships'], ['POST', '/authoring/relationships/x/promote']]) {
-        r = await call(s, m, p, { body: spec('gone-route', { anyOf: [FEVER] }, { id: 'hba1c' }) });
+        r = await call(s, m, p, { body: { id: 'gone-route' } });
         assert.strictEqual(r.status, 404, `${m} ${p} is a plain 404 with the flag on`); assert.deepStrictEqual(r.json, unknownA.json, `${m} ${p}: the same answer as any unknown route`);
       }
-      assert.ok(!fs.existsSync(path.join(ra, 'relationships', 'drafts', 'gone-route.json')), 'the gone route writes nothing');
-      assert.deepStrictEqual(guarded(), lockedBefore, 'released forms and reviewed relationships are byte-identical after all authoring calls');
-      assert.deepStrictEqual(Object.keys(snapshot(ra)).filter(k => !frozen.some(f => k.startsWith(f + '/')) && !k.startsWith('relationships/')).sort().filter(k => !/^forms\/(drafts|audit)/.test(k)), [], 'writes landed only in forms/drafts + audit');
-      assert.deepStrictEqual(relOf(), relBefore, 'no authoring call writes anything under relationships/');
+      assert.ok(!fs.existsSync(path.join(ra, 'relationships')), 'the gone route writes nothing, and no relationships/ folder exists');
+      assert.deepStrictEqual(guarded(), lockedBefore, 'released forms and slices are byte-identical after all authoring calls');
+      assert.deepStrictEqual(Object.keys(snapshot(ra)).filter(k => !frozen.some(f => k.startsWith(f + '/'))).sort().filter(k => !/^forms\/(drafts|audit)/.test(k)), [], 'writes landed only in forms/drafts + audit');
       // the reviewed set is unchanged
-      r = await sg(s, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions.map(x => x.relationshipId), ['fever-suggests-body-temperature']);
+      r = await sg(s, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions.map(x => x.relationshipId), ['fever-signals-body-temperature']);
       assert.strictEqual((await call(s, 'GET', '/relationships')).json.relationships.length, 3);
       // browser guards on the authoring routes
       r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, headers: { Origin: 'http://evil.example' } }); assert.strictEqual(r.status, 403); assert.strictEqual(errorCode(r), 'bad-origin');

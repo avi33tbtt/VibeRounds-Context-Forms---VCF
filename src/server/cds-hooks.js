@@ -106,7 +106,6 @@ async function selftest() {
   const path = require('path');
   const http = require('http');
   const FS = require('../forms/store');
-  const RS = require('../relationships/store');
   const { createServer } = require('./app');
   const { orderLikeWords } = require('../runtime/explain');
   const repo = path.join(__dirname, '..', '..');
@@ -130,11 +129,11 @@ async function selftest() {
   assert.ok(!long.cards[0].detail.includes('](http'), 'authored text cannot make a link');
   assert.ok(checkResponse({ cards: [{ ...long.cards[0], suggestions: [] }] }).length, 'an action is reported');
 
-  // the real server, demo mode, starter drafts and one proposed relationship in a temp folder
+  // the real server, demo mode, a starter draft and the demo slice (draft relations) in a temp folder
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-cds-'));
   FS.saveDraft(read('forms/drafts/body-temperature.json'), { root });
-  RS.createRelationship({ id: 'fever-temperature', trigger: { anyOf: ['http://snomed.info/sct|386661006'] }, form: { id: 'body-temperature', version: 1 },
-    rationale: 'Selftest only (synthetic).', provenance: { source: 'selftest' }, createdBy: 'author' }, { root });
+  const installDemoSlice = r => { const d = path.join(r, 'slices'); fs.mkdirSync(d, { recursive: true }); fs.copyFileSync(path.join(repo, 'fixtures', 'slices', 'fever-dm2.slice.json'), path.join(d, 'fever-dm2.slice.json')); fs.writeFileSync(path.join(d, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: ['when.fever-dm2.slice'] })); };
+  installDemoSlice(root);
   const servers = [];
   const open = async demo => { const s = createServer({ root, demo }); await new Promise(r => s.listen(0, '127.0.0.1', r)); servers.push(s); return s.address().port; };
   const call = (port, method, p, body) => new Promise((resolve, reject) => {
@@ -163,7 +162,7 @@ async function selftest() {
     assert.strictEqual((await call(port, 'POST', url, partial)).status, 412);
     assert.strictEqual((await call(port, 'POST', '/cds-services/other', sample())).status, 404);
     assert.strictEqual((await call(port, 'GET', url)).status, 405);
-    assert.deepStrictEqual((await call(await open(false), 'POST', url, sample())).json, { cards: [] }, 'proposed never fires without demo');
+    assert.deepStrictEqual((await call(await open(false), 'POST', url, sample())).json, { cards: [] }, 'a draft relation never fires without demo');
   } finally {
     for (const s of servers) s.close();
     fs.rmSync(root, { recursive: true, force: true });
