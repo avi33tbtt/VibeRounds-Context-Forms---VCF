@@ -12,12 +12,7 @@
  *   draftForm({ fetch, settings, concept, createdBy })   model -> spec -> POST /authoring/build -> { ok, form } or the reasons
  *   saveDraft(fetch, form)   PUT /authoring/forms/:id (a draft only, never automatic)
  *   createDraftApp({ doc, fetch, storage }).start()
- * T-102: makeLogger(fetch) -> log(entry): POST /authoring/llm-log; draftForm and proposeRelationships take { log } and use no answer that was not logged.
- * T-101 (propose relationships for one chosen form; output is always origin "llm", status "proposed", no evidence, no reviewer):
- *   buildProposeMessages(form) / parseProposalReply(text) / makeProposalSpec(...)   prompt, strict reply parsing, spec whitelist
- *   proposeRelationships({ fetch, settings, form, createdBy })   model -> trigger codes checked against the demo terminology -> specs (nothing saved)
- *   saveProposal(fetch, spec)   POST /authoring/relationships (proposed only, never automatic)
- *   createProposeApp({ doc, fetch, storage }).start()
+ * T-102: makeLogger(fetch) -> log(entry): POST /authoring/llm-log; draftForm takes { log } and uses no answer that was not logged.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -27,7 +22,7 @@
       var store = null;
       try { store = root.localStorage || null; } catch (e) { store = null; }   // a browser can refuse storage
       var args = { doc: root.document, fetch: root.fetch.bind(root), storage: store };
-      root.VCFLlm.createLlmApp(args).start(); root.VCFLlm.createDraftApp(args).start(); root.VCFLlm.createProposeApp(args).start();
+      root.VCFLlm.createLlmApp(args).start(); root.VCFLlm.createDraftApp(args).start();
     }
   }
 })(typeof self !== 'undefined' ? self : this, function () {
@@ -362,185 +357,5 @@
     return { start: start, onSearch: onSearch, onGo: onGo, onSave: onSave };
   }
 
-  // ---- T-101: propose relationships for one chosen form. The model proposes trigger codes and a rationale; the page sets everything else.
-  // Evidence is always empty and there is no reviewer, so nothing here can be reviewed: a human adds evidence, context and a name later (command line, F-050).
-  var SLUG_RE = /^[a-z0-9][a-z0-9-]{0,63}$/, SNOMED_RE = /^https?:\/\/snomed\.info\/sct$/, CODE_RE = /^[0-9]{3,18}$/;
-  function validForm(f) { return !!f && typeof f === 'object' && typeof f.id === 'string' && SLUG_RE.test(f.id) && typeof f.title === 'string' && !!f.title && typeof f.version === 'number' && f.version % 1 === 0 && f.version >= 1; }
-
-  function buildProposeMessages(form) {
-    var ctx = (Array.isArray(form.contextConcepts) ? form.contextConcepts : []).filter(function (c) { return typeof c === 'string'; }).slice(0, 10).join(', ');
-    var sys = [
-      'You propose possible trigger concepts for ONE small FHIR questionnaire in a prototype. Answer with a single JSON object and nothing else: no prose, no markdown.',
-      'Shape: {\"proposals\": [{\"trigger\": [{\"code\": text, \"display\": text}], \"rationale\": text}]} with 1 to 3 proposals; each trigger has 1 to 3 SNOMED CT concepts (a diagnosis or clinical finding after which a person might consider this form).',
-      'code is the SNOMED CT concept id only (digits). Use a code only if you are sure it is real; otherwise leave the proposal out.',
-      'rationale is one or two plain sentences on why the form may be worth considering. Say \"may\" or \"consider\"; never give an instruction or a clinical claim.',
-      'Do not include evidence, references, status, origin, reviewer, id or conditions. Use no personal data.'
-    ].join('\n');
-    var user = 'Propose triggers for this form.\nForm id: ' + form.id + '\nTitle: ' + form.title + '\nVersion: ' + form.version + (ctx ? '\nContext concepts: ' + ctx : '');
-    return [{ role: 'system', content: sys }, { role: 'user', content: user }];
-  }
-
-  // Strict, like parseDraftReply: one JSON object, nothing around it. Any malformed proposal refuses the whole answer (never repaired).
-  function parseProposalReply(t) {
-    var s = typeof t === 'string' ? t.trim() : '';
-    var m = /^```(?:json)?[ \t]*\n([\s\S]*?)\n```$/.exec(s);
-    if (m) s = m[1].trim();
-    if (!s) return bad('empty-answer', 'The model sent an empty answer.');
-    if (s.charAt(0) !== '{' || s.charAt(s.length - 1) !== '}') return bad('not-json-only', 'The model answer was not a single JSON object, so nothing was used.');
-    var o;
-    try { o = JSON.parse(s); } catch (e) { return bad('bad-json', 'The model answer was not valid JSON, so nothing was used.'); }
-    if (!o || typeof o !== 'object' || Array.isArray(o) || !Array.isArray(o.proposals) || !o.proposals.length) return bad('no-proposals', 'The model answer had no proposals.');
-    if (o.proposals.length > 5) return bad('too-many-proposals', 'The model answer had too many proposals.');
-    var out = [];
-    for (var i = 0; i < o.proposals.length; i++) {
-      var p = o.proposals[i];
-      if (!p || typeof p !== 'object' || Array.isArray(p) || !Array.isArray(p.trigger) || !p.trigger.length || p.trigger.length > 3 || typeof p.rationale !== 'string' || !p.rationale.trim())
-        return bad('bad-proposal', 'Proposal ' + (i + 1) + ' was not a trigger list with a rationale, so nothing was used.');
-      var codes = [];
-      for (var j = 0; j < p.trigger.length; j++) {
-        var c = p.trigger[j];
-        if (!c || typeof c !== 'object' || typeof c.code !== 'string' || !CODE_RE.test(c.code.trim())) return bad('bad-proposal', 'Proposal ' + (i + 1) + ' had a trigger code that is not a SNOMED CT concept id, so nothing was used.');
-        if (codes.indexOf(c.code.trim()) < 0) codes.push(c.code.trim());
-      }
-      out.push({ codes: codes, rationale: p.rationale.trim().slice(0, 900) });   // only codes and the rationale are taken from the model
-    }
-    return { ok: true, proposals: out };
-  }
-
-  // concepts: [{ system, code, display }] as the demo terminology returned them (the model's own displays are never used).
-  function makeProposalSpec(rationale, concepts, form, createdBy, model) {
-    var tail = slug(concepts.map(function (c) { return c.display; }).join(' ')).replace(/^llm-/, '');
-    var id = ('llm-' + form.id.slice(0, 24) + '-' + tail).slice(0, 64).replace(/-+$/, '');
-    return {
-      id: id, status: 'proposed', origin: 'llm', type: 'suggests-form',
-      trigger: { anyOf: concepts.map(function (c) { return c.system + '|' + c.code; }) }, form: { id: form.id, version: form.version },
-      context: {}, rationale: ('LLM proposal, not reviewed: ' + rationale).slice(0, 1000), evidence: [],
-      provenance: { source: 'LLM proposal (' + model + ' via OpenRouter), not reviewed' }, createdBy: trim(createdBy)
-    };
-  }
-
-  function lookupSnomed(fetchFn, code) {   // -> concept from the demo terminology, or null; throws on a failed request
-    return Promise.resolve().then(function () { return fetchFn('/authoring/concepts?q=' + encodeURIComponent(code)); }).then(function (res) {
-      return res.text().then(function (body) {
-        if (res.status === 404) { var e = new Error('off'); e.authoringOff = true; throw e; }
-        var j = null; try { j = JSON.parse(body); } catch (x) { j = null; }
-        if (res.status !== 200 || !j || !Array.isArray(j.concepts)) { var f = new Error('lookup'); f.lookupFailed = true; throw f; }
-        for (var i = 0; i < j.concepts.length; i++) { var c = j.concepts[i]; if (validConcept(c) && c.code === code && SNOMED_RE.test(c.system)) return { system: c.system, code: c.code, display: c.display }; }
-        return null;
-      });
-    });
-  }
-
-  function proposeRelationships(o) {
-    var opt = o || {}, settings = opt.settings || {};
-    if (!validForm(opt.form)) return Promise.resolve(bad('no-form', 'Choose a form first.'));
-    if (!trim(opt.createdBy)) return Promise.resolve(bad('created-by-required', 'Enter your name first: a proposal needs a named author.'));
-    return askModel({ fetch: opt.fetch, settings: settings, messages: buildProposeMessages(opt.form), maxTokens: 1500, timeoutMs: 90000 }).then(function (r) {
-      if (!r.ok) return r;
-      return logCall(opt, 'relationship-proposal', opt.form.id, buildProposeMessages(opt.form), r.text).then(function (l) { return l.ok ? r : l; });
-    }).then(function (r) {
-      if (!r.ok) return r;
-      var p = parseProposalReply(r.text);
-      if (!p.ok) return p;
-      var items = [], refused = [], seen = {}, chain = Promise.resolve();
-      p.proposals.forEach(function (prop, i) {
-        chain = chain.then(function () {
-          var found = [], k = 0;
-          function next() {
-            if (k >= prop.codes.length) return Promise.resolve();
-            var code = prop.codes[k++];
-            return lookupSnomed(opt.fetch, code).then(function (c) {
-              if (!c) { refused.push({ proposal: i + 1, code: code, message: 'Proposal ' + (i + 1) + ': code ' + code + ' is not in the demo SNOMED CT list, so the proposal was dropped.' }); found = null; return; }
-              if (found) found.push(c);
-              return next();
-            });
-          }
-          return next().then(function () {
-            if (!found) return;
-            var spec = makeProposalSpec(prop.rationale, found, opt.form, opt.createdBy, settings.model);
-            if (seen[spec.id]) { refused.push({ proposal: i + 1, code: '', message: 'Proposal ' + (i + 1) + ' repeats an earlier one, so it was dropped.' }); return; }
-            seen[spec.id] = true; items.push({ spec: spec, concepts: found });
-          });
-        });
-      });
-      return chain.then(function () { return { ok: true, items: items, refused: refused }; }).catch(function (e) {
-        if (e && e.authoringOff) return bad('authoring-off', 'Authoring is off. Start the server with --allow-authoring.');
-        return e && e.lookupFailed ? bad('lookup-failed', 'The concept check failed, so nothing was used.') : bad('unreachable', 'Cannot reach the VCF server.');
-      });
-    });
-  }
-
-  function saveProposal(fetchFn, spec) {
-    var okShape = !!spec && typeof spec === 'object' && typeof spec.id === 'string' && spec.origin === 'llm' && spec.status === 'proposed' && !('reviewedBy' in spec) && Array.isArray(spec.evidence) && !spec.evidence.length && !('checksum' in spec);
-    if (typeof fetchFn !== 'function' || !okShape) return Promise.resolve(bad('not-a-proposal', 'Only an LLM proposal with no evidence and no reviewer can be saved from this page.'));
-    return Promise.resolve().then(function () {
-      return fetchFn('/authoring/relationships', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(spec) });
-    }).then(function (res) {
-      return res.text().then(function (body) {
-        var j = null; try { j = JSON.parse(body); } catch (e) { j = null; }
-        if (res.status === 201 && j && typeof j.saved === 'string') return { ok: true, saved: j.saved };
-        if (res.status === 404) return bad('authoring-off', 'Authoring is off. Start the server with --allow-authoring.');
-        if (j && j.error && typeof j.error.message === 'string') return { ok: false, error: { code: 'save-refused', message: 'The proposal was not saved: ' + j.error.message, errors: reasons(j.error.errors) } };
-        return bad('save-failed', 'The proposal was not saved.');
-      });
-    }).catch(function () { return bad('unreachable', 'Cannot reach the VCF server.'); });
-  }
-
-  function createProposeApp(o) {
-    var doc = o.doc, fetchFn = o.fetch, storage = o.storage === undefined ? null : o.storage, ptoken = 0, forms = [];
-    function el(id) { return doc.getElementById(id); }
-    function say(msg, isBad) { var s = el('p-status'); if (s) { s.textContent = msg; if (s.classList) { if (isBad) s.classList.add('err'); else s.classList.remove('err'); } } }
-    function showErrors(list) {
-      var ul = el('p-errors'); ul.textContent = '';
-      (list || []).forEach(function (m) { var li = doc.createElement('li'); li.textContent = m; ul.appendChild(li); });
-    }
-    function reset() { el('p-list').textContent = ''; showErrors([]); }
-    function chosenForm() { var id = el('p-form').value; for (var i = 0; i < forms.length; i++) if (forms[i].id === id) return forms[i]; return null; }
-    function loadForms() {
-      return Promise.resolve().then(function () { return fetchFn('/forms'); }).then(function (res) {
-        return res.text().then(function (body) {
-          var j = null; try { j = JSON.parse(body); } catch (e) { j = null; }
-          if (res.status !== 200 || !j || !Array.isArray(j.forms)) { say('The form list could not be loaded.', true); return; }
-          forms = j.forms.filter(validForm);
-          var sel = el('p-form'); sel.textContent = '';
-          forms.forEach(function (f) { var op = doc.createElement('option'); op.value = f.id; op.textContent = f.title + ' (' + f.id + ' v' + f.version + ', ' + (typeof f.status === 'string' ? f.status : '?') + ')'; sel.appendChild(op); });
-          if (!forms.length) say('No form is available. Start the server with --demo, or release a form first.', true);
-        });
-      }).catch(function () { say('Cannot reach the VCF server.', true); });
-    }
-    function addItem(item) {
-      var li = doc.createElement('li'), pre = doc.createElement('pre'), b = doc.createElement('button'), names = item.concepts.map(function (c) { return c.display + ' (' + c.code + ')'; }).join(', ');
-      li.textContent = 'Trigger: ' + names + ' -> form ' + item.spec.form.id + ' v' + item.spec.form.version + '. Status proposed, origin llm, no evidence, no reviewer. ';
-      pre.textContent = JSON.stringify(item.spec, null, 2);
-      b.textContent = 'Save proposal'; b.type = 'button';
-      b.addEventListener('click', function () {
-        b.disabled = true;
-        return saveProposal(fetchFn, item.spec).then(function (r) {
-          if (r.ok) say('Saved ' + r.saved + ' (origin llm, proposed, not reviewed).', false); else { b.disabled = false; say(r.error.message, true); showErrors(r.error.errors); }
-        });
-      });
-      li.appendChild(b); li.appendChild(pre); el('p-list').appendChild(li);
-    }
-    function onGo() {
-      var mine = ++ptoken; reset();
-      say('Asking the model…', false);
-      return proposeRelationships({ fetch: fetchFn, log: makeLogger(fetchFn), settings: loadSettings(storage), form: chosenForm(), createdBy: el('p-by').value }).then(function (r) {
-        if (mine !== ptoken) return;   // a newer click wins; an old answer is dropped
-        if (!r.ok) { say(r.error.message, true); return; }
-        r.items.forEach(addItem);
-        showErrors(r.refused.map(function (x) { return x.message; }));
-        say(r.items.length ? r.items.length + ' proposal(s) ready. Nothing is saved. Read each one: codes are checked against the demo list only, and evidence is empty.' : 'No proposal could be used.', !r.items.length);
-      });
-    }
-    function start() {
-      var ids = ['p-form', 'p-by', 'p-go', 'p-status', 'p-errors', 'p-list'];
-      for (var i = 0; i < ids.length; i++) if (!el(ids[i])) return false;
-      el('p-go').addEventListener('click', onGo);
-      loadForms();
-      return true;
-    }
-    return { start: start, onGo: onGo, loadForms: loadForms };
-  }
-
-  return { OR_URL: OR_URL, KEY_NAME: KEY_NAME, MODEL_NAME: MODEL_NAME, cleanKey: cleanKey, cleanModel: cleanModel, checkSettings: checkSettings, loadSettings: loadSettings, saveSettings: saveSettings, clearSettings: clearSettings, describeSettings: describeSettings, askModel: askModel, testConnection: testConnection, createLlmApp: createLlmApp, buildDraftMessages: buildDraftMessages, parseDraftReply: parseDraftReply, makeDraftSpec: makeDraftSpec, draftForm: draftForm, saveDraft: saveDraft, createDraftApp: createDraftApp, buildProposeMessages: buildProposeMessages, parseProposalReply: parseProposalReply, makeProposalSpec: makeProposalSpec, proposeRelationships: proposeRelationships, saveProposal: saveProposal, createProposeApp: createProposeApp, makeLogger: makeLogger };
+  return { OR_URL: OR_URL, KEY_NAME: KEY_NAME, MODEL_NAME: MODEL_NAME, cleanKey: cleanKey, cleanModel: cleanModel, checkSettings: checkSettings, loadSettings: loadSettings, saveSettings: saveSettings, clearSettings: clearSettings, describeSettings: describeSettings, askModel: askModel, testConnection: testConnection, createLlmApp: createLlmApp, buildDraftMessages: buildDraftMessages, parseDraftReply: parseDraftReply, makeDraftSpec: makeDraftSpec, draftForm: draftForm, saveDraft: saveDraft, createDraftApp: createDraftApp, makeLogger: makeLogger };
 });

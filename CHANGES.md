@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- S5.09d4b2 (2026-12-10): AI page stops proposing and saving relationships (T-101 code, panel, tests and UI-CHECK steps 18 to 25 removed); `POST /authoring/relationships` removed, server selftest checks it answers 404.
 - T-110 (2026-12-09): full test run 34/34 after fixing a flaky stale-answer check in src/ui/ui-check.js (test only); README tidied; docs/KNOWN-LIMITS.md added.
 - Baseline 2026-12-08 (S0.03): `npm test` on main: 9 selftests, 0 failed. Run twice: without a Marketplace clone the real-clone cases are skipped; with `VCC_MARKETPLACE_DIR` set to a clone at commit 7c98b05 all pass (28 artefacts, 41 packages, 51 concepts, 67 package nodes, 175 structural edges).
 - T-043: src/connectome/structural-edges.js (package -> concept and package -> package structural edges, deterministic, 175 on the real Marketplace); registered in scripts/run-tests.js; CONTRACTS.md structural-edge mapping; DECISIONS V-023.

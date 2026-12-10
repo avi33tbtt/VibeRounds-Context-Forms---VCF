@@ -10,7 +10,7 @@
 <main>
 <p class="vcf-banner">Prototype. Synthetic data only. Not for clinical use.</p>
 <h1>AI settings (OpenRouter)</h1>
-<p class="mut">Your key and model are saved in this browser only. This page sends requests straight from the browser to openrouter.ai; the VCF server never receives the key and has no AI code. Only text typed on this page is ever sent, plus (in the relationship panel) the title and concept codes of the one form you choose: no patient file, no relationship from this repo. Every model call (the prompt and the raw answer, never the key) is logged on the server in forms/audit-llm.jsonl before the answer is used. Anyone who can use this browser profile can read the saved key, so use a key with a low spending limit.</p>
+<p class="mut">Your key and model are saved in this browser only. This page sends requests straight from the browser to openrouter.ai; the VCF server never receives the key and has no AI code. Only text typed on this page is ever sent: no patient file. This page does not propose or save relationships; those are written in the Marketplace. Every model call (the prompt and the raw answer, never the key) is logged on the server in forms/audit-llm.jsonl before the answer is used. Anyone who can use this browser profile can read the saved key, so use a key with a low spending limit.</p>
 <fieldset><legend>Connection</legend>
 <label>API key (leave empty to keep the saved key) <input id="llm-key" type="password" autocomplete="off" spellcheck="false"></label>
 <label>Model (openrouter.ai/models, for example provider/model-name:free) <input id="llm-model" autocomplete="off" spellcheck="false"></label>
@@ -33,16 +33,6 @@
 <p id="d-status" role="status" aria-live="polite"></p>
 <ul id="d-errors" class="err"></ul>
 <pre id="d-preview"></pre>
-</fieldset>
-<fieldset><legend>Propose relationships with AI</legend>
-<p class="mut">The model sees the title and concept codes of the form you choose and proposes trigger concepts with a rationale. Each trigger code is checked against the demo SNOMED CT list; others are dropped. A proposal is saved only when you press its Save button, always as origin "llm", status "proposed", with no evidence and no reviewer. It cannot suggest anything until a named human reviews it with evidence and context (command line, see docs).</p>
-<label>Form <select id="p-form"></select></label>
-<label>Your name (the proposal's author) <input id="p-by" autocomplete="off"></label>
-<button id="p-go" type="button">Propose relationships</button>
-<p>Needs the server started with --allow-authoring.</p>
-<p id="p-status" role="status" aria-live="polite"></p>
-<ul id="p-errors" class="err"></ul>
-<ul id="p-list"></ul>
 </fieldset>
 </main>
 <script src="/ui/llm.js"></script>

@@ -102,24 +102,13 @@ Draft panel (T-100b). Start the server as `node src/server/app.js --demo --allow
 | 16 | Restart without `--allow-authoring`, **Draft form** | "Authoring is off. Start the server with --allow-authoring." |
 | 17 | If the model answers with prose or a refused draft | A plain sentence or the list of reasons; nothing saved. |
 
-Proposal panel (T-101). Same scratch-folder server as the draft panel (`--demo --allow-authoring --root ../vcf-scratch`).
-
-| # | Do | Expect |
-| --- | --- | --- |
-| 18 | Open `/ui/llm.html`, look at the **Form** list | The demo forms are listed with id, version and status. |
-| 19 | Press **Propose relationships** with no name | "Enter your name first". No request to openrouter.ai. |
-| 20 | Enter your name, choose Body temperature, **Propose relationships** | One or more items, each with the trigger concept names and codes, and JSON with `"origin": "llm"`, `"status": "proposed"`, `"evidence": []` and no `reviewedBy`. "Nothing is saved." The scratch folder has no new relationship. |
-| 21 | If a code was unknown | It is listed in red as dropped ("not in the demo SNOMED CT list"), the rest stay. |
-| 22 | Read a proposal: does the trigger make sense for the form? | You decide. Codes are only checked against the tiny demo list. |
-| 23 | **Save proposal** | "Saved relationships/drafts/llm-....json (origin llm, proposed, not reviewed)." The file is in the scratch folder; pressing Save again for the same id is refused with a reason. |
-| 24 | In the scratch folder, run the review command for that id with no evidence, then with your own name as reviewer | Both refused (see `docs/` for `src/relationships/review.js`). |
-| 25 | Restart without `--allow-authoring`, **Propose relationships** | "Authoring is off. Start the server with --allow-authoring." |
+Proposal panel (T-101): removed in S5.09d4b2 (D-11). `/ui/llm.html` has no relationship panel; steps 18 to 25 no longer exist.
 
 Log (T-102). Same scratch-folder server as above.
 
 | # | Do | Expect |
 | --- | --- | --- |
-| 26 | Draft a form (step 13) or propose relationships (step 20) | The scratch folder now has `forms/audit-llm.jsonl` with one new line per press: the prompt messages and the raw model answer, your name, the model. The key is not in it. |
+| 26 | Draft a form (step 13) | The scratch folder now has `forms/audit-llm.jsonl` with one new line per press: the prompt messages and the raw model answer, your name, the model. The key is not in it. |
 | 27 | Make the model answer wrongly (for example a model that adds prose) | The page refuses the answer, and the log still has the line. |
 | 28 | Restart without `--allow-authoring`, press **Draft form** | "Authoring is off": no log, no draft. |
 

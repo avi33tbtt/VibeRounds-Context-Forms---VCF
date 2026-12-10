@@ -20,12 +20,11 @@
 //   GET  /authoring/concepts?q=TEXT[&system=URI]   search the demo terminology (T-034)
 //   POST /authoring/build                 body: a form builder spec -> { form } or 422 with errors; writes nothing (T-034)
 //   POST /authoring/llm-log               body: { kind, model, subject, createdBy, messages, reply } -> one line in forms/audit-llm.jsonl (T-102; append only)
-//   POST /authoring/relationships         body: a creation spec -> relationships/drafts/<id>.json as "proposed" or "draft" (createRelationship, audited)
 //   There is no route that reviews, promotes, publishes, retires or releases anything (F-033).
 // Demo mode (--demo): draft forms and draft/proposed relationships are loaded too, and the runtime labels every such suggestion "DEMO (relationship not reviewed): " (F-004).
 //
 // The server reads files on every request, so a release or a new draft shows up without a restart. Only the request handler of the authoring
-// routes calls a writing function, and only the form store's saveDraft and the relationship store's createRelationship. No CORS headers are sent.
+// routes calls a writing function, and only the form store's saveDraft (VCF no longer writes relationships: they are written in the Marketplace, D-11). No CORS headers are sent.
 // Self-test:  node src/server/app.js --selftest   (temp folders and a loopback port chosen by the OS; never touches the real forms/ or relationships/)
 const http = require('http');
 const fs = require('fs');
@@ -321,16 +320,6 @@ function route(method, segs, ctx) {
     return { status: 201, body: { logged: 'forms/audit-llm.jsonl', seq: line.seq } };
   } };
 
-  if (n === 2 && a === 'authoring' && b === 'relationships') return { allow: ['POST'], authoring: true, run: async req => {
-    const spec = await readJson(req);
-    let rel;
-    try { rel = RS.createRelationship(spec, { root, now: () => ctx.now().toISOString() }); }
-    catch (e) {
-      if (!(e instanceof RS.RelationshipError)) throw e;
-      throw new ApiError(['draft-exists', 'version-not-newer'].includes(e.code) ? 409 : 422, e.code, e.message, e.errors ? { errors: e.errors } : undefined);
-    }
-    return { status: 201, body: { saved: `relationships/drafts/${rel.id}.json`, relationship: rel }, headers: { Location: `/relationships` } };
-  } };
 
   return null;
 }
@@ -485,7 +474,7 @@ async function selftest() {
   // 0. the real repo is not touched by this test, and the module has no writing code of its own
   const realBefore = snapshot(REPO_ROOT, ['.git', 'node_modules']);
   const src = fs.readFileSync(__filename, 'utf8').split('\n// ---- self-test')[0];
-  assert.ok(!/writeFile|appendFile|mkdir|rmSync|unlink|rename|createWriteStream|copyFile|chmod/.test(src.replace(/\/\/.*$/gm, '')), 'server code never writes files directly: authoring goes through the two store functions');
+  assert.ok(!/writeFile|appendFile|mkdir|rmSync|unlink|rename|createWriteStream|copyFile|chmod/.test(src.replace(/\/\/.*$/gm, '')), 'server code never writes files directly: authoring goes through saveDraft only');
   assert.ok(!/Access-Control|\bcors\b/i.test(src.replace(/\/\/.*$/gm, '')), 'no CORS headers are ever set');
   assert.ok(!/\.promoteToReviewed|\.retireRelationship|\.reviseRelationship|\.publishForm|releasePackage/.test(src), 'no code path reviews, promotes, retires, publishes or releases');
 
@@ -761,6 +750,7 @@ async function selftest() {
       assert.strictEqual((await call(s, 'GET', '/health')).json.mode.authoring, true);
       const frozen = ['released', 'relationships/reviewed'];
       const guarded = () => { const o = snapshot(ra); for (const k of Object.keys(o)) if (!(k.startsWith('released/') || k.startsWith('relationships/reviewed/'))) delete o[k]; return o; };
+      const relOf = () => { const o = snapshot(ra); for (const k of Object.keys(o)) if (!k.startsWith('relationships/')) delete o[k]; return o; }; const relBefore = relOf();
       const lockedBefore = guarded(); assert.ok(Object.keys(lockedBefore).length > 6);
       const f1 = read('forms/drafts/hba1c.json');
       // forms
@@ -779,24 +769,17 @@ async function selftest() {
       r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, type: 'text/plain' }); assert.strictEqual(r.status, 415);
       r = await call(s, 'PUT', '/authoring/forms/hba1c', { raw: '{' }); assert.strictEqual(errorCode(r), 'bad-json');
       r = await call(s, 'POST', '/authoring/forms/hba1c', { body: f2 }); assert.strictEqual(r.status, 405); assert.strictEqual(r.headers.allow, 'PUT');
-      r = await call(s, 'GET', '/authoring/relationships'); assert.strictEqual(r.status, 405); assert.strictEqual(r.headers.allow, 'POST');
-      // relationships
-      const auditBefore = RS.readAudit({ root: ra }).length;
-      const newSpec = spec('fever-suggests-hba1c-test', { anyOf: [FEVER] }, { id: 'hba1c', version: 1 });
-      r = await call(s, 'POST', '/authoring/relationships', { body: newSpec }); assert.strictEqual(r.status, 201, r.text);
-      assert.strictEqual(r.json.relationship.status, 'proposed'); assert.ok(!('reviewedBy' in r.json.relationship)); assert.deepStrictEqual(R.validateRelationship(r.json.relationship).errors, []);
-      assert.ok(fs.existsSync(path.join(ra, 'relationships', 'drafts', 'fever-suggests-hba1c-test.json'))); assert.ok(!fs.existsSync(path.join(ra, 'relationships', 'reviewed', 'fever-suggests-hba1c-test')));
-      assert.strictEqual(RS.readAudit({ root: ra }).length, auditBefore + 1, 'one audit line for the creation'); assert.strictEqual(RS.readAudit({ root: ra }).pop().action, 'create');
-      for (const [label, body, st, code] of [
-        ['same id again', newSpec, 409, 'draft-exists'], ['born reviewed', spec('born-reviewed', { anyOf: [FEVER] }, { id: 'hba1c' }, { status: 'reviewed' }), 422, 'bad-initial-status'], ['reviewer smuggled in', spec('smuggled', { anyOf: [FEVER] }, { id: 'hba1c' }, { reviewedBy: 'me' }), 422, 'unknown-field'],
-        ['checksum smuggled in', spec('smuggled2', { anyOf: [FEVER] }, { id: 'hba1c' }, { checksum: 'sha256:' + '0'.repeat(64) }), 422, 'unknown-field'], ['no creator', spec('nobody', { anyOf: [FEVER] }, { id: 'hba1c' }, { createdBy: '' }), 422, 'person-required'],
-        ['empty trigger', spec('empty-trigger', { anyOf: [] }, { id: 'hba1c' }), 422, null], ['bad id', spec('Bad Id', { anyOf: [FEVER] }, { id: 'hba1c' }), 422, 'bad-id'],
-        ['older than reviewed', spec('dm2-suggests-hba1c', { anyOf: [DM2] }, { id: 'hba1c' }, { version: 1 }), 409, 'version-not-newer']]) {
-        r = await call(s, 'POST', '/authoring/relationships', { body }); assert.strictEqual(r.status, st, label + ' ' + r.text); if (code) assert.strictEqual(errorCode(r), code, label);
+      // D-11: VCF no longer writes relationships; the route is gone even with the flag (the same 404 as any unknown route)
+      const unknownA = await call(s, 'GET', '/authoring/nothing-here');
+      for (const [m, p] of [['POST', '/authoring/relationships'], ['GET', '/authoring/relationships'], ['PUT', '/authoring/relationships'], ['POST', '/authoring/relationships/x/promote']]) {
+        r = await call(s, m, p, { body: spec('gone-route', { anyOf: [FEVER] }, { id: 'hba1c' }) });
+        assert.strictEqual(r.status, 404, `${m} ${p} is a plain 404 with the flag on`); assert.deepStrictEqual(r.json, unknownA.json, `${m} ${p}: the same answer as any unknown route`);
       }
+      assert.ok(!fs.existsSync(path.join(ra, 'relationships', 'drafts', 'gone-route.json')), 'the gone route writes nothing');
       assert.deepStrictEqual(guarded(), lockedBefore, 'released forms and reviewed relationships are byte-identical after all authoring calls');
-      assert.deepStrictEqual(Object.keys(snapshot(ra)).filter(k => !frozen.some(f => k.startsWith(f + '/'))).sort().filter(k => !/^(relationships\/(drafts|audit)|forms\/(drafts|audit))/.test(k)), [], 'writes landed only in forms/drafts and relationships/drafts + audit');
-      // the new proposed relationship never fires with demo off; the reviewed set is unchanged
+      assert.deepStrictEqual(Object.keys(snapshot(ra)).filter(k => !frozen.some(f => k.startsWith(f + '/')) && !k.startsWith('relationships/')).sort().filter(k => !/^forms\/(drafts|audit)/.test(k)), [], 'writes landed only in forms/drafts + audit');
+      assert.deepStrictEqual(relOf(), relBefore, 'no authoring call writes anything under relationships/');
+      // the reviewed set is unchanged
       r = await sg(s, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions.map(x => x.relationshipId), ['fever-suggests-body-temperature']);
       assert.strictEqual((await call(s, 'GET', '/relationships')).json.relationships.length, 3);
       // browser guards on the authoring routes
@@ -805,8 +788,6 @@ async function selftest() {
       r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, headers: { Origin: `http://127.0.0.1:${s.port + 1}` } }); assert.strictEqual(r.status, 403, 'another port is another origin');
       r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, headers: { Origin: `http://127.0.0.1:${s.port}` } }); assert.strictEqual(r.status, 200, 'same origin is fine');
       r = await call(s, 'PUT', '/authoring/forms/hba1c', { body: f2, headers: { Host: 'evil.example' } }); assert.strictEqual(r.status, 403); assert.strictEqual(errorCode(r), 'bad-host');
-      r = await call(s, 'POST', '/authoring/relationships', { body: spec('x-origin', { anyOf: [FEVER] }, { id: 'hba1c' }), headers: { Origin: 'http://evil.example' } }); assert.strictEqual(r.status, 403);
-      assert.ok(!fs.existsSync(path.join(ra, 'relationships', 'drafts', 'x-origin.json')), 'a refused request writes nothing');
       assert.deepStrictEqual(guarded(), lockedBefore);
     } finally { await new Promise(r => s.close(r)); }
   }

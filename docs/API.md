@@ -59,7 +59,6 @@ Limits: cards never carry suggestions or actions. `fhirServer` and `fhirAuthoriz
 | --- | --- |
 | `PUT /authoring/forms/:id` | Body: a `vcf/form/1` with `status: "draft"` and the same `id`. Saved to `forms/drafts/<id>.json` (`saveDraft`: validated; a version that is already released is a 409 and is never touched). |
 | `POST /authoring/llm-log` | Body: `{ kind, model, subject, createdBy, messages[], reply }` (`kind` is `form-draft` or `relationship-proposal`). Appends one line to `forms/audit-llm.jsonl` (`src/llm-log.js`, append only). Refused (422): unknown field, bad kind, empty or oversized text, or anything that looks like an API key. 201 `{ logged, seq }`. The AI page calls it for every model call and uses no answer that was not logged (F-057). |
-| `POST /authoring/relationships` | Body: a creation spec (`createRelationship`). Saved to `relationships/drafts/<id>.json` as `proposed` (or `draft`) and audited. A spec with `status: "reviewed"`, `reviewedBy` or `checksum` is refused (422). 201 on success. |
 
 There is **no route that reviews, promotes, publishes, retires or releases** anything (F-033). A proposed relationship cannot fire unless `--demo` is on.
 
@@ -77,4 +76,4 @@ The Fill page itself (T-072d), extraction (T-073), CDS Hooks (T-074), authentica
 
 ## Where relationships come from (S5.09d3b)
 If the slices folder (`<root>/slices`, or `--slices <folder>`) has `installed.json`, `/suggest`, `/relationships` and CDS Hooks use **only** the installed connectome slices (checksum verified; draft relations only with `--demo`). Relationship ids are the slice relation ids and version `a.b.c` is given as `a*10000 + b*100 + c`. Anything the reader leaves out is listed in `/health` (`problems.slices`).
-Relationships written or reviewed inside VCF (through `/authoring/relationships` or the review command, both being removed) are still saved but are **not served** while slices are installed; write and review relations in the Marketplace (owner decision 2026-12-10: the relationship mapper page is removed, the rest follows in S5.09d4b). A folder without `installed.json` uses VCF's own files, as before.
+Relationships written or reviewed inside VCF (through the review command, being removed; the route `POST /authoring/relationships` is gone since S5.09d4b2 and answers 404) are still saved but are **not served** while slices are installed; write and review relations in the Marketplace (owner decision 2026-12-10: the relationship mapper page and the AI page's relationship proposals are removed, the rest follows in S5.09d4b). A folder without `installed.json` uses VCF's own files, as before.

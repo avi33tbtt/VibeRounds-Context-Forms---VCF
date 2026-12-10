@@ -21,7 +21,7 @@
 
 ## AI assistance (Phase 10)
 - The key and model are set **in the browser** (F-010); the server never sees a key.
-- **Not run with a real key or a real model:** T-100a, T-100b and T-101 are built and their selftests pass, but the owner's real-key UI-CHECK steps (AI settings 4 and 12 to 28) are open, so those rows stay `[~]`. With the small demo terminology, many real answers will lose proposals to "unknown code".
+- **Not run with a real key or a real model:** T-100a and T-100b are built and their selftests pass (T-101, relationship proposals, was removed in S5.09d4b2), but the owner's real-key UI-CHECK steps (AI settings 4, 12 to 17 and 26 to 28) are open, so those rows stay `[~]`.
 - LLM output is always `origin: llm`, `status: draft` or `proposed`, and cannot reach a release without a named human reviewer with evidence and context (T-102, tested on the real stores).
 
 ## Review rules
