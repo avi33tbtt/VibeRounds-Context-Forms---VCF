@@ -198,10 +198,11 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (827 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (872 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
+- `admin.js` (65 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
 - `source.js` (124 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
 - `suggest.js` (119 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
 

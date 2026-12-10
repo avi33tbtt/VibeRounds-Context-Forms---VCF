@@ -2,7 +2,7 @@
 'use strict';
 // VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 //
-//   node src/server/app.js [--port 8080] [--host 127.0.0.1] [--root DIR] [--demo] [--allow-authoring]
+//   node src/server/app.js [--port 8080] [--host 127.0.0.1] [--root DIR] [--demo] [--allow-authoring] [--allow-admin]
 //
 // Read routes (always on):
 //   GET  /                                redirects to /ui/fill.html
@@ -15,6 +15,9 @@
 //   POST /extract?formId=ID[&version=N&subject=Patient/ID]   body: a completed QuestionnaireResponse -> Bundle of Observations (T-073b, F-044; simple extraction, nothing stored)
 //   GET  /cds-services, POST /cds-services/vcf-form-suggestions   CDS Hooks patient-view -> link cards only (T-074, F-053; prefetch only, nothing stored)
 //   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js, vcf-ui.css and the other pages), with a strict Content-Security-Policy (F-036)
+// Admin routes (S5.10b; exist ONLY with --allow-admin, which also requires a loopback --host; no login: whoever uses the machine is admin):
+//   GET  /admin/relations                 installed slices and their relations, on or off
+//   PUT  /admin/relations                 body: { "off": ["<relation id>"] } -> saved to slices/installed.json
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
 //   GET  /authoring/concepts?q=TEXT[&system=URI]   search the demo terminology (T-034)
@@ -41,6 +44,7 @@ const CDS = require('./cds-hooks');
 const LL = require('../llm-log');
 const SL = require('../slices/source');
 const SS = require('../slices/suggest');
+const AD = require('../slices/admin');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -264,6 +268,14 @@ function route(method, segs, ctx) {
     return { status: 200, raw: buf, type: UI_FILES[b], csp: Object.prototype.hasOwnProperty.call(UI_CSP_FOR, b) ? UI_CSP_FOR[b] : UI_CSP };
   } };
 
+  if (ctx.allowAdmin && n === 2 && a === 'admin' && b === 'relations') return { allow: ['GET', 'PUT'], authoring: true, run: async req => {   // authoring: true = same-origin guard
+    const o = { dir: ctx.slicesDir, forms: loadForms(root, demo).entries.map(e => e.form), demo };
+    if (req.method === 'GET') return { status: 200, body: AD.listChoice(o) };
+    const input = await readJson(req);
+    try { return { status: 200, body: AD.saveOff(o, input.off) }; }
+    catch (e) { if (e instanceof AD.AdminError) throw new ApiError(e.code === 'no-install-list' ? 409 : 422, e.code, e.message); throw e; }
+  } };
+
   if (!allowAuthoring) return null;                       // authoring routes do not exist without the flag: an ordinary 404
 
   if (n === 2 && a === 'authoring' && b === 'concepts') return { allow: ['GET'], authoring: true, run: async (req, url) => {   // T-034: search the demo terminology
@@ -310,18 +322,20 @@ function route(method, segs, ctx) {
 function createServer(options) {
   const o = options === undefined ? {} : options;
   if (!isObj(o)) throw new TypeError('options must be an object');
-  const { root = REPO_ROOT, demo = false, allowAuthoring = false, host = '127.0.0.1', now = () => new Date(), log = () => {}, uiDir = path.join(REPO_ROOT, 'ui') } = o;
+  const { root = REPO_ROOT, demo = false, allowAuthoring = false, allowAdmin = false, host = '127.0.0.1', now = () => new Date(), log = () => {}, uiDir = path.join(REPO_ROOT, 'ui') } = o;
   const slicesDir = o.slicesDir === undefined ? path.join(root, 'slices') : o.slicesDir;
   if (typeof slicesDir !== 'string' || !slicesDir) throw new TypeError('slicesDir must be a folder path');
   if (typeof root !== 'string' || !root) throw new TypeError('root must be a folder path');
   if (typeof demo !== 'boolean') throw new TypeError('demo must be true or false');
   if (typeof allowAuthoring !== 'boolean') throw new TypeError('allowAuthoring must be true or false');
+  if (typeof allowAdmin !== 'boolean') throw new TypeError('allowAdmin must be true or false');
   if (typeof host !== 'string' || !host) throw new TypeError('host must be a host name or address');
   if (typeof uiDir !== 'string' || !uiDir) throw new TypeError('uiDir must be a folder path');
   if (typeof now !== 'function' || typeof log !== 'function') throw new TypeError('now and log must be functions');
   const loopback = LOOPBACK.includes(host);
   if (allowAuthoring && !loopback) throw new TypeError('--allow-authoring needs a loopback host (127.0.0.1, ::1 or localhost)');
-  const ctx = { root, demo, allowAuthoring, now, uiDir, slicesDir };
+  if (allowAdmin && !loopback) throw new TypeError('--allow-admin needs a loopback host (127.0.0.1, ::1 or localhost)');
+  const ctx = { root, demo, allowAuthoring, allowAdmin, now, uiDir, slicesDir };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -366,7 +380,7 @@ function start(options) {
 }
 
 function parseArgs(argv) {
-  const out = { port: 8080, host: '127.0.0.1', root: REPO_ROOT, demo: false, allowAuthoring: false };
+  const out = { port: 8080, host: '127.0.0.1', root: REPO_ROOT, demo: false, allowAuthoring: false, allowAdmin: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], val = () => { if (i + 1 >= argv.length) throw new Error(`${a} needs a value`); return argv[++i]; };
     if (a === '--port') { const v = val(); if (!/^\d{1,5}$/.test(v) || parseInt(v, 10) > 65535) throw new Error('--port must be a number from 0 to 65535'); out.port = parseInt(v, 10); }
@@ -375,9 +389,11 @@ function parseArgs(argv) {
     else if (a === '--slices') out.slicesDir = path.resolve(val());
     else if (a === '--demo') out.demo = true;
     else if (a === '--allow-authoring') out.allowAuthoring = true;
+    else if (a === '--allow-admin') out.allowAdmin = true;
     else throw new Error(`unknown option ${a}`);
   }
   if (out.allowAuthoring && !LOOPBACK.includes(out.host)) throw new Error('--allow-authoring needs a loopback --host (127.0.0.1, ::1 or localhost)');
+  if (out.allowAdmin && !LOOPBACK.includes(out.host)) throw new Error('--allow-admin needs a loopback --host (127.0.0.1, ::1 or localhost)');
   return out;
 }
 
@@ -798,12 +814,41 @@ async function selftest() {
     } finally { await new Promise(r => s.close(r)); }
   }
 
+  // 4b. admin routes (S5.10b): 404 without the flag; a saved choice changes /suggest
+  {
+    const ad = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-adm-')); tmpDirs.push(ad);
+    fs.cpSync(path.join(root, 'released'), path.join(ad, 'released'), { recursive: true });
+    writeSlices(ad, testSlice('reviewed'));
+    const body = { off: ['no-such'] };
+    let s = await start({ root: ad, port: 0, now });
+    s.port = s.address().port;
+    assert.strictEqual((await call(s, 'GET', '/admin/relations')).status, 404);
+    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body })).status, 404);
+    await new Promise(r => s.close(r));
+    s = await start({ root: ad, port: 0, now, allowAdmin: true });
+    s.port = s.address().port;
+    const list = (await call(s, 'GET', '/admin/relations')).json;
+    const count = async () => (await call(s, 'GET', '/relationships')).json.relationships.length;
+    const had = await count();
+    assert.ok(had > 0);
+    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body })).status, 422);
+    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { off: [] }, headers: { Origin: 'http://evil.example' } })).status, 403);
+    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { off: [] }, type: 'text/plain' })).status, 415);
+    const suggested = async () => (await call(s, 'POST', `/suggest?asOf=${ASOF}`, { body: bundleOf('dm2-no-hba1c') })).json.suggestions.length;
+    assert.ok(await suggested() > 0);
+    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { off: list.relations.map(r => r.id) } })).status, 200);
+    assert.deepStrictEqual([await count(), await suggested()], [0, 0]);
+    await new Promise(r => s.close(r));
+    assert.throws(() => createServer({ allowAdmin: true, host: '0.0.0.0' }), TypeError);
+    assert.throws(() => parseArgs(['--allow-admin', '--host', '0.0.0.0']), Error);
+  }
+
   // 5. options and command line
   for (const [label, o] of [['demo not boolean', { demo: 'true' }], ['demo 1', { demo: 1 }], ['authoring not boolean', { allowAuthoring: 'yes' }], ['authoring on a public host', { allowAuthoring: true, host: '0.0.0.0' }], ['authoring on a LAN host', { allowAuthoring: true, host: '192.168.1.5' }],
     ['root empty', { root: '' }], ['root number', { root: 5 }], ['now not a function', { now: '2026-12-07' }], ['options not an object', []], ['host empty', { host: '' }]]) assert.throws(() => createServer(o), TypeError, label);
   assert.doesNotThrow(() => createServer({ allowAuthoring: true, host: 'localhost' }).close()); assert.doesNotThrow(() => createServer({ host: '0.0.0.0' }).close());
-  assert.deepStrictEqual(parseArgs([]), { port: 8080, host: '127.0.0.1', root: REPO_ROOT, demo: false, allowAuthoring: false });
-  assert.deepStrictEqual(parseArgs(['--port', '0', '--demo', '--allow-authoring', '--root', '/tmp/x']), { port: 0, host: '127.0.0.1', root: path.resolve('/tmp/x'), demo: true, allowAuthoring: true });
+  assert.deepStrictEqual(parseArgs([]), { port: 8080, host: '127.0.0.1', root: REPO_ROOT, demo: false, allowAuthoring: false, allowAdmin: false });
+  assert.deepStrictEqual(parseArgs(['--port', '0', '--demo', '--allow-authoring', '--root', '/tmp/x']), { port: 0, host: '127.0.0.1', root: path.resolve('/tmp/x'), demo: true, allowAuthoring: true, allowAdmin: false });
   for (const a of [['--port'], ['--port', 'abc'], ['--port', '70000'], ['--port', '-1'], ['--bogus'], ['--host'], ['--allow-authoring', '--host', '0.0.0.0'], ['extra']]) assert.throws(() => parseArgs(a), Error, JSON.stringify(a));
   assert.strictEqual(parseArgs(['--host', '0.0.0.0']).host, '0.0.0.0', 'read-only serving on another interface is allowed');
   const started = await start({ root, port: 0 }); assert.ok(started.address().port > 0); await new Promise(r => started.close(r));
@@ -819,9 +864,9 @@ if (require.main === module) {
     selftest().catch(e => { console.error(e); process.exit(1); });
   } else {
     let opts;
-    try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`error: ${e.message}\nusage: node src/server/app.js [--port N] [--host H] [--root DIR] [--demo] [--allow-authoring]`); process.exit(2); }
+    try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`error: ${e.message}\nusage: node src/server/app.js [--port N] [--host H] [--root DIR] [--demo] [--allow-authoring] [--allow-admin]`); process.exit(2); }
     start({ ...opts, log: e => console.error(e) }).then(s => {
-      console.log(`VCF API on http://${opts.host}:${s.address().port}  (read-only toward the EMR; demo ${opts.demo ? 'ON' : 'off'}; authoring ${opts.allowAuthoring ? 'ON (drafts only)' : 'off'})\n${NOTICE}`);
+      console.log(`VCF API on http://${opts.host}:${s.address().port}  (read-only toward the EMR; demo ${opts.demo ? 'ON' : 'off'}; authoring ${opts.allowAuthoring ? 'ON (drafts only)' : 'off'}; admin ${opts.allowAdmin ? 'ON' : 'off'})\n${NOTICE}`);
     }).catch(e => { console.error(`error: cannot start: ${e.message}`); process.exit(1); });
   }
 }
