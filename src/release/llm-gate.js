@@ -34,7 +34,7 @@ function selftest() {
     const released = FS.publishForm(form.id, { reviewedBy: 'Dr Reviewer', root });
     assert.deepStrictEqual([released.status, released.origin, released.reviewedBy, released.createdBy], ['released', 'llm', 'Dr Reviewer', 'Author One'], 'origin llm and the author stay visible after review');
     const pkg = PK.releasePackage(pkgSpec, { root, by: 'Dr Reviewer' });
-    assert.deepStrictEqual([pkg.status, pkg.forms.length, pkg.relationships.length], ['released', 1, 0]);
+    assert.deepStrictEqual([pkg.status, pkg.forms.length, 'relationships' in pkg], ['released', 1, false]);
     const fa = require('../audit').read(root).map(l => [l.kind, l.to, l.by]);
     assert.deepStrictEqual(fa, [['form', 'draft', 'Author One'], ['form', 'released', 'Dr Reviewer'], ['package', 'released', 'Dr Reviewer']], 'the form audit shows who drafted and who reviewed');
   } finally { fs.rmSync(root, { recursive: true, force: true }); }

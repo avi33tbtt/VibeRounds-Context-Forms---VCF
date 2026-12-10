@@ -1,18 +1,13 @@
 'use strict';
-// VCF package release (T-053): forms and relationships released together as one immutable, checksummed vcf/package/1.
+// VCF package release (T-053): forms released as one immutable, checksummed vcf/package/1 (forms only since D-11; relationships come from Marketplace slices).
 //   checkRelease(spec, { root })         -> { ok, blockers: [{ code, ref, message }], package? }   never throws for blockers; writes nothing
 //   releasePackage(spec, { root })       -> the released package; throws ReleaseError (with .blockers) if anything blocks; writes released/packages/<id>/<version>.json
 //   readPackage(id, version, { root })   -> the package, re-verified (contract, checksum, name, and every referenced file)
 //   verifyPackages({ root })             -> [{ file, code, message }] problems found in released/packages (empty = clean)
 //   listPackageVersions / latestPackageVersion
-// spec: { id, version, forms: [{ id, version }], relationships: [{ id, version }] }. Versions are explicit; order in the spec does not matter (refs are sorted).
+// spec: { id, version, forms: [{ id, version }] }. Versions are explicit; order in the spec does not matter (refs are sorted).
 // Blockers (all are reported together, nothing is written if there is any):
 //   form-not-released / form-corrupt                  a listed form has no verified released file
-//   relationship-proposed / -draft                    the listed relationship is only a working copy (never releasable, T-050)
-//   relationship-not-found / -corrupt / -retired      no verified reviewed file, or it is retired
-//   relationship-not-releasable                       fails isReleasable (status or contract)
-//   relationship-superseded                           a higher reviewed or retired version of that relationship exists
-//   form-not-in-package / form-version-mismatch       the relationship's target form is not in this package, or its pinned version differs
 //   invalid-package                                   the package itself fails vcf/package/1 (empty forms, duplicates, bad ids or versions)
 // A released package never changes (a change is a new, higher package version, F-012); the file is written exclusively and read-only.
 // Self-test:  node src/release/package.js --selftest   (uses a temp folder, never the real released/)
@@ -20,7 +15,6 @@ const fs = require('fs');
 const path = require('path');
 const S = require('../forms/schema');
 const FS = require('../forms/store');
-const RS = require('../relationships/store');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const AUDIT = require('../audit');
@@ -49,17 +43,16 @@ const latestPackageVersion = (id, opts) => { const l = listPackageVersions(id, o
 function normaliseSpec(spec) {
   const blockers = [];
   const bad = (message, ref = '$') => blockers.push({ code: 'invalid-package', ref, message });
-  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) { bad('spec must be an object'); return { forms: [], relationships: [], blockers }; }
-  for (const k of Object.keys(spec)) if (!['id', 'version', 'forms', 'relationships'].includes(k)) bad(`"${k}" is not a package spec field`, `$.${k}`);
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) { bad('spec must be an object'); return { forms: [], blockers }; }
+  for (const k of Object.keys(spec)) if (!['id', 'version', 'forms'].includes(k)) bad(`"${k}" is not a package spec field`, `$.${k}`);
   const refs = (list, what) => {
-    if (list === undefined && what === 'relationships') return [];
     if (!Array.isArray(list)) { bad(`${what} must be a list of { id, version }`, `$.${what}`); return []; }
     return list.map((r, i) => {
       if (!r || typeof r !== 'object' || Array.isArray(r) || Object.keys(r).some(k => !['id', 'version'].includes(k))) { bad(`${what}[${i}] must be { id, version } only`, `$.${what}[${i}]`); return null; }
       return { id: r.id, version: r.version };
     }).filter(Boolean);
   };
-  return { id: spec.id, version: spec.version, forms: refs(spec.forms, 'forms'), relationships: refs(spec.relationships, 'relationships'), blockers };
+  return { id: spec.id, version: spec.version, forms: refs(spec.forms, 'forms'), blockers };
 }
 
 function checkForm(ref, root) {
@@ -72,58 +65,16 @@ function checkForm(ref, root) {
   }
 }
 
-function workingCopyOf(ref, root) {
-  try { const d = RS.readDraft(ref.id, { root }); return d.version === ref.version ? d : null; } catch (e) { return null; }
-}
-function checkRelationship(ref, root) {
-  const tag = `relationship ${ref.id} v${ref.version}`;
-  let rel;
-  try { rel = RS.readReviewed(ref.id, ref.version, { root }); }
-  catch (e) {
-    if (!(e instanceof RS.RelationshipError)) throw e;
-    if (e.code === 'corrupt') return { blocker: { code: 'relationship-corrupt', ref: tag, message: e.message } };
-    if (e.code === 'not-found') {
-      const w = okId(ref.id) ? workingCopyOf(ref, root) : null;
-      if (w) return { blocker: { code: `relationship-${w.status}`, ref: tag, message: `relationship "${ref.id}" version ${ref.version} is only ${w.status}; only reviewed relationships can be released` } };
-      return { blocker: { code: 'relationship-not-found', ref: tag, message: `relationship "${ref.id}" version ${ref.version} does not exist as a reviewed relationship` } };
-    }
-    return { blocker: { code: 'invalid-package', ref: `relationship ${ref.id}`, message: e.message } };
-  }
-  if (rel.status === 'retired') return { blocker: { code: 'relationship-retired', ref: tag, message: `relationship "${ref.id}" version ${ref.version} is retired` } };
-  const g = RS.isReleasable(rel);
-  if (!g.ok) return { blocker: { code: 'relationship-not-releasable', ref: tag, message: `fails the release gate: ${g.reasons.join(', ')}` } };
-  const latest = RS.latestVersion(ref.id, { root });
-  if (latest !== null && latest > ref.version) return { blocker: { code: 'relationship-superseded', ref: tag, message: `a newer version (${latest}) of relationship "${ref.id}" exists; release that one, or none if it is retired` } };
-  return { rel };
-}
-
 function checkRelease(spec, { root = REPO_ROOT } = {}) {
   const n = normaliseSpec(spec);
   const blockers = [...n.blockers];
-  const forms = [], rels = [], failedForms = new Set();
+  const forms = [];
   for (const r of n.forms) {
     if (!okId(r.id) || !Number.isInteger(r.version) || r.version < 1) { blockers.push({ code: 'invalid-package', ref: `form ${JSON.stringify(r.id)}`, message: 'a form ref needs a slug id and a whole-number version from 1' }); continue; }
-    const c = checkForm(r, root); if (c.blocker) { blockers.push(c.blocker); failedForms.add(r.id); } else forms.push(c.form);
+    const c = checkForm(r, root); if (c.blocker) { blockers.push(c.blocker); } else forms.push(c.form);
   }
-  for (const r of n.relationships) {
-    if (!okId(r.id) || !Number.isInteger(r.version) || r.version < 1) { blockers.push({ code: 'invalid-package', ref: `relationship ${JSON.stringify(r.id)}`, message: 'a relationship ref needs a slug id and a whole-number version from 1' }); continue; }
-    const c = checkRelationship(r, root); if (c.blocker) blockers.push(c.blocker); else rels.push(c.rel);
-  }
-  // every released relationship must point at a form that is in this package (and so is released)
-  for (const rel of rels) {
-    if (failedForms.has(rel.form.id)) continue;                  // already reported as a form blocker; do not report the same cause twice
-    const inPkg = forms.find(f => f.id === rel.form.id);
-    const tag = `relationship ${rel.id} v${rel.version}`;
-    if (!inPkg) {
-      let why = 'it is not listed in this package';
-      if (okId(rel.form.id) && FS.latestVersion(rel.form.id, { root }) === null) why = 'it is not released';
-      blockers.push({ code: 'form-not-in-package', ref: tag, message: `its form "${rel.form.id}" cannot ship: ${why}` });
-    } else if ('version' in rel.form && inPkg.version !== rel.form.version) {
-      blockers.push({ code: 'form-version-mismatch', ref: tag, message: `it pins form "${rel.form.id}" version ${rel.form.version} but the package has version ${inPkg.version}` });
-    }
-  }
-  const pkg = S.seal({ format: S.FORMATS.package, id: n.id, version: n.version, status: 'released', forms: forms.map(refOf).sort(byId), relationships: rels.map(refOf).sort(byId) });
-  const allResolved = forms.length === n.forms.length && rels.length === n.relationships.length;      // otherwise the shape errors are only echoes of the blockers above
+  const pkg = S.seal({ format: S.FORMATS.package, id: n.id, version: n.version, status: 'released', forms: forms.map(refOf).sort(byId) });
+  const allResolved = forms.length === n.forms.length;      // otherwise the shape errors are only echoes of the blockers above
   const v = allResolved ? S.validatePackage(pkg) : { ok: true, errors: [] };
   if (!v.ok) for (const e of v.errors) blockers.push({ code: 'invalid-package', ref: `package ${e.path}`, message: `${e.code}: ${e.message}` });
   if (blockers.length === 0 && okId(n.id)) {
@@ -155,10 +106,6 @@ function checkPackageObject(pkg, id, version, root) {
   for (const r of pkg.forms) {
     try { const f = FS.readReleased(r.id, r.version, { root }); if (f.checksum !== r.checksum) out.push({ code: 'ref-checksum-mismatch', message: `form ${r.id} v${r.version} no longer matches the package` }); }
     catch (e) { out.push({ code: 'ref-missing', message: `form ${r.id} v${r.version}: ${e.message}` }); }
-  }
-  for (const r of pkg.relationships) {
-    try { const x = RS.readReviewed(r.id, r.version, { root }); if (x.checksum !== r.checksum) out.push({ code: 'ref-checksum-mismatch', message: `relationship ${r.id} v${r.version} no longer matches the package` }); }
-    catch (e) { out.push({ code: 'ref-missing', message: `relationship ${r.id} v${r.version}: ${e.message}` }); }
   }
   return out;
 }
@@ -211,18 +158,12 @@ function selftest() {
   };
   const formSpec = (id, version = 1) => ({ id, title: id, version, createdBy: 'author-a', items: [{ linkId: 'v', text: 'Value', type: 'decimal', kind: 'lab', concept: `${LN}|4548-4`, unit: '%' }] });
   const publishForm = (id, version = 1) => { FS.saveDraft(B.buildForm(formSpec(id, version)), o); return FS.publishForm(id, { reviewedBy: 'Dr Reviewer', root }); };
-  const ev = [{ type: 'other', ref: 'selftest only, not clinical evidence' }];
-  const relSpec = (id, formId, extra = {}) => ({ id, trigger: { anyOf: [`${SN}|386661006`] }, form: { id: formId, version: 1 }, rationale: 'Example only (draft / synthetic).', provenance: { source: 'selftest (synthetic)' }, createdBy: 'author-a', evidence: ev, context: { setting: 'outpatient (synthetic)' }, ...extra });
-  const reviewedRel = (id, formId, extra) => { RS.createRelationship(relSpec(id, formId, extra), ro); return RS.promoteToReviewed(id, { reviewedBy: 'Dr Reviewer', ...ro }); };
   try {
     const fA = publishForm('form-a'), fB = publishForm('form-b');
     FS.saveDraft(B.buildForm(formSpec('form-draft-only')), o);                       // exists only as a draft
-    const rA = reviewedRel('rel-a', 'form-a'), rB = reviewedRel('rel-b', 'form-b');
-    RS.createRelationship(relSpec('rel-proposed', 'form-a'), ro);                      // proposed only
-    RS.createRelationship(relSpec('rel-draft', 'form-a', { status: 'draft' }), ro);   // draft only
 
     // 1. the happy path: released, sealed, read-only, refs sorted, order of the spec does not matter, spec never mutated
-    const spec = { id: 'demo-pack', version: 1, forms: [{ id: 'form-b', version: 1 }, { id: 'form-a', version: 1 }], relationships: [{ id: 'rel-b', version: 1 }, { id: 'rel-a', version: 1 }] };
+    const spec = { id: 'demo-pack', version: 1, forms: [{ id: 'form-b', version: 1 }, { id: 'form-a', version: 1 }] };
     const snap = JSON.stringify(spec);
     const dry = checkRelease(spec, o);
     assert.strictEqual(dry.ok, true); assert.deepStrictEqual(dry.blockers, []);
@@ -230,7 +171,7 @@ function selftest() {
     const p1 = releasePackage(spec, o);
     assert.strictEqual(JSON.stringify(spec), snap, 'spec never mutated');
     assert.deepStrictEqual(S.validatePackage(p1).errors, []); assert.strictEqual(p1.status, 'released'); assert.strictEqual(p1.checksum, S.computeChecksum(p1));
-    assert.deepStrictEqual(p1.forms, [refOf(fA), refOf(fB)]); assert.deepStrictEqual(p1.relationships, [refOf(rA), refOf(rB)]);
+    assert.deepStrictEqual(p1.forms, [refOf(fA), refOf(fB)]); assert.ok(!('relationships' in p1), 'a package holds forms only');
     assert.deepStrictEqual(dry.package, p1, 'the dry run is exactly what is released');
     const file = pkgFile(root, 'demo-pack', 1);
     assert.strictEqual(fs.statSync(file).mode & 0o222, 0, 'package file is read-only');
@@ -238,86 +179,51 @@ function selftest() {
     assert.deepStrictEqual(verifyPackages(o), []);
     const h1 = sha(file);
 
-    // 2. BLOCKER: a proposed relationship (and a draft one) blocks the release; nothing is written
-    blocked({ id: 'p2', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-proposed', version: 1 }] }, 'relationship-proposed');
-    blocked({ id: 'p2', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-draft', version: 1 }] }, 'relationship-draft');
-    blocked({ id: 'p2', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-a', version: 1 }, { id: 'rel-proposed', version: 1 }] }, 'relationship-proposed');   // one bad ref blocks all
+    // 2. a spec that names relationships is refused whole; nothing is written (D-11)
+    blocked({ id: 'p2', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [] }, 'invalid-package');
     assert.deepStrictEqual(listPackageVersions('p2', o), []);
 
     // 3. BLOCKER: a form that is not released blocks the release (draft only, unknown, or a version that is not released)
-    blocked({ id: 'p3', version: 1, forms: [{ id: 'form-draft-only', version: 1 }], relationships: [] }, 'form-not-released');
-    blocked({ id: 'p3', version: 1, forms: [{ id: 'form-a', version: 1 }, { id: 'no-such-form', version: 1 }], relationships: [] }, 'form-not-released');
-    blocked({ id: 'p3', version: 1, forms: [{ id: 'form-a', version: 2 }], relationships: [] }, 'form-not-released');
-    // a reviewed relationship whose form is not released cannot ship (the form is not in the package, and is not released)
-    const rDraftForm = reviewedRel('rel-draft-form', 'form-draft-only');
-    const r3 = blocked({ id: 'p3', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-draft-form', version: 1 }] }, 'form-not-in-package');
-    assert.ok(/not released/.test(r3.blockers[0].message));
-    assert.strictEqual(rDraftForm.status, 'reviewed');
-    blocked({ id: 'p3', version: 1, forms: [{ id: 'form-draft-only', version: 1 }], relationships: [{ id: 'rel-draft-form', version: 1 }] }, 'form-not-released');
+    blocked({ id: 'p3', version: 1, forms: [{ id: 'form-draft-only', version: 1 }] }, 'form-not-released');
+    blocked({ id: 'p3', version: 1, forms: [{ id: 'form-a', version: 1 }, { id: 'no-such-form', version: 1 }] }, 'form-not-released');
+    blocked({ id: 'p3', version: 1, forms: [{ id: 'form-a', version: 2 }] }, 'form-not-released');
 
-    // 4. relationship-to-form consistency
-    const r4 = blocked({ id: 'p4', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-b', version: 1 }] }, 'form-not-in-package');
-    assert.ok(/not listed/.test(r4.blockers[0].message));
+    // 4. a package that lists relationships is refused (D-11: VCF releases forms only)
+    blocked({ id: 'p4', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-a', version: 1 }] }, 'invalid-package');
     publishForm('form-a', 2);
-    blocked({ id: 'p4', version: 1, forms: [{ id: 'form-a', version: 2 }], relationships: [{ id: 'rel-a', version: 1 }] }, 'form-version-mismatch');       // rel-a pins form-a v1
-    const rUnpinned = reviewedRel('rel-unpinned', 'form-a', { form: { id: 'form-a' } });
-    assert.strictEqual(checkRelease({ id: 'p4', version: 1, forms: [{ id: 'form-a', version: 2 }], relationships: [{ id: 'rel-unpinned', version: 1 }] }, o).ok, true, 'an unpinned relationship accepts any released version of its form');
-    assert.ok(rUnpinned);
-
-    // 5. relationship states: retired, superseded, not found, corrupt; a pending revision does not block the reviewed version
-    reviewedRel('rel-old', 'form-a'); RS.retireRelationship('rel-old', { by: 'Dr Reviewer', ...ro });
-    blocked({ id: 'p5', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-old', version: 1 }] }, 'relationship-superseded');       // v1 reviewed but v2 is retired
-    blocked({ id: 'p5', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-old', version: 2 }] }, 'relationship-retired');
-    blocked({ id: 'p5', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'nothing', version: 1 }] }, 'relationship-not-found');
-    blocked({ id: 'p5', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-a', version: 7 }] }, 'relationship-not-found');
-    reviewedRel('rel-v', 'form-a'); RS.reviseRelationship('rel-v', { by: 'author-b', ...ro }); RS.updateDraft('rel-v', { rationale: 'v2 rationale (synthetic).' }, { by: 'author-b', ...ro }); RS.promoteToReviewed('rel-v', { reviewedBy: 'Dr Reviewer', ...ro });
-    blocked({ id: 'p5', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-v', version: 1 }] }, 'relationship-superseded');
-    assert.strictEqual(checkRelease({ id: 'p5', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-v', version: 2 }] }, o).ok, true);
-    reviewedRel('rel-pending', 'form-a'); RS.reviseRelationship('rel-pending', { by: 'author-b', ...ro });
-    assert.strictEqual(checkRelease({ id: 'p5', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-pending', version: 1 }] }, o).ok, true, 'a proposed revision does not block the reviewed v1');
-    reviewedRel('rel-tamper', 'form-a');
-    const tf = path.join(root, 'relationships', 'reviewed', 'rel-tamper', '1.json'); fs.chmodSync(tf, 0o644);
-    const tj = JSON.parse(fs.readFileSync(tf, 'utf8')); tj.rationale = 'changed'; fs.writeFileSync(tf, text(tj));
-    blocked({ id: 'p5', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-tamper', version: 1 }] }, 'relationship-corrupt');
-
-    // 6. several blockers are all reported together
-    const multi = checkRelease({ id: 'p6', version: 1, forms: [{ id: 'form-draft-only', version: 1 }, { id: 'form-a', version: 1 }], relationships: [{ id: 'rel-proposed', version: 1 }, { id: 'rel-b', version: 1 }] }, o);
-    assert.deepStrictEqual(codes(multi), ['form-not-in-package', 'form-not-released', 'relationship-proposed']);
+    assert.strictEqual(checkRelease({ id: 'p4', version: 1, forms: [{ id: 'form-a', version: 2 }] }, o).ok, true, 'a second form version releases');
 
     // 7. invalid packages
     const bad = (s, expect) => blocked(s, expect);
-    bad({ id: 'p7', version: 1, forms: [], relationships: [] }, 'invalid-package');
-    bad({ id: 'p7', version: 1, forms: [{ id: 'form-a', version: 1 }, { id: 'form-a', version: 2 }], relationships: [] }, 'invalid-package');
-    bad({ id: 'P 7', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [] }, 'invalid-package');
-    bad({ id: 'p7', version: 0, forms: [{ id: 'form-a', version: 1 }], relationships: [] }, 'invalid-package');
-    bad({ id: 'p7', version: '1', forms: [{ id: 'form-a', version: 1 }], relationships: [] }, 'invalid-package');
-    bad({ id: 'p7', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [], status: 'released' }, 'invalid-package');
-    bad({ id: 'p7', version: 1, forms: [{ id: 'form-a', version: 1, checksum: 'x' }], relationships: [] }, 'invalid-package');
-    bad({ id: 'p7', version: 1, forms: 'form-a', relationships: [] }, 'invalid-package');
-    bad({ id: 'p7', version: 1, forms: [{ id: '../x', version: 1 }], relationships: [] }, 'invalid-package');
-    bad({ id: 'p7', version: 1, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-a', version: 1 }, { id: 'rel-a', version: 1 }] }, ['invalid-package']);
+    bad({ id: 'p7', version: 1, forms: [] }, 'invalid-package');
+    bad({ id: 'p7', version: 1, forms: [{ id: 'form-a', version: 1 }, { id: 'form-a', version: 2 }] }, 'invalid-package');
+    bad({ id: 'P 7', version: 1, forms: [{ id: 'form-a', version: 1 }] }, 'invalid-package');
+    bad({ id: 'p7', version: 0, forms: [{ id: 'form-a', version: 1 }] }, 'invalid-package');
+    bad({ id: 'p7', version: '1', forms: [{ id: 'form-a', version: 1 }] }, 'invalid-package');
+    bad({ id: 'p7', version: 1, forms: [{ id: 'form-a', version: 1 }], status: 'released' }, 'invalid-package');
+    bad({ id: 'p7', version: 1, forms: [{ id: 'form-a', version: 1, checksum: 'x' }] }, 'invalid-package');
+    bad({ id: 'p7', version: 1, forms: 'form-a' }, 'invalid-package');
+    bad({ id: 'p7', version: 1, forms: [{ id: '../x', version: 1 }] }, 'invalid-package');
     for (const s of [null, [], 'x', 5]) assert.strictEqual(checkRelease(s, o).ok, false);
-    assert.strictEqual(checkRelease({ id: 'p7', version: 1, forms: [{ id: 'form-a', version: 1 }] }, o).ok, true, 'relationships may be omitted (empty)');
+    assert.strictEqual(checkRelease({ id: 'p7', version: 1, forms: [{ id: 'form-a', version: 1 }] }, o).ok, true, 'a forms-only spec releases');
     assert.strictEqual(fs.existsSync(pkgDir(root, 'p7')), false);
 
     // 8. a package version is released once; a higher version succeeds; a lower or equal one is refused
     assert.throws(() => releasePackage(spec, o), e => e instanceof ReleaseError && e.code === 'already-released');
     assert.strictEqual(sha(file), h1, 'the released package is byte-identical after a second attempt');
-    const spec2 = { ...clone(spec), version: 2, relationships: [{ id: 'rel-a', version: 1 }], forms: [{ id: 'form-a', version: 1 }, { id: 'form-b', version: 1 }] };
+    const spec2 = { ...clone(spec), version: 2, forms: [{ id: 'form-a', version: 1 }, { id: 'form-b', version: 1 }] };
     const p2 = releasePackage(spec2, o);
     assert.strictEqual(p2.version, 2); assert.deepStrictEqual(listPackageVersions('demo-pack', o), [1, 2]); assert.strictEqual(sha(file), h1, 'v1 unchanged by v2');
     assert.throws(() => releasePackage(spec2, o), e => e instanceof ReleaseError && e.code === 'already-released');
     publishForm('form-c');
-    const lowSpec = { id: 'demo-pack', version: 1, forms: [{ id: 'form-c', version: 1 }], relationships: [] };
+    const lowSpec = { id: 'demo-pack', version: 1, forms: [{ id: 'form-c', version: 1 }] };
     assert.strictEqual(checkRelease(lowSpec, o).blockers[0].code, 'already-released');
-    releasePackage({ id: 'other-pack', version: 3, forms: [{ id: 'form-c', version: 1 }], relationships: [] }, o);
-    blocked({ id: 'other-pack', version: 2, forms: [{ id: 'form-c', version: 1 }], relationships: [] }, 'version-not-newer');
+    releasePackage({ id: 'other-pack', version: 3, forms: [{ id: 'form-c', version: 1 }] }, o);
+    blocked({ id: 'other-pack', version: 2, forms: [{ id: 'form-c', version: 1 }] }, 'version-not-newer');
     assert.deepStrictEqual(listPackageVersions('other-pack', o), [3]);
 
-    // 9. a released package stays valid after later changes (relationship retired): it is a snapshot of immutable files
-    RS.retireRelationship('rel-a', { by: 'Dr Reviewer', ...ro });
+    // 9. a released package stays valid after later changes: it is a snapshot of immutable files
     assert.deepStrictEqual(readPackage('demo-pack', 1, o), p1); assert.deepStrictEqual(verifyPackages(o), []);
-    blocked({ id: 'demo-pack', version: 3, forms: [{ id: 'form-a', version: 1 }], relationships: [{ id: 'rel-a', version: 1 }] }, 'relationship-superseded');
 
     // 10. tamper detection on the package and on what it references; bad reads
     fs.chmodSync(file, 0o644);

@@ -3,7 +3,7 @@
 // VCF export (T-091): one released package -> a Marketplace-SHAPED folder. Local files only; nothing is published anywhere.
 //   exportPackage(id, version, { root, out }) -> { dir, entries }
 //   <out>/<id>-<version>/index.json                          format "ccis-market/1", sha256 of each artefact's bytes
-//   <out>/<id>-<version>/artefacts/<artefact id>/<N>.0.0.json  the released form or reviewed relationship, canonical JSON
+//   <out>/<id>-<version>/artefacts/<artefact id>/<N>.0.0.json  the released form, canonical JSON (forms only since D-11)
 //   <out>/<id>-<version>/fhir/manifest.json                  empty list (the vendored reader needs the file)
 // The real Marketplace does NOT accept this folder: it refuses FHIR resources as artefacts and does not know these types
 // (docs/ARTEFACT-PROPOSAL.md). Entries are "draft" and carry no CCIS validation record. An existing folder is never overwritten.
@@ -15,7 +15,6 @@ const os = require('os');
 const path = require('path');
 const S = require('../forms/schema');
 const FS = require('../forms/store');
-const RS = require('../relationships/store');
 const P = require('./package');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
@@ -39,11 +38,6 @@ function exportPackage(id, version, { root = REPO_ROOT, out = path.join(root, 'e
   for (const ref of pkg.forms) {
     formVersions.set(ref.id, `${ref.version}.0.0`);
     add('sdc-form', `vcf.form.${ref.id}`, FS.readReleased(ref.id, ref.version, { root }), []);
-  }
-  for (const ref of pkg.relationships) {
-    if (RS.latestVersion(ref.id, { root }) !== ref.version) throw new ExportError('relationship-superseded', `relationship "${ref.id}" has changed since version ${ref.version}; release a new package`);
-    const rel = RS.readReviewed(ref.id, ref.version, { root });
-    add('form-relationship', `vcf.rel.${ref.id}`, rel, [{ id: `vcf.form.${rel.form.id}`, type: 'sdc-form', version: formVersions.get(rel.form.id) }]);
   }
   files.push(['index.json', Buffer.from(S.canonicalJson({ format: 'ccis-market/1', entries: entries.sort(byIdVersion) }), 'utf8')]);
   files.push(['fhir/manifest.json', Buffer.from(S.canonicalJson({ format: 'vibe-market-fhir/1', files: [] }), 'utf8')]);
@@ -79,18 +73,13 @@ async function selftest() {
   try {
     FS.saveDraft(read('forms/drafts/body-temperature.json'), { root });
     FS.publishForm('body-temperature', { reviewedBy: 'Test Reviewer', root });
-    RS.createRelationship({ id: 'fever-temperature', trigger: { anyOf: ['http://snomed.info/sct|386661006'] }, form: { id: 'body-temperature' },
-      rationale: 'Selftest only (synthetic).', provenance: { source: 'selftest' }, createdBy: 'author' }, { root });
-    RS.promoteToReviewed('fever-temperature', { root, reviewedBy: 'Test Reviewer', evidence: [{ type: 'other', ref: 'selftest only' }], context: { setting: 'synthetic' } });
-    P.releasePackage({ id: 'demo', version: 1, forms: [{ id: 'body-temperature', version: 1 }], relationships: [{ id: 'fever-temperature', version: 1 }] }, { root });
+    P.releasePackage({ id: 'demo', version: 1, forms: [{ id: 'body-temperature', version: 1 }] }, { root });
 
     assert.throws(() => exportPackage('demo', 2, { root }), Error, 'an unreleased version cannot be exported');
     const a = exportPackage('demo', 1, { root });
     const mp = await loadMarketplace(a.dir);
-    assert.deepStrictEqual(mp.verification.counts, { fhirFiles: 0, artefacts: 2 });
-    assert.deepStrictEqual(a.entries.map(e => [e.id, e.type, e.version, e.status]),
-      [['vcf.form.body-temperature', 'sdc-form', '1.0.0', 'draft'], ['vcf.rel.fever-temperature', 'form-relationship', '1.0.0', 'draft']]);
-    assert.deepStrictEqual(a.entries[1].references, [{ id: 'vcf.form.body-temperature', type: 'sdc-form', version: '1.0.0' }]);
+    assert.deepStrictEqual(mp.verification.counts, { fhirFiles: 0, artefacts: 1 });
+    assert.deepStrictEqual(a.entries.map(e => [e.id, e.type, e.version, e.status]), [['vcf.form.body-temperature', 'sdc-form', '1.0.0', 'draft']], 'forms only (D-11)');
     assert.strictEqual(mp.readJson(a.entries[0].path).questionnaire.resourceType, 'Questionnaire');
     assert.throws(() => exportPackage('demo', 1, { root }), { code: 'export-exists' });
     const b = exportPackage('demo', 1, { root, out: path.join(root, 'again') });
@@ -99,8 +88,6 @@ async function selftest() {
     fs.appendFileSync(path.join(a.dir, ...a.entries[0].path.split('/')), ' ');
     await assert.rejects(loadMarketplace(a.dir), /sha-mismatch/);
 
-    RS.retireRelationship('fever-temperature', { by: 'Test Reviewer', root });
-    assert.throws(() => exportPackage('demo', 1, { root, out: path.join(root, 'retired') }), Error, 'a retired relationship is not exported');
     for (const bad of [[], ['demo'], ['demo', 'x'], ['demo', '1', '--out']]) assert.throws(() => run(bad), Error, JSON.stringify(bad));
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
   console.log('export selftest OK');

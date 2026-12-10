@@ -6,7 +6,7 @@
 //   computeChecksum(x)      -> "sha256:<hex>" of canonicalJson(x without its own `checksum` field)
 //   seal(x)                 -> copy of x with `checksum` set
 //   jsonSchemas()           -> the three JSON Schemas (written to docs/schemas/ by scripts/gen-schemas.js)
-// vcf/relationship/1 and vcf/suggestion/1 are NOT here: they live in src/relationships/schema.js (T-012). A package only references relationships.
+// vcf/relationship/1 and vcf/suggestion/1 are NOT here: they live in src/relationships/schema.js (T-012). A package no longer references relationships (D-11).
 // Deep Questionnaire (SDC) checks come in T-011: here a form's questionnaire only has to be a Questionnaire resource.
 // Self-test:  node src/forms/schema.js --selftest
 const crypto = require('crypto');
@@ -167,13 +167,12 @@ function refList(c, list, path, { required }) {
 }
 function validatePackage(x) {
   const c = collector();
-  if (!shape(c, x, '$', ['format', 'id', 'version', 'status', 'forms', 'relationships', 'checksum'])) return done(c);
+  if (!shape(c, x, '$', ['format', 'id', 'version', 'status', 'forms', 'checksum'])) return done(c);
   format(c, x, FORMATS.package);
   str(c, x.id, '$.id', { max: 64, re: RE.slug, reCode: 'bad-id', what: 'id' });
   version(c, x.version, '$.version');
   oneOf(c, x.status, PACKAGE_STATUSES, '$.status', 'unknown-status');
   refList(c, x.forms, '$.forms', { required: true });
-  refList(c, x.relationships, '$.relationships', { required: false });
   checksumField(c, x);
   return done(c);
 }
@@ -215,10 +214,10 @@ function jsonSchemas() {
     },
     package: {
       $schema: SCHEMA_URI, $id: FORMATS.package, title: 'VCF package', description: note, type: 'object', additionalProperties: false,
-      required: ['format', 'id', 'version', 'status', 'forms', 'relationships', 'checksum'],
+      required: ['format', 'id', 'version', 'status', 'forms', 'checksum'],
       properties: {
         format: { const: FORMATS.package }, id: slug, version: ver, status: { enum: PACKAGE_STATUSES },
-        forms: { type: 'array', minItems: 1, items: ref }, relationships: { type: 'array', items: ref }, checksum
+        forms: { type: 'array', minItems: 1, items: ref }, checksum
       }
     }
   };
@@ -281,7 +280,7 @@ function selftest() {
     ['package: bad ref checksum', validatePackage, pack, x => { x.forms[0].checksum = 'sha256:xyz'; }, 'bad-checksum-format'],
     ['package: unknown status', validatePackage, pack, x => { x.status = 'published'; }, 'unknown-status'],
     ['package: edited after sealing', validatePackage, pack, x => { x.version = 2; }, 'checksum-mismatch'],
-    ['package: missing relationships list', validatePackage, pack, x => { delete x.relationships; }, 'missing-field'],
+    ['package: relationships list not allowed', validatePackage, pack, x => { x.relationships = []; }, 'unknown-field'],
     ['any: not an object', validateForm, form, () => null, 'not-object']
   ];
   const seenNames = new Set();
