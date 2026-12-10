@@ -277,7 +277,7 @@ function suggestForBundle(bundle, relationships, options) {
   return suggest(resolveContext(bundle, { asOf, patientId }), relationships, rest);
 }
 
-module.exports = { suggest, suggestForBundle, evaluateWhen };
+module.exports = { suggest, suggestForBundle, evaluateWhen, normaliseForms, pickForm };
 
 // ---- self-test --------------------------------------------------------------------------------------------------------
 function selftest() {
