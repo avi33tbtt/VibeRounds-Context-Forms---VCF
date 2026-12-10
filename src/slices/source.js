@@ -3,6 +3,8 @@
 //   loadSlices({ dir, forms, demo })  -> { merged, relationships, leftOut }
 //     dir      folder with *.slice.json and installed.json = { "format": "vcf/installed-slices/1", "slices": ["<slice id>"] }
 //              Only the slices named there are used; no installed.json means none.
+//              Optional "off": ["<relation id>"] (S5.10a, the admin's choice): those relations are never suggested. An id that
+//              matches no relation is said ("off-unknown"), so a typing mistake is seen. A bad "off" list uses nothing.
 //     forms    the forms that may be suggested: [{ id, contextConcepts: ["system|code"] }] (several versions of one id are one form)
 //     demo     false (default): draft relations are left out
 //     merged   mergeSlices of the used slices, for the matcher (vendor/vcc/matcher.js)
@@ -22,10 +24,11 @@ function loadSlices({ dir, forms, demo = false }) {
   const leftOut = [], out = (id, reason) => leftOut.push({ id, reason });
   const listFile = path.join(dir, 'installed.json');
   const list = fs.existsSync(listFile) ? readJson(listFile) : null;
-  let wanted = [];
+  let wanted = [], off = new Set();
   if (list === null) out('installed.json', 'no-install-list');
-  else if (!list || list.format !== INSTALLED || !Array.isArray(list.slices) || !list.slices.every(x => typeof x === 'string')) out('installed.json', 'bad-install-list');
-  else wanted = [...new Set(list.slices)].sort();
+  else if (!list || list.format !== INSTALLED || !Array.isArray(list.slices) || !list.slices.every(x => typeof x === 'string')
+    || (list.off !== undefined && !(Array.isArray(list.off) && list.off.every(x => typeof x === 'string')))) out('installed.json', 'bad-install-list');
+  else { wanted = [...new Set(list.slices)].sort(); off = new Set(list.off || []); }
 
   const found = new Map();   // slice id -> [{ file, slice, ok }]
   for (const file of fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => n.endsWith('.slice.json')).sort() : []) {
@@ -48,8 +51,10 @@ function loadSlices({ dir, forms, demo = false }) {
   for (const c of merged.conflicts) out(c.id || c.kind, 'conflict');
   const codes = new Map((merged.concepts || []).map(c => [c.element, c.codes.map(x => `${x.system}|${x.code}`)]));
   const relationships = [];
+  for (const id of off) if (!merged.relations.some(r => r.id === id && r.relationType === 'signals')) out(id, 'off-unknown');
   for (const r of merged.relations) {
     if (r.relationType !== 'signals') continue;
+    if (off.has(r.id)) { out(r.id, 'switched-off'); continue; }
     if (!demo && r.reviewStatus !== 'reviewed') { out(r.id, 'draft-hidden'); continue; }
     if (r.to.kind !== 'element') { out(r.id, 'target-not-an-element'); continue; }
     const target = codes.get(r.to.id) || [];
@@ -104,6 +109,14 @@ if (require.main === module && process.argv.includes('--selftest')) {
     fs.rmSync(path.join(dir, 'b.slice.json')); put('c.slice.json', '{'); install(slice.id, 'gone.slice');
     assert.deepStrictEqual(why(load()), ['c.slice.json:unreadable', 'gone.slice:not-found']);
     assert.strictEqual(load().relationships.length, 2);
+    // the admin switches one relation off: it is left out and said, the other stays
+    const choose = off => put('installed.json', { format: INSTALLED, slices: [slice.id], off });
+    choose(['fever-signals-body-temperature']);
+    assert.deepStrictEqual([load().relationships.map(x => x.id), why(load())], [['type-2-diabetes-signals-hba1c'], ['c.slice.json:unreadable', 'fever-signals-body-temperature:switched-off']]);
+    choose(['no-such-relation']);
+    assert.ok(why(load()).includes('no-such-relation:off-unknown') && load().relationships.length === 2);
+    choose('fever-signals-body-temperature');
+    assert.ok(why(load()).includes('installed.json:bad-install-list') && !load().relationships.length);
     put('installed.json', '[');
     assert.ok(why(load()).includes('installed.json:bad-install-list') && !load().relationships.length);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

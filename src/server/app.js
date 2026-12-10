@@ -176,7 +176,7 @@ function route(method, segs, ctx) {
   if (n === 1 && a === 'health') return { allow: ['GET'], run: async () => {
     const f = loadForms(root, demo);
     const slices = loadSliceSource(ctx, f);
-    const problems = { forms: FS.verifyReleased({ root }), unavailableForms: f.unavailable, slices: slices.leftOut.filter(x => !['draft-hidden', 'not-installed'].includes(x.reason)) };
+    const problems = { forms: FS.verifyReleased({ root }), unavailableForms: f.unavailable, slices: slices.leftOut.filter(x => !['draft-hidden', 'not-installed', 'switched-off'].includes(x.reason)) };
     const bad = problems.forms.length + f.unavailable.length + problems.slices.length;
     return { status: 200, body: {
       status: bad ? 'degraded' : 'ok', name: PKG.name, version: PKG.version, notice: NOTICE, readOnlyTowardEmr: true,
