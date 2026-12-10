@@ -69,6 +69,16 @@ function selftest() {
   assert.strictEqual(importCore.toEntries({ resourceType: 'Patient', id: 'p2' }).length, 1, 'single resource accepted');
   assert.throws(() => importCore.parseJsonText('', 'x.json'), /empty/);
 
+  // 2b. the vendored connectome modules (S5.09d1) load together and read a slice-shaped input
+  const slice = require('../vendor/vcc/slice.js'), { match } = require('../vendor/vcc/matcher.js');
+  assert.strictEqual(slice.validateSlice({}).ok, false);
+  const el = id => ({ kind: 'element', id }), codes = (element, system, code) => ({ element, codes: [{ system, code }] });
+  const merged = { relations: [{ id: 'r', relationType: 'signals', from: el('a'), to: el('b'), reviewStatus: 'draft', when: { not: { op: 'recency', concept: 'http://loinc.org|4548-4', state: 'within', days: 90 } } }],
+    concepts: [codes('a', 'http://snomed.info/sct', '44054006'), codes('b', 'http://loinc.org', '4548-4')] };
+  const items = [{ type: 'Condition', concepts: ['http://snomed.info/sct|44054006'] }, { type: 'Observation', concepts: ['http://loinc.org|4548-4'], date: '2026-01-01' }];
+  assert.deepStrictEqual(match(merged, items, { demo: true, asOf: '2026-12-10' }).results.map(x => x.target), ['element:b']);
+  assert.strictEqual(match(merged, items, { demo: true, asOf: '2026-02-01' }).suppressed.length, 1);
+
   // 3. tampering is caught (work on a temp copy)
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-vendor-'));
   const copy = (from, to) => { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); };

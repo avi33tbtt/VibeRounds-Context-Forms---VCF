@@ -43,6 +43,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (10 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
+- `ARCHITECTURE.md` (245 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (30 lines): Changes
 - `DECISIONS.md` (81 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -146,7 +147,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `run-tests.js` (55 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (62 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
-- `verify-vendor.js` (111 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
+- `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
 - `ui-check-shared.py` (68 lines)
 
 ### `src/`
@@ -228,7 +229,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `vendor/`
 - `.gitkeep` (0 lines)
-- `PROVENANCE.json` (68 lines)
+- `PROVENANCE.json` (98 lines)
 
 ### `vendor/case-app/`
 - `import-core.js` (348 lines): VENDORED FILE. DO NOT EDIT BY HAND.
