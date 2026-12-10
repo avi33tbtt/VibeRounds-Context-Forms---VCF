@@ -4,9 +4,9 @@
 
 ## Content
 - **Demo terminology only.** Concept lookup runs over small demo subsets of SNOMED CT, LOINC and RxNorm. The codes behind the displayed names are written from memory and are **not verified** against a release (T-020 caveat). No licensed release is loaded. See `docs/TERMINOLOGY.md` and `NOTICE.md`.
-- **No clinical review yet.** The demo forms (Fever to Temperature, DM2 to HbA1c, HTN to Blood pressure) and their relationships have not been reviewed by a named clinician (programme row S5.02, owner). All content is labelled draft or synthetic.
+- **No clinical review yet.** The demo forms (Fever to Temperature, DM2 to HbA1c, HTN to Blood pressure) and their relationships have not been reviewed by a named clinician (programme row S5.02, owner). Relationships are reviewed in the Marketplace relation sets (`core.fever-relations`, `dm.hba1c-relations`), not in VCF. All content is labelled draft or synthetic.
 - **Diagnoses are SNOMED CT only.** ICD is not a supported system (F-023). An ICD code is refused, not converted.
-- **No released package yet.** `released/` holds no first package, so the Marketplace-shaped export (T-091) has nothing real to export until T-111.
+- **No released package yet.** `released/` holds no first package, so the Marketplace-shaped export (T-091) has nothing real to export until T-111. Packages and the export hold forms only (D-11); relationships are not released from VCF.
 
 ## Suggestions and prefill
 - **Triggers come from conditions only.** Observations and medications as triggers are backlog (T-062 log). `next-form` relationships are stored but not evaluated.
@@ -22,10 +22,10 @@
 ## AI assistance (Phase 10)
 - The key and model are set **in the browser** (F-010); the server never sees a key.
 - **Not run with a real key or a real model:** T-100a and T-100b are built and their selftests pass (T-101, relationship proposals, was removed in S5.09d4b2), but the owner's real-key UI-CHECK steps (AI settings 4, 12 to 17 and 26 to 28) are open, so those rows stay `[~]`.
-- LLM output is always `origin: llm`, `status: draft` or `proposed`, and cannot reach a release without a named human reviewer with evidence and context (T-102, tested on the real stores).
+- LLM output is always `origin: llm`, `status: draft` or `proposed`, and cannot reach a release without a named human reviewer (T-102, tested on the real form store; relationships are no longer authored in VCF).
 
 ## Review rules
-- The relationship store's "author cannot be the reviewer" check compares names after trimming only, so it is **case-sensitive**; the form store's check is not. Recorded as a backlog item (T-102 log); not changed.
+- Form review is in VCF (the author cannot be the reviewer, case-insensitive). Relationship review is not in VCF any more (D-11); the Marketplace owns it.
 
 ## Tests
 - `npm test` runs every module's selftest (34 modules). The UI checks drive a small fake DOM against the real server; the real-browser steps are in `docs/UI-CHECK.md` and are done by hand.

@@ -3,17 +3,17 @@
 > Rule for sessions: read this file first, then open **only** the files the task needs (use "Where to look" and the file map). Do not read the whole repo, `test/` as a whole, or a big plan file beyond the cited section (`grep -n`, then read those lines).
 
 ## What it is
-Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to coded concepts, keeps reviewed relationships ("Fever suggests Body temperature form"), and at run time turns one patient's FHIR Bundle into suggestions, prefilled forms and extracted Observations. **Read-only toward the EMR; no auth and no TLS: keep on loopback.** Tests: `npm test` = `scripts/run-tests.js` runs every module's `--selftest` (34+ modules).
+Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to coded concepts, reads reviewed relationships ("Fever suggests Body temperature form") from installed Marketplace slices, and at run time turns one patient's FHIR Bundle into suggestions, prefilled forms and extracted Observations. **Read-only toward the EMR; no auth and no TLS: keep on loopback.** Tests: `npm test` = `scripts/run-tests.js` runs every module's `--selftest` (34+ modules).
 
 ## Layers
 | Folder | Job |
 |---|---|
 | `src/terminology/` | concept lookup over demo subsets |
 | `src/forms/` | form builder, SDC validator |
-| `src/relationships/` | relationship authoring and review state (proposed, draft, reviewed) |
+| `src/relationships/` | relationship contract (`schema.js`) and condition grammar (`when.js`) only; no store, no review (D-11: relationships are written and reviewed in the Marketplace) |
 | `src/runtime/` | context from Bundle, suggestion, prefill, extract |
 | `src/slices/` | connectome slice reader (installed slices only, checksum checked); the only relationship source for `/suggest`, `/relationships` and CDS Hooks (no install list: no relationships, said in `/health`) |
-| `src/release/` | `releasePackage` (refuses proposed/draft relationships) and verify |
+| `src/release/` | `releasePackage` (forms only, since D-11) and verify; export to a Marketplace-shaped folder (forms only) |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo`, `--allow-authoring` |
 | `src/ui/`, `ui/` | static screens (fill, builder, llm, preview) on the shared sheet `ui/vcf-ui.css` |
@@ -46,7 +46,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
 - `ARCHITECTURE.md` (259 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (33 lines): Changes
-- `DECISIONS.md` (85 lines): DECISIONS
+- `DECISIONS.md` (86 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
 - `PLAN.md` (420 lines): VCF: VibeRounds Context Forms — PLAN & TRACKER
@@ -72,14 +72,14 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `docs/examples/`
 - `concept.json` (8 lines)
 - `form.json` (62 lines)
-- `package.json` (15 lines)
+- `package.json` (14 lines)
 - `relationship.json` (27 lines)
 - `suggestion.json` (22 lines)
 
 ### `docs/schemas/`
 - `concept.schema.json` (53 lines)
 - `form.schema.json` (108 lines)
-- `package.schema.json` (97 lines)
+- `package.schema.json` (69 lines)
 - `relationship.schema.json` (195 lines)
 - `suggestion.schema.json` (108 lines)
 
@@ -138,19 +138,13 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitkeep` (0 lines)
 - `item-kind-system.json` (11 lines)
 
-### `relationships/`
-- `audit.jsonl` (2 lines)
-
-### `relationships/drafts/`
-- `.gitkeep` (0 lines)
-
 ### `released/forms/`
 - `.gitkeep` (0 lines)
 
 ### `scripts/`
 - `build-preview.js` (74 lines): Builds ui/preview.html (T-036): ONE self-contained page (no CDN, no network) that previews and fills the three starter forms
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
-- `run-tests.js` (55 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
+- `run-tests.js` (53 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (62 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
@@ -171,7 +165,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitkeep` (0 lines)
 - `builder.js` (300 lines): VCF form builder (T-030): create a concept-bound form and emit a deterministic SDC Questionnaire wrapped as vcf/form/1.
 - `questionnaire.js` (305 lines): VCF Questionnaire validator (T-011). Pure, no dependencies except ./schema.js and mappings/item-kind-system.json.
-- `schema.js` (324 lines): VCF contracts (T-010): vcf/concept/1, vcf/form/1, vcf/package/1. Pure, no dependencies, no clock, no randomness.
+- `schema.js` (323 lines): VCF contracts (T-010): vcf/concept/1, vcf/form/1, vcf/package/1. Pure, no dependencies, no clock, no randomness.
 - `starters.js` (75 lines): VCF starter forms (T-032): Body temperature, HbA1c, Blood pressure. Each is one small clinical interaction, built through
 - `store.js` (234 lines): VCF form store (T-040): versioned JSON files. Drafts are mutable; released forms are immutable.
 - `versions.js` (124 lines): Form versioning (T-033): a released form never changes; editing it starts a new draft with the next version number.
@@ -181,15 +175,13 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `src/relationships/`
 - `.gitkeep` (0 lines)
-- `queries.js` (173 lines): VCF relationship graph queries (T-051). Read-only: nothing here writes, infers or changes a relationship.
 - `schema.js` (286 lines): VCF contracts (T-012): vcf/relationship/1 and vcf/suggestion/1. Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
-- `store.js` (403 lines): VCF relationship authoring (T-050): create proposed relationships, promote to reviewed, retire, revise. Every change is audited.
 - `when.js` (222 lines): VCF `when` grammar validator (T-013). Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
 
 ### `src/release/`
-- `export.js` (116 lines): VCF export (T-091): one released package -> a Marketplace-SHAPED folder. Local files only; nothing is published anywhere.
-- `llm-gate.js` (69 lines): Test-only module (T-102, F-057): LLM output never reaches a release without human review. Exports nothing, changes no behaviour.
-- `package.js` (347 lines): VCF package release (T-053): forms and relationships released together as one immutable, checksummed vcf/package/1.
+- `export.js` (103 lines): VCF export (T-091): one released package -> a Marketplace-SHAPED folder. Local files only; nothing is published anywhere.
+- `llm-gate.js` (44 lines): Test-only module (T-102, F-057): LLM output never reaches a release without human review. Exports nothing, changes no behaviour.
+- `package.js` (253 lines): VCF package release (T-053): forms released as one immutable, checksummed vcf/package/1 (forms only since D-11; relationships come from Marketplace slices).
 
 ### `src/render/`
 - `render-check.js` (306 lines): Self-test for the form renderer (T-036, F-009). The renderer itself is ui/renderer.js: it is one file that the browser loads as it is,
