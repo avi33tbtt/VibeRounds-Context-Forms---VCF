@@ -44,9 +44,9 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (10 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (263 lines): VCF architecture (VibeRounds Context Forms)
-- `CHANGES.md` (30 lines): Changes
-- `DECISIONS.md` (82 lines): DECISIONS
+- `ARCHITECTURE.md` (260 lines): VCF architecture (VibeRounds Context Forms)
+- `CHANGES.md` (32 lines): Changes
+- `DECISIONS.md` (84 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
 - `PLAN.md` (420 lines): VCF: VibeRounds Context Forms — PLAN & TRACKER
@@ -55,7 +55,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `docs/`
 - `.gitkeep` (0 lines)
 - `ANALYTICS-BRIDGE.md` (44 lines): Analytics bridge (T-081)
-- `API.md` (80 lines): VCF HTTP API (T-070)
+- `API.md` (79 lines): VCF HTTP API (T-070)
 - `ARTEFACT-PROPOSAL.md` (40 lines): Proposal: VCF content in the Marketplace (T-090)
 - `CONTRACTS.md` (219 lines): VCF contracts (T-010)
 - `DM2-WALKTHROUGH.md` (36 lines): Walk-through: DM2 -> HbA1c form -> case analytics (T-082)
@@ -67,7 +67,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `REUSE-MAP.md` (162 lines): Reuse map (T-002)
 - `SDC-NOTES.md` (62 lines): SDC notes (T-011)
 - `TERMINOLOGY.md` (62 lines): Terminology (T-020)
-- `UI-CHECK.md` (142 lines): UI-CHECK: hand checks for the screens
+- `UI-CHECK.md` (131 lines): UI-CHECK: hand checks for the screens
 
 ### `docs/examples/`
 - `concept.json` (8 lines)
@@ -150,7 +150,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `scripts/`
 - `build-preview.js` (74 lines): Builds ui/preview.html (T-036): ONE self-contained page (no CDN, no network) that previews and fills the three starter forms
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
-- `run-tests.js` (56 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
+- `run-tests.js` (55 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (62 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
@@ -182,7 +182,6 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `src/relationships/`
 - `.gitkeep` (0 lines)
 - `queries.js` (173 lines): VCF relationship graph queries (T-051). Read-only: nothing here writes, infers or changes a relationship.
-- `review.js` (76 lines): Command-line review of one proposed relationship (T-052b, F-050). A person runs this; the HTTP API has no review route (F-033).
 - `schema.js` (286 lines): VCF contracts (T-012): vcf/relationship/1 and vcf/suggestion/1. Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
 - `store.js` (403 lines): VCF relationship authoring (T-050): create proposed relationships, promote to reviewed, retire, revise. Every change is audited.
 - `when.js` (222 lines): VCF `when` grammar validator (T-013). Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
@@ -207,7 +206,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (852 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (833 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (174 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
@@ -222,7 +221,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `src/ui/`
 - `builder-check.js` (71 lines): Tests for the form builder page (T-034): static rules, the spec the page produces, and the two authoring routes it uses.
-- `llm-check.js` (576 lines): Tests for the AI settings page (T-100a): ui/llm.js (settings kept in the browser, one request to OpenRouter), ui/llm.html,
+- `llm-check.js` (404 lines): Tests for the AI settings page (T-100a): ui/llm.js (settings kept in the browser, one request to OpenRouter), ui/llm.html,
 - `ui-check.js` (991 lines): Static guard for the Fill page (T-072d1, F-037) and the tests of its later pieces (d2 to d5 add sections here).
 - `ui-style.js` (95 lines): VCF shared look checks (S5.05a, EMR-1). Prototype. Synthetic data only. Not for clinical use.
 
@@ -231,11 +230,11 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitkeep` (0 lines)
 - `builder.html` (52 lines): VCF form builder
 - `fill.html` (21 lines): VCF fill page
-- `llm.html` (50 lines): VCF AI settings
+- `llm.html` (40 lines): VCF AI settings
 - `preview.html` (466 lines): VCF form preview
 - `builder.js` (151 lines): VCF form builder page (T-034). Plain browser JS; also require-able for tests.
 - `fill.js` (376 lines): VCF fill page (T-072d, decision F-037): plain browser JS, no libraries, no inline code.
-- `llm.js` (546 lines): VCF AI settings (T-100a). Plain browser JS; also require-able for tests.
+- `llm.js` (361 lines): VCF AI settings (T-100a). Plain browser JS; also require-able for tests.
 - `renderer.js` (384 lines): VCF form renderer (T-036, decision F-009: minimal in-house renderer, no library, no network).
 
 ### `vendor/`
