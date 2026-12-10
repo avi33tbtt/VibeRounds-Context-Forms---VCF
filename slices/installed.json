@@ -1,0 +1,4 @@
+{
+  "format": "vcf/installed-slices/1",
+  "slices": ["when.fever-dm2.slice"]
+}

@@ -12,7 +12,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/forms/` | form builder, SDC validator |
 | `src/relationships/` | relationship authoring and review state (proposed, draft, reviewed) |
 | `src/runtime/` | context from Bundle, suggestion, prefill, extract |
-| `src/slices/` | connectome slice reader (installed slices only, checksum checked); not served yet (S5.09d3) |
+| `src/slices/` | connectome slice reader (installed slices only, checksum checked); served by `/suggest`, `/relationships` and CDS Hooks when `slices/installed.json` exists |
 | `src/release/` | `releasePackage` (refuses proposed/draft relationships) and verify |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo`, `--allow-authoring` |
@@ -44,7 +44,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (10 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (250 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (256 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (30 lines): Changes
 - `DECISIONS.md` (81 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -55,7 +55,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `docs/`
 - `.gitkeep` (0 lines)
 - `ANALYTICS-BRIDGE.md` (44 lines): Analytics bridge (T-081)
-- `API.md` (76 lines): VCF HTTP API (T-070)
+- `API.md` (80 lines): VCF HTTP API (T-070)
 - `ARTEFACT-PROPOSAL.md` (40 lines): Proposal: VCF content in the Marketplace (T-090)
 - `CONTRACTS.md` (219 lines): VCF contracts (T-010)
 - `DM2-WALKTHROUGH.md` (36 lines): Walk-through: DM2 -> HbA1c form -> case analytics (T-082)
@@ -171,7 +171,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `versions.js` (124 lines): Form versioning (T-033): a released form never changes; editing it starts a new draft with the next version number.
 
 ### `src/integration/`
-- `emr-contract.js` (76 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
+- `emr-contract.js` (102 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
 
 ### `src/relationships/`
 - `.gitkeep` (0 lines)
@@ -201,11 +201,12 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (830 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (852 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (174 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
-- `source.js` (111 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. Nothing serves from it yet (S5.09d3).
+- `source.js` (111 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
+- `suggest.js` (119 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
 
 ### `src/terminology/`
 - `.gitkeep` (0 lines)

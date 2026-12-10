@@ -1,5 +1,5 @@
 'use strict';
-// S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. Nothing serves from it yet (S5.09d3).
+// S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
 //   loadSlices({ dir, forms, demo })  -> { merged, relationships, leftOut }
 //     dir      folder with *.slice.json and installed.json = { "format": "vcf/installed-slices/1", "slices": ["<slice id>"] }
 //              Only the slices named there are used; no installed.json means none.

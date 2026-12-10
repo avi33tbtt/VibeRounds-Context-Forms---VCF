@@ -1,6 +1,6 @@
 'use strict';
 // S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
-// Pure (the slices are already read by ./source.js). Not served yet (S5.09d3b).
+// Pure (the slices are already read by ./source.js). Served by src/server/app.js (S5.09d3b).
 //   suggestFromSlices(context, loaded, { forms, demo })  -> { status, reason?, asOf, demo, suggestions, suppressed, gaps, skipped }
 //     context  from resolveContext: only ACTIVE conditions are passed to the matcher (it does not judge condition status), with the latest observations,
 //              the evaluation date and the filled forms
@@ -62,7 +62,14 @@ function suggestFromSlices(context, loaded, { forms, demo = false } = {}) {
   return res;
 }
 
-module.exports = { suggestFromSlices };
+// the /relationships view of a slice relation, in the shape of a vcf/relationship/1 entry (read-only: no checksum, no author)
+function relationshipView(r, merged) {
+  const source = merged.relations.find(x => x.id === r.id);
+  return { reviewState: r.reviewState, demo: r.demo, slice: r.slice, relationship: { id: r.id, version: versionNumber(r.version), status: r.reviewState, type: 'suggests-form',
+    trigger: { anyOf: r.triggers, ...(r.when ? { when: r.when } : {}) }, form: { id: r.formId }, rationale: source.rationale, evidence: source.evidence ? [{ type: 'other', ref: String(source.evidence).slice(0, 500) }] : [] } };
+}
+
+module.exports = { suggestFromSlices, relationshipView };
 
 if (require.main === module && process.argv.includes('--selftest')) {
   const assert = require('assert');

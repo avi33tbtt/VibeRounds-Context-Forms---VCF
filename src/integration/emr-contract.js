@@ -24,6 +24,15 @@ function call(port, method, p, body) {
   });
 }
 
+// the pt-dm2-a Bundle as a CDS Hooks prefetch (every search the service declares)
+const prefetchOf = id => {
+  const all = load(id).entry.map(e => e.resource), out = { patient: all.find(r => r.resourceType === 'Patient') };
+  for (const [k, q] of Object.entries(require('../server/cds-hooks').discovery().services[0].prefetch)) {
+    if (k !== 'patient') out[k] = { resourceType: 'Bundle', type: 'searchset', entry: all.filter(r => r.resourceType === q.split('?')[0]).map(resource => ({ resource })) };
+  }
+  return out;
+};
+
 async function run() {
   // 0. The copies are the EMR's files, unchanged.
   const pin = JSON.parse(read('PIN.json'));
@@ -43,13 +52,30 @@ async function run() {
       for (const k of ['suggestions', 'suppressed', 'gaps', 'skipped']) assert.ok(Array.isArray(j[k]), `${id}: ${k} is a list`);
       assert.deepStrictEqual(j.gaps, [], id + ' has no undecided relationship');
       assert.deepStrictEqual(j.suggestions.map(s => s.formId), want[id].forms, id);
-      for (const s of j.suggestions) { assert.strictEqual(s.format, 'vcf/suggestion/1'); assert.strictEqual(s.demo, true); assert.strictEqual(s.reviewState, 'proposed'); assert.ok(s.text.startsWith('DEMO ')); }
+      for (const s of j.suggestions) { assert.strictEqual(s.format, 'vcf/suggestion/1'); assert.strictEqual(s.demo, true); assert.strictEqual(s.reviewState, 'draft'); assert.ok(s.text.startsWith('DEMO ')); }
       if (want[id].suppressed) assert.deepStrictEqual(j.suppressed.map(s => s.formId), [want[id].suppressed], id + ': a recent result suppresses the form (not suggested twice)');
     }
     // fever with no temperature on record is suggested (the other half of "not suggested twice")
     const noTemp = load('pt-fever-d'); noTemp.entry = noTemp.entry.filter(e => !(e.resource.resourceType === 'Observation' && e.resource.code.coding[0].code === '8310-5'));
     const ft = (await call(port, 'POST', `/suggest?asOf=${ASOF}&patientId=pt-fever-d`, noTemp)).json;
-    assert.deepStrictEqual(ft.suggestions.map(s => s.formId), ['body-temperature']); assert.strictEqual(ft.suggestions[0].relationshipId, 'fever-temperature');
+    assert.deepStrictEqual(ft.suggestions.map(s => s.formId), ['body-temperature']); assert.strictEqual(ft.suggestions[0].relationshipId, 'fever-signals-body-temperature');
+    // S5.09d3b: these answers come from the connectome slices, and the server says so
+    const health = (await call(port, 'GET', '/health')).json;
+    assert.deepStrictEqual([health.relationshipSource, health.counts.relationships, health.problems.slices], ['slices', 2, []]);
+    const rels = (await call(port, 'GET', '/relationships')).json.relationships;
+    assert.deepStrictEqual(rels.map(x => [x.relationship.id, x.reviewState, x.demo]), [['fever-signals-body-temperature', 'draft', true], ['type-2-diabetes-signals-hba1c', 'draft', true]]);
+    const card = (await call(port, 'POST', '/cds-services/vcf-form-suggestions', { hook: 'patient-view', hookInstance: '00000000-0000-4000-8000-000000000000', context: { userId: 'Practitioner/x', patientId: 'pt-dm2-a' }, prefetch: prefetchOf('pt-dm2-a') })).json;
+    assert.ok(card.cards && card.cards.length === 1 && card.cards[0].detail.includes('signals'), 'CDS Hooks answers from the slices');
+    // an altered slice suggests nothing and is reported, never replaced by the old files
+    const tmp = fs.mkdtempSync(path.join(require('os').tmpdir(), 'vcf-slices-'));
+    for (const n of fs.readdirSync(path.join(DIR, '..', '..', 'slices'))) fs.writeFileSync(path.join(tmp, n), fs.readFileSync(path.join(DIR, '..', '..', 'slices', n), 'utf8').replace('"0.1.0"', '"0.1.1"'));
+    const alt = createServer({ demo: true, slicesDir: tmp });
+    await new Promise(r => alt.listen(0, '127.0.0.1', r));
+    try {
+      const h = (await call(alt.address().port, 'GET', '/health')).json;
+      assert.deepStrictEqual([h.status, h.counts.relationships, h.problems.slices.map(x => x.reason)], ['degraded', 0, ['invalid-or-altered']]);
+      assert.deepStrictEqual((await call(alt.address().port, 'POST', `/suggest?asOf=${ASOF}&patientId=pt-dm2-a`, load('pt-dm2-a'))).json.suggestions, []);
+    } finally { alt.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
     // 2. /prefill and 3. /extract, one form per scenario
     const cases = [['pt-dm2-a', 'hba1c', { hba1c: 8.2 }, '4548-4'], ['pt-htn-b', 'blood-pressure', { systolic: 148, diastolic: 92 }, '8480-6'], ['pt-fever-d', 'body-temperature', { 'body-temperature': 38.6 }, '8310-5']];
     for (const [id, form, values, firstCode] of cases) {

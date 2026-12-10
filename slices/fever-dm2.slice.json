@@ -1,0 +1,153 @@
+{
+  "format": "connectome-slice/1",
+  "id": "when.fever-dm2.slice",
+  "version": "0.1.0",
+  "status": "draft",
+  "package": {
+    "id": "when.fever-dm2",
+    "type": "profile",
+    "version": "0.1.0"
+  },
+  "nodes": [
+    {
+      "kind": "element",
+      "id": "core.fever",
+      "version": "0.1.0",
+      "name": "Fever"
+    },
+    {
+      "kind": "element",
+      "id": "core.body-temperature",
+      "version": "0.1.0",
+      "name": "Body temperature"
+    },
+    {
+      "kind": "element",
+      "id": "dm.type-2-diabetes",
+      "version": "0.1.0",
+      "name": "Type 2 diabetes mellitus"
+    },
+    {
+      "kind": "element",
+      "id": "dm.hba1c",
+      "version": "0.1.0",
+      "name": "HbA1c"
+    }
+  ],
+  "relations": [
+    {
+      "id": "fever-signals-body-temperature",
+      "relationType": "signals",
+      "from": {
+        "kind": "element",
+        "id": "core.fever"
+      },
+      "to": {
+        "kind": "element",
+        "id": "core.body-temperature"
+      },
+      "rationale": "Demo only (draft / synthetic, not reviewed): a recorded fever with no temperature reading or completed temperature form in the last 7 days may call for a temperature form. A prompt to measure, not a diagnosis. Original VCF wording kept.",
+      "source": "authored",
+      "reviewStatus": "draft",
+      "version": "0.1.0",
+      "when": {
+        "all": [
+          {
+            "not": {
+              "op": "form-completed",
+              "formId": "body-temperature",
+              "withinDays": 7
+            }
+          },
+          {
+            "not": {
+              "op": "recency",
+              "concept": "http://loinc.org|8310-5",
+              "state": "within",
+              "days": 7
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "type-2-diabetes-signals-hba1c",
+      "relationType": "signals",
+      "from": {
+        "kind": "element",
+        "id": "dm.type-2-diabetes"
+      },
+      "to": {
+        "kind": "element",
+        "id": "dm.hba1c"
+      },
+      "rationale": "Demo only (draft / synthetic, not reviewed): type 2 diabetes with no HbA1c result or completed HbA1c form in the last 90 days may call for the HbA1c form. A prompt to measure, not a diagnosis. Original VCF wording kept.",
+      "source": "authored",
+      "reviewStatus": "draft",
+      "version": "0.1.0",
+      "when": {
+        "all": [
+          {
+            "not": {
+              "op": "form-completed",
+              "formId": "hba1c",
+              "withinDays": 90
+            }
+          },
+          {
+            "not": {
+              "op": "recency",
+              "concept": "http://loinc.org|4548-4",
+              "state": "within",
+              "days": 90
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "concepts": [
+    {
+      "element": "core.fever",
+      "codes": [
+        {
+          "system": "http://snomed.info/sct",
+          "code": "386661006",
+          "version": "demo-1"
+        }
+      ]
+    },
+    {
+      "element": "core.body-temperature",
+      "codes": [
+        {
+          "system": "http://loinc.org",
+          "code": "8310-5",
+          "version": "demo-1"
+        }
+      ]
+    },
+    {
+      "element": "dm.type-2-diabetes",
+      "codes": [
+        {
+          "system": "http://snomed.info/sct",
+          "code": "44054006",
+          "version": "demo-1"
+        }
+      ]
+    },
+    {
+      "element": "dm.hba1c",
+      "codes": [
+        {
+          "system": "http://loinc.org",
+          "code": "4548-4",
+          "version": "demo-1"
+        }
+      ]
+    }
+  ],
+  "requirements": [],
+  "checksum": "sha256:daf848d0ac9b00493cafc85636e5670de805c3726cc7c7cd756c2a17dd049b17"
+}

@@ -74,3 +74,7 @@ There is **no route that reviews, promotes, publishes, retires or releases** any
 ## Not here yet
 
 The Fill page itself (T-072d), extraction (T-073), CDS Hooks (T-074), authentication, HTTPS, HEAD/OPTIONS, rate limiting. The `docs/EMR-INTEGRATION.md` guide is T-075.
+
+## Where relationships come from (S5.09d3b)
+If the slices folder (`<root>/slices`, or `--slices <folder>`) has `installed.json`, `/suggest`, `/relationships` and CDS Hooks use **only** the installed connectome slices (checksum verified; draft relations only with `--demo`). Relationship ids are the slice relation ids and version `a.b.c` is given as `a*10000 + b*100 + c`. Anything the reader leaves out is listed in `/health` (`problems.slices`).
+Relationships written or reviewed inside VCF (the mapper and `/authoring/relationships`) are still saved but are **not served** while slices are installed; write and review relations in the Marketplace. Owner to decide whether those screens stay. A folder without `installed.json` uses VCF's own files, as before.

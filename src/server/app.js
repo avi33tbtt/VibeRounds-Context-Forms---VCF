@@ -42,6 +42,8 @@ const PF = require('../runtime/prefill');
 const EX = require('../runtime/extract');
 const CDS = require('./cds-hooks');
 const LL = require('../llm-log');
+const SL = require('../slices/source');
+const SS = require('../slices/suggest');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -116,6 +118,19 @@ function loadRelationships(root, demo) {
   return { items, unavailable };
 }
 
+// S5.09d3b: when the slices folder has an install list, suggestions and /relationships come from the slices ONLY; VCF's own
+// relationship files are then not served. A folder without installed.json keeps the old source (until S5.09d4).
+function loadSliceSource(ctx, forms) {
+  if (!fs.existsSync(path.join(ctx.slicesDir, 'installed.json'))) return null;
+  return SL.loadSlices({ dir: ctx.slicesDir, forms: forms.entries.map(e => e.form), demo: ctx.demo });
+}
+function suggestFor(ctx, bundle, forms, options) {
+  const slices = loadSliceSource(ctx, forms);
+  if (!slices) return SG.suggestForBundle(bundle, loadRelationships(ctx.root, ctx.demo).items.map(i => i.rel), options);
+  const { asOf, patientId, ...rest } = options;
+  return SS.suggestFromSlices(CX.resolveContext(bundle, { asOf, patientId }), slices, rest);
+}
+
 // ---- request plumbing -------------------------------------------------------------------------------------------------
 function send(res, status, body, extraHeaders) {
   const text = JSON.stringify(body, null, 2) + '\n';
@@ -177,10 +192,12 @@ function route(method, segs, ctx) {
   if (n === 1 && a === 'health') return { allow: ['GET'], run: async () => {
     const f = loadForms(root, demo), r = loadRelationships(root, demo);
     const problems = { forms: FS.verifyReleased({ root }), relationships: RS.verifyReviewed({ root }), unavailableForms: f.unavailable, unavailableRelationships: r.unavailable };
-    const bad = problems.forms.length + problems.relationships.length + f.unavailable.length + r.unavailable.length;
+    const slices = loadSliceSource(ctx, f);
+    if (slices) problems.slices = slices.leftOut.filter(x => !['draft-hidden', 'not-installed'].includes(x.reason));
+    const bad = problems.forms.length + problems.relationships.length + f.unavailable.length + r.unavailable.length + (slices ? problems.slices.length : 0);
     return { status: 200, body: {
       status: bad ? 'degraded' : 'ok', name: PKG.name, version: PKG.version, notice: NOTICE, readOnlyTowardEmr: true,
-      mode: { demo, authoring: allowAuthoring }, counts: { forms: formSummaries(f.entries).length, relationships: r.items.length }, problems
+      mode: { demo, authoring: allowAuthoring }, counts: { forms: formSummaries(f.entries).length, relationships: slices ? slices.relationships.length : r.items.length }, relationshipSource: slices ? 'slices' : 'files', problems
     } };
   } };
 
@@ -195,6 +212,8 @@ function route(method, segs, ctx) {
   } };
 
   if (n === 1 && a === 'relationships') return { allow: ['GET'], run: async () => {
+    const slices = loadSliceSource(ctx, loadForms(root, demo));
+    if (slices) return { status: 200, body: { demo, relationships: slices.relationships.map(x => SS.relationshipView(x, slices.merged)), unavailable: slices.leftOut.filter(x => x.reason !== 'not-installed') } };
     const r = loadRelationships(root, demo);
     return { status: 200, body: { demo, relationships: r.items.map(i => ({ reviewState: i.rel.status, demo: i.demo, relationship: i.rel })), unavailable: r.unavailable } };
   } };
@@ -203,11 +222,11 @@ function route(method, segs, ctx) {
     const bundle = await readJson(req);
     const asOf = url.searchParams.get('asOf') !== null ? url.searchParams.get('asOf') : ctx.now().toISOString().slice(0, 10);   // the clock is read here, at the edge; the runtime stays pure
     const patientId = url.searchParams.get('patientId');
-    const f = loadForms(root, demo), r = loadRelationships(root, demo);
+    const f = loadForms(root, demo);
     const options = { asOf, forms: f.entries.map(e => ({ id: e.form.id, version: e.form.version, status: e.form.status })), demo };
     if (patientId !== null) options.patientId = patientId;
     let result;
-    try { result = SG.suggestForBundle(bundle, r.items.map(i => i.rel), options); }
+    try { result = suggestFor(ctx, bundle, f, options); }
     catch (e) { if (e instanceof TypeError) throw new ApiError(400, 'bad-option', e.message); throw e; }
     return { status: 200, body: result };
   } };
@@ -250,9 +269,9 @@ function route(method, segs, ctx) {
     let input;
     try { input = CDS.bundleFromRequest(request); }
     catch (e) { if (e instanceof CDS.CdsError) throw new ApiError(e.status, e.code, e.message); throw e; }
-    const f = loadForms(root, demo), r = loadRelationships(root, demo);
+    const f = loadForms(root, demo);
     const options = { asOf: ctx.now().toISOString().slice(0, 10), patientId: input.patientId, forms: f.entries.map(e => ({ id: e.form.id, version: e.form.version, status: e.form.status })), demo };
-    const result = SG.suggestForBundle(input.bundle, r.items.map(i => i.rel), options);
+    const result = suggestFor(ctx, input.bundle, f, options);
     const titles = new Map(f.entries.map(e => [`${e.form.id}@${e.form.version}`, e.form.title]));
     return { status: 200, body: CDS.cardsFor(result, { baseUrl: `http://${host}`, titles }) };
   } };
@@ -321,6 +340,8 @@ function createServer(options) {
   const o = options === undefined ? {} : options;
   if (!isObj(o)) throw new TypeError('options must be an object');
   const { root = REPO_ROOT, demo = false, allowAuthoring = false, host = '127.0.0.1', now = () => new Date(), log = () => {}, uiDir = path.join(REPO_ROOT, 'ui') } = o;
+  const slicesDir = o.slicesDir === undefined ? path.join(root, 'slices') : o.slicesDir;
+  if (typeof slicesDir !== 'string' || !slicesDir) throw new TypeError('slicesDir must be a folder path');
   if (typeof root !== 'string' || !root) throw new TypeError('root must be a folder path');
   if (typeof demo !== 'boolean') throw new TypeError('demo must be true or false');
   if (typeof allowAuthoring !== 'boolean') throw new TypeError('allowAuthoring must be true or false');
@@ -329,7 +350,7 @@ function createServer(options) {
   if (typeof now !== 'function' || typeof log !== 'function') throw new TypeError('now and log must be functions');
   const loopback = LOOPBACK.includes(host);
   if (allowAuthoring && !loopback) throw new TypeError('--allow-authoring needs a loopback host (127.0.0.1, ::1 or localhost)');
-  const ctx = { root, demo, allowAuthoring, now, uiDir };
+  const ctx = { root, demo, allowAuthoring, now, uiDir, slicesDir };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -380,6 +401,7 @@ function parseArgs(argv) {
     if (a === '--port') { const v = val(); if (!/^\d{1,5}$/.test(v) || parseInt(v, 10) > 65535) throw new Error('--port must be a number from 0 to 65535'); out.port = parseInt(v, 10); }
     else if (a === '--host') out.host = val();
     else if (a === '--root') out.root = path.resolve(val());
+    else if (a === '--slices') out.slicesDir = path.resolve(val());
     else if (a === '--demo') out.demo = true;
     else if (a === '--allow-authoring') out.allowAuthoring = true;
     else throw new Error(`unknown option ${a}`);
