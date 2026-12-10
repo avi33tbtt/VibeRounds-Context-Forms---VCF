@@ -132,7 +132,7 @@ async function selftest() {
   // the real server, demo mode, a starter draft and the demo slice (draft relations) in a temp folder
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-cds-'));
   FS.saveDraft(read('forms/drafts/body-temperature.json'), { root });
-  const installDemoSlice = r => { const d = path.join(r, 'slices'); fs.mkdirSync(d, { recursive: true }); fs.copyFileSync(path.join(repo, 'fixtures', 'slices', 'fever-dm2.slice.json'), path.join(d, 'fever-dm2.slice.json')); fs.writeFileSync(path.join(d, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: ['when.fever-dm2.slice'] })); };
+  const installDemoSlice = r => { const d = path.join(r, 'slices'); fs.mkdirSync(d, { recursive: true }); fs.copyFileSync(path.join(repo, 'fixtures', 'slices', 'fever-dm2.slice.json'), path.join(d, 'fever-dm2.slice.json')); fs.writeFileSync(path.join(d, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: ['when.fever-dm2.slice'], activated: ['fever-signals-body-temperature', 'type-2-diabetes-signals-hba1c'] })); };
   installDemoSlice(root);
   const servers = [];
   const open = async demo => { const s = createServer({ root, demo }); await new Promise(r => s.listen(0, '127.0.0.1', r)); servers.push(s); return s.address().port; };

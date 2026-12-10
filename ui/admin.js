@@ -34,9 +34,9 @@
 
   save.addEventListener('click', async () => {
     save.disabled = true;
-    const off = [...box.querySelectorAll('input')].filter(i => !i.checked).map(i => i.value);
+    const activated = [...box.querySelectorAll('input')].filter(i => i.checked).map(i => i.value);
     try {
-      const note = show(await call({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ off }) }));
+      const note = show(await call({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ activated }) }));
       say(`Choices saved. ${note}`);
     } catch (e) { say(`Not saved. ${e.message}`); }
     save.disabled = false;

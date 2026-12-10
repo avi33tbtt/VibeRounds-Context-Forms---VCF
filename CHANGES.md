@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- S5.11 (2026-12-10): nothing is suggested until an admin activates it. `installed.json` has `activated` (relation ids) in place of the S5.10 `off` list; no list means nothing is suggested, left-out reason `not-activated`. `PUT /admin/relations` takes `{ activated: [...] }`; the admin screen ticks are activations. The shipped demo `slices/installed.json` activates nothing.
 - S5.09d4b4a/b (2026-12-10): server, `/health`, CDS Hooks and `/relationships` read installed slices only (no fallback to `relationships/`); server, CDS Hooks and UI selftests use temp slice folders.
 - S5.09d4b3 (2026-12-10): review command `src/relationships/review.js` removed (and from `scripts/run-tests.js`); nothing in VCF reviews or promotes a relationship by hand any more.
 - S5.09d4b2 (2026-12-10): AI page stops proposing and saving relationships (T-101 code, panel, tests and UI-CHECK steps 18 to 25 removed); `POST /authoring/relationships` removed, server selftest checks it answers 404.

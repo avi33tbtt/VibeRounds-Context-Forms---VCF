@@ -874,7 +874,7 @@ async function withAppServer(fn) {
     for (const d of ['released/forms', 'released/packages']) fs.mkdirSync(path.join(root, d), { recursive: true });
     const sd = path.join(root, 'slices'); fs.mkdirSync(sd, { recursive: true });   // the demo slice: draft relations, so the screens run in demo mode only
     fs.copyFileSync(path.join(ROOT, 'fixtures', 'slices', 'fever-dm2.slice.json'), path.join(sd, 'fever-dm2.slice.json'));
-    fs.writeFileSync(path.join(sd, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: ['when.fever-dm2.slice'] }));
+    fs.writeFileSync(path.join(sd, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: ['when.fever-dm2.slice'], activated: ['fever-signals-body-temperature', 'type-2-diabetes-signals-hba1c'] }));
     const listen = async o => { const sv = createServer(o); servers.push(sv); await new Promise(r => sv.listen(0, '127.0.0.1', r)); return sv; };
     const live = await listen({ root, demo: true });
     const gone = await listen({ root, demo: true }); const gonePort = gone.address().port; await new Promise(r => gone.close(r));

@@ -3,8 +3,9 @@
 //   loadSlices({ dir, forms, demo })  -> { merged, relationships, leftOut }
 //     dir      folder with *.slice.json and installed.json = { "format": "vcf/installed-slices/1", "slices": ["<slice id>"] }
 //              Only the slices named there are used; no installed.json means none.
-//              Optional "off": ["<relation id>"] (S5.10a, the admin's choice): those relations are never suggested. An id that
-//              matches no relation is said ("off-unknown"), so a typing mistake is seen. A bad "off" list uses nothing.
+//              "activated": ["<relation id>"] (S5.11, the admin's choice): ONLY these relations may be suggested. A newly installed
+//              relation is not in it, so it is left out and said ("not-activated"). No "activated" list means none is activated.
+//              An id that matches no relation is said ("activated-unknown"), so a typing mistake is seen. A bad list uses nothing.
 //     forms    the forms that may be suggested: [{ id, contextConcepts: ["system|code"] }] (several versions of one id are one form)
 //     demo     false (default): draft relations are left out
 //     merged   mergeSlices of the used slices, for the matcher (vendor/vcc/matcher.js)
@@ -24,11 +25,11 @@ function loadSlices({ dir, forms, demo = false }) {
   const leftOut = [], out = (id, reason) => leftOut.push({ id, reason });
   const listFile = path.join(dir, 'installed.json');
   const list = fs.existsSync(listFile) ? readJson(listFile) : null;
-  let wanted = [], off = new Set();
+  let wanted = [], activated = new Set();
   if (list === null) out('installed.json', 'no-install-list');
   else if (!list || list.format !== INSTALLED || !Array.isArray(list.slices) || !list.slices.every(x => typeof x === 'string')
-    || (list.off !== undefined && !(Array.isArray(list.off) && list.off.every(x => typeof x === 'string')))) out('installed.json', 'bad-install-list');
-  else { wanted = [...new Set(list.slices)].sort(); off = new Set(list.off || []); }
+    || (list.activated !== undefined && !(Array.isArray(list.activated) && list.activated.every(x => typeof x === 'string')))) out('installed.json', 'bad-install-list');
+  else { wanted = [...new Set(list.slices)].sort(); activated = new Set(list.activated || []); }
 
   const found = new Map();   // slice id -> [{ file, slice, ok }]
   for (const file of fs.existsSync(dir) ? fs.readdirSync(dir).filter(n => n.endsWith('.slice.json')).sort() : []) {
@@ -51,10 +52,10 @@ function loadSlices({ dir, forms, demo = false }) {
   for (const c of merged.conflicts) out(c.id || c.kind, 'conflict');
   const codes = new Map((merged.concepts || []).map(c => [c.element, c.codes.map(x => `${x.system}|${x.code}`)]));
   const relationships = [];
-  for (const id of off) if (!merged.relations.some(r => r.id === id && r.relationType === 'signals')) out(id, 'off-unknown');
+  for (const id of activated) if (!merged.relations.some(r => r.id === id && r.relationType === 'signals')) out(id, 'activated-unknown');
   for (const r of merged.relations) {
     if (r.relationType !== 'signals') continue;
-    if (off.has(r.id)) { out(r.id, 'switched-off'); continue; }
+    if (!activated.has(r.id)) { out(r.id, 'not-activated'); continue; }
     if (!demo && r.reviewStatus !== 'reviewed') { out(r.id, 'draft-hidden'); continue; }
     if (r.to.kind !== 'element') { out(r.id, 'target-not-an-element'); continue; }
     const target = codes.get(r.to.id) || [];
@@ -82,7 +83,8 @@ if (require.main === module && process.argv.includes('--selftest')) {
   const slice = readJson(path.join(root, 'fixtures', 'slices', 'fever-dm2.slice.json'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-slices-'));
   const put = (name, x) => fs.writeFileSync(path.join(dir, name), typeof x === 'string' ? x : JSON.stringify(x));
-  const install = (...slices) => put('installed.json', { format: INSTALLED, slices });
+  const install = (...slices) => put('installed.json', { format: INSTALLED, slices, activated: ALL });
+  const ALL = ['fever-signals-body-temperature', 'type-2-diabetes-signals-hba1c'];
   const load = o => loadSlices({ dir, forms, demo: true, ...o });
   const why = r => r.leftOut.map(x => `${x.id}:${x.reason}`);
   try {
@@ -101,20 +103,25 @@ if (require.main === module && process.argv.includes('--selftest')) {
     // no form, or two forms, bound to the target: left out
     assert.deepStrictEqual(why(load({ forms: [] })), ['fever-signals-body-temperature:no-form', 'type-2-diabetes-signals-hba1c:no-form']);
     assert.deepStrictEqual(why(load({ forms: [...forms, { ...forms[1], id: 'other' }] })), ['type-2-diabetes-signals-hba1c:several-forms']);
-    // altered, missing, doubled, unlisted, unreadable
+    // altered, missing, doubled, unlisted, unreadable (an activated id whose slice is gone is also said; left out of these checks)
+    const whyS = r => why(r).filter(x => !x.endsWith(':activated-unknown'));
     put('a.slice.json', { ...slice, version: '0.2.0' });
-    assert.deepStrictEqual([load().relationships, why(load())], [[], [`${slice.id}:invalid-or-altered`]]);
+    assert.deepStrictEqual([load().relationships, whyS(load())], [[], [`${slice.id}:invalid-or-altered`]]);
     put('a.slice.json', slice); put('b.slice.json', slice);
-    assert.deepStrictEqual(why(load()), [`${slice.id}:two-files`]);
+    assert.deepStrictEqual(whyS(load()), [`${slice.id}:two-files`]);
     fs.rmSync(path.join(dir, 'b.slice.json')); put('c.slice.json', '{'); install(slice.id, 'gone.slice');
-    assert.deepStrictEqual(why(load()), ['c.slice.json:unreadable', 'gone.slice:not-found']);
+    assert.deepStrictEqual(whyS(load()), ['c.slice.json:unreadable', 'gone.slice:not-found']);
     assert.strictEqual(load().relationships.length, 2);
-    // the admin switches one relation off: it is left out and said, the other stays
-    const choose = off => put('installed.json', { format: INSTALLED, slices: [slice.id], off });
+    // S5.11: nothing is suggested until an admin activates it
+    const choose = activated => put('installed.json', { format: INSTALLED, slices: [slice.id], ...(activated === undefined ? {} : { activated }) });
+    choose();
+    assert.deepStrictEqual([load().relationships.length, why(load()).filter(x => x.endsWith('not-activated'))], [0, ['fever-signals-body-temperature:not-activated', 'type-2-diabetes-signals-hba1c:not-activated']]);
+    choose([]);
+    assert.strictEqual(load().relationships.length, 0);
     choose(['fever-signals-body-temperature']);
-    assert.deepStrictEqual([load().relationships.map(x => x.id), why(load())], [['type-2-diabetes-signals-hba1c'], ['c.slice.json:unreadable', 'fever-signals-body-temperature:switched-off']]);
+    assert.deepStrictEqual([load().relationships.map(x => x.id), why(load()).filter(x => x.includes('activated'))], [['fever-signals-body-temperature'], ['type-2-diabetes-signals-hba1c:not-activated']]);
     choose(['no-such-relation']);
-    assert.ok(why(load()).includes('no-such-relation:off-unknown') && load().relationships.length === 2);
+    assert.ok(why(load()).includes('no-such-relation:activated-unknown') && load().relationships.length === 0);
     choose('fever-signals-body-temperature');
     assert.ok(why(load()).includes('installed.json:bad-install-list') && !load().relationships.length);
     put('installed.json', '[');

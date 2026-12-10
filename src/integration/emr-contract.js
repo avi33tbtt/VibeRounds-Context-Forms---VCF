@@ -40,7 +40,11 @@ async function run() {
   for (const id of IDS) for (const e of load(id).entry) for (const k of ['effectiveDateTime', 'onsetDateTime']) {
     const v = e.resource[k]; if (typeof v === 'string' && v.includes('T')) assert.ok(/(Z|[+-]\d\d:\d\d)$/.test(v), `${id}: ${k} ${v} has a time but no offset (FHIR requires one; VCF then cannot read the date)`);
   }
-  const srv = createServer({ demo: true, now: () => new Date(ASOF + 'T06:40:26.807Z') });
+  // S5.11: the shipped demo slice is installed but not activated, so this test installs and activates it in a temp folder
+  const act = fs.mkdtempSync(path.join(require('os').tmpdir(), 'vcf-contract-'));
+  for (const n of fs.readdirSync(path.join(DIR, '..', '..', 'slices'))) fs.copyFileSync(path.join(DIR, '..', '..', 'slices', n), path.join(act, n));
+  fs.writeFileSync(path.join(act, 'installed.json'), JSON.stringify({ ...JSON.parse(fs.readFileSync(path.join(act, 'installed.json'), 'utf8')), activated: ['fever-signals-body-temperature', 'type-2-diabetes-signals-hba1c'] }));
+  const srv = createServer({ demo: true, slicesDir: act, now: () => new Date(ASOF + 'T06:40:26.807Z') });
   await new Promise(r => srv.listen(0, '127.0.0.1', r)); const port = srv.address().port;
   try {
     const sug = id => call(port, 'POST', `/suggest?asOf=${ASOF}&patientId=${id}`, load(id));

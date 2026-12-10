@@ -17,7 +17,7 @@
 //   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js, vcf-ui.css and the other pages), with a strict Content-Security-Policy (F-036)
 // Admin routes (S5.10b; exist ONLY with --allow-admin, which also requires a loopback --host; no login: whoever uses the machine is admin):
 //   GET  /admin/relations                 installed slices and their relations, on or off
-//   PUT  /admin/relations                 body: { "off": ["<relation id>"] } -> saved to slices/installed.json
+//   PUT  /admin/relations                 body: { "activated": ["<relation id>"] } -> saved to slices/installed.json (S5.11: only activated relations are suggested)
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
 //   GET  /authoring/concepts?q=TEXT[&system=URI]   search the demo terminology (T-034)
@@ -180,7 +180,7 @@ function route(method, segs, ctx) {
   if (n === 1 && a === 'health') return { allow: ['GET'], run: async () => {
     const f = loadForms(root, demo);
     const slices = loadSliceSource(ctx, f);
-    const problems = { forms: FS.verifyReleased({ root }), unavailableForms: f.unavailable, slices: slices.leftOut.filter(x => !['draft-hidden', 'not-installed', 'switched-off'].includes(x.reason)) };
+    const problems = { forms: FS.verifyReleased({ root }), unavailableForms: f.unavailable, slices: slices.leftOut.filter(x => !['draft-hidden', 'not-installed', 'not-activated'].includes(x.reason)) };
     const bad = problems.forms.length + f.unavailable.length + problems.slices.length;
     return { status: 200, body: {
       status: bad ? 'degraded' : 'ok', name: PKG.name, version: PKG.version, notice: NOTICE, readOnlyTowardEmr: true,
@@ -272,7 +272,7 @@ function route(method, segs, ctx) {
     const o = { dir: ctx.slicesDir, forms: loadForms(root, demo).entries.map(e => e.form), demo };
     if (req.method === 'GET') return { status: 200, body: AD.listChoice(o) };
     const input = await readJson(req);
-    try { return { status: 200, body: AD.saveOff(o, input.off) }; }
+    try { return { status: 200, body: AD.saveActivated(o, input.activated) }; }
     catch (e) { if (e instanceof AD.AdminError) throw new ApiError(e.code === 'no-install-list' ? 409 : 422, e.code, e.message); throw e; }
   } };
 
@@ -435,7 +435,7 @@ async function selftest() {
   function writeSlices(root, slice) {
     const d = path.join(root, 'slices'); fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(d, `${slice.id}.slice.json`), JSON.stringify(slice, null, 2));
-    fs.writeFileSync(path.join(d, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: [slice.id] }, null, 2));
+    fs.writeFileSync(path.join(d, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: [slice.id], activated: slice.relations.filter(r => r.relationType === 'signals').map(r => r.id) }, null, 2));   // test helper: activates all
   }
   function releasedRoot() {
     const root = tmp();
@@ -819,7 +819,7 @@ async function selftest() {
     const ad = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-adm-')); tmpDirs.push(ad);
     fs.cpSync(path.join(root, 'released'), path.join(ad, 'released'), { recursive: true });
     writeSlices(ad, testSlice('reviewed'));
-    const body = { off: ['no-such'] };
+    const body = { activated: ['no-such'] };
     let s = await start({ root: ad, port: 0, now });
     s.port = s.address().port;
     assert.strictEqual((await call(s, 'GET', '/admin/relations')).status, 404);
@@ -832,11 +832,11 @@ async function selftest() {
     const had = await count();
     assert.ok(had > 0);
     assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body })).status, 422);
-    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { off: [] }, headers: { Origin: 'http://evil.example' } })).status, 403);
-    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { off: [] }, type: 'text/plain' })).status, 415);
+    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { activated: [] }, headers: { Origin: 'http://evil.example' } })).status, 403);
+    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { activated: [] }, type: 'text/plain' })).status, 415);
     const suggested = async () => (await call(s, 'POST', `/suggest?asOf=${ASOF}`, { body: bundleOf('dm2-no-hba1c') })).json.suggestions.length;
     assert.ok(await suggested() > 0);
-    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { off: list.relations.map(r => r.id) } })).status, 200);
+    assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { activated: [] } })).status, 200);   // S5.11: nothing activated, nothing suggested
     assert.deepStrictEqual([await count(), await suggested()], [0, 0]);
     await new Promise(r => s.close(r));
     assert.throws(() => createServer({ allowAdmin: true, host: '0.0.0.0' }), TypeError);

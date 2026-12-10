@@ -87,7 +87,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-slices-'));
   try {
     fs.writeFileSync(path.join(dir, 'a.slice.json'), JSON.stringify(slice));
-    fs.writeFileSync(path.join(dir, 'installed.json'), JSON.stringify({ format: INSTALLED, slices: [slice.id] }));
+    fs.writeFileSync(path.join(dir, 'installed.json'), JSON.stringify({ format: INSTALLED, slices: [slice.id], activated: ['fever-signals-body-temperature', 'type-2-diabetes-signals-hba1c'] }));
     const loaded = loadSlices({ dir, forms, demo: true });
     // the same answers as VCF's own two relationships, on the four S1.05 Bundles, one date a day for 200 days
     const view = r => ({ status: r.status, suggestions: r.suggestions.map(s => [s.formId, s.formVersion, s.matched, s.missing, s.demo, s.text]),
