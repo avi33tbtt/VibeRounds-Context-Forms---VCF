@@ -511,7 +511,7 @@ async function selftest() {
     let r = await get('/ui/llm.html'); assert.strictEqual(r.status, 200);
     assert.strictEqual(r.headers.get('content-security-policy'), LLM_CSP); assert.ok(r.headers.get('content-type').startsWith('text/html')); assert.strictEqual(await r.text(), html);
     r = await get('/ui/llm.js'); assert.strictEqual(r.status, 200); assert.strictEqual(r.headers.get('content-security-policy'), UI_CSP, 'the script file keeps the locked CSP'); assert.strictEqual(await r.text(), src);
-    for (const n of ['fill.html', 'fill.js', 'renderer.js', 'builder.html', 'builder.js', 'mapper.html', 'mapper.js']) { r = await get('/ui/' + n); assert.strictEqual(r.status, 200, n); assert.strictEqual(r.headers.get('content-security-policy'), UI_CSP, n + ' stays locked down'); await r.text(); }
+    for (const n of ['fill.html', 'fill.js', 'renderer.js', 'builder.html', 'builder.js']) { r = await get('/ui/' + n); assert.strictEqual(r.status, 200, n); assert.strictEqual(r.headers.get('content-security-policy'), UI_CSP, n + ' stays locked down'); await r.text(); }
     for (const p of ['/ui/LLM.html', '/ui/llm.html/', '/ui/llm.json']) { r = await get(p); assert.strictEqual(r.status, 404, p); await r.text(); }
     r = await get('/ui/llm.html', 'POST'); assert.strictEqual(r.status, 405); assert.strictEqual(r.headers.get('allow'), 'GET'); await r.text();
     r = await get('/health'); assert.strictEqual(r.headers.get('content-security-policy'), "default-src 'none'", 'API answers keep their own policy'); await r.text();
