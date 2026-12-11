@@ -1,8 +1,8 @@
 // VENDORED FILE. DO NOT EDIT BY HAND.
 // Source repo: https://github.com/avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR
 // Source path: src/connectome/slice.js
-// Source commit: d9bc11c57b0fa166d88bb6b63dfa3506121a67f8
-// Source sha256: 667118d669a3166ff755335e32e8aa19ead2014c9dda3a218bf38cf0cb934b0b
+// Source commit: 67d58f823d0b24de206bcee5548952aaa0f9332b
+// Source sha256: 16a6f9249473b4ec8b35793de14fc098ffd493bd6cc2883b34ab2ba9082d3224
 // Its own --selftest needs VCC fixtures and is not run here. Prototype, synthetic data only. See vendor/PROVENANCE.json.
 // ---- end of vendored header ----
 'use strict';
@@ -25,7 +25,7 @@ const PACKAGE_TYPES = ['pathway', 'analytics-package', 'disease-module', 'profil
 const KINDS = ['element', 'group', 'pathway', 'form', 'rule', 'analytics-spec', 'fhir-path'];
 const RELATION_TYPES = {
   requires:   { from: ['element', 'pathway', 'rule', 'analytics-spec'], to: ['element'] },
-  signals:    { from: ['element', 'group'], to: ['pathway', 'element'] },
+  signals:    { from: ['element', 'group'], to: ['pathway', 'element', 'analytics-spec'] },   // S5.12c2a: an element may signal a Case analytic (Market S5.12c1)
   memberOf:   { from: ['element'], to: ['group'] },
   measuredBy: { from: ['element'], to: ['form', 'fhir-path'] },
   involves:   { from: ['pathway'], to: ['pathway'] }
@@ -228,6 +228,14 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const b = load(); b.relations[0].when = W; seal(b); assert.ok(ok(b).some(e => /relations\[\d+\]\.when: only a signals relation/.test(e)), 'when on another type is refused');
     const c = withSignal(); c.relations[i].when = { op: 'present', concept: 'http://loinc.org|8310-5' }; seal(c); assert.ok(ok(c).some(e => /\.when\.op: must be recency or form-completed/.test(e)), 'a bad condition is refused with its path');
     const d = withSignal(); d.relations[i].when = W; assert.ok(ok(d).some(e => /checksum/.test(e)), 'adding when without sealing breaks the checksum'); }
+  // S5.12c2a: a signal may end at an analytics-spec node (not a form, not a rule); the same rule as Market scripts/relation-schema.js
+  { const x = load(); x.nodes.push({ kind: 'analytics-spec', id: 'dm.hba1c-recency', version: '0.1.0', name: 'HbA1c recency' });
+    x.relations.push({ ...x.relations[0], id: 'fever-signals-hba1c-recency', relationType: 'signals', to: { kind: 'analytics-spec', id: 'dm.hba1c-recency' } }); seal(x);
+    assert.deepStrictEqual(ok(x), [], 'a signal to an analytics-spec is valid');
+    x.relations[x.relations.length - 1].to = { kind: 'form', id: 'dm.hba1c-recency' }; seal(x);
+    assert.ok(ok(x).some(e => /to\.kind/.test(e)), 'a signal to a form is still refused');
+    x.relations[x.relations.length - 1] = { ...x.relations[0], id: 'fever-memberof-spec', relationType: 'memberOf', to: { kind: 'analytics-spec', id: 'dm.hba1c-recency' } }; seal(x);
+    assert.ok(ok(x).some(e => /to\.kind/.test(e)), 'only signals may end at an analytics-spec'); }
 
   // each broken slice is refused with the path of the fault
   const cases = [

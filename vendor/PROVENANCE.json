@@ -78,10 +78,10 @@
       "path": "vendor/vcc/slice.js",
       "repo": "avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR",
       "sourcePath": "src/connectome/slice.js",
-      "commit": "d9bc11c57b0fa166d88bb6b63dfa3506121a67f8",
-      "sourceSha256": "667118d669a3166ff755335e32e8aa19ead2014c9dda3a218bf38cf0cb934b0b",
-      "vendoredSha256": "a4c0164acdb5b9d1e5c5cf9909c48274cdb8a302275bda8045d871ea650e50b8",
-      "bytes": 18408,
+      "commit": "67d58f823d0b24de206bcee5548952aaa0f9332b",
+      "sourceSha256": "16a6f9249473b4ec8b35793de14fc098ffd493bd6cc2883b34ab2ba9082d3224",
+      "vendoredSha256": "a5b73ba2e8bb01ac3a352aeb050021bcbb58a17b94ebc9477cd061943dbb22ed",
+      "bytes": 19480,
       "why": "S5.09d1 slice validation, checksum and merge"
     },
     {

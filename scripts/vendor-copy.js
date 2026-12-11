@@ -1,6 +1,6 @@
 'use strict';
 // Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
-// Usage: node scripts/vendor-copy.js <dir-containing-the-cloned-repos>
+// Usage: node scripts/vendor-copy.js <dir-containing-the-cloned-repos> [--only <dest, e.g. vendor/vcc/slice.js>]
 // The source bytes are kept exactly; only a header block is added in front. Never edit vendored files by hand:
 // change the source repo and run this again (new commit = new provenance).
 // Adapted from VibeRounds-Clinical-Connectome-VCC-FHIR scripts/vendor-copy.js (commit f8448fcbd193cc2959c390944b6f0dc813c1cebf).
@@ -22,15 +22,20 @@ const FILES = [
   { repo: 'case', src: 'server.js', lines: [[225, 241], [258, 287]], dest: 'vendor/case-app/map-resource.snippet.js', why: 'T-080 the real FHIR element mapping (stripRef, cleanStr, safeDate, safeTs, safeNum, safeJson, mapResource), REUSE-MAP Q1' },
   // T-080b: the cohort app has the same mapping inline in its import route (not exported): the helpers and the Observation case only.
   { repo: 'cohort', src: 'server.js', lines: [[20, 36], [801, 811]], dest: 'vendor/cohort-app/observation-case.snippet.js', why: 'T-080b the cohort app\'s Observation mapping (inline in POST /api/import-fhir) and its helpers' },
+  // S5.12c2b: the connectome modules (S5.09d1) are listed here so they are re-vendored by this script, never by hand. `selftestNote` keeps their committed header wording.
+  { repo: 'vcc', src: 'src/connectome/matcher.js', dest: 'vendor/vcc/matcher.js', selftestNote: true, why: 'S5.09d1 matcher' },
+  { repo: 'vcc', src: 'src/connectome/slice.js', dest: 'vendor/vcc/slice.js', selftestNote: true, why: 'S5.09d1 slice validation, checksum and merge' },
+  { repo: 'vcc', src: 'src/connectome/when.js', dest: 'vendor/vcc/when.js', selftestNote: true, why: 'S5.09d1 when conditions' },
   { repo: 'vcc', src: 'src/marketplace/reader.js', dest: 'vendor/vcc/reader.js', why: 'T-091 verifies the Marketplace-shaped export (sha256 of every listed file)' }
 ];
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
 
-function main(base) {
+function main(base, only) {
   if (!base) throw new Error('Usage: node scripts/vendor-copy.js <dir with cloned repos>');
   const root = path.join(__dirname, '..');
   const out = { format: FORMAT, headerEnd: END.trim(), files: [] };
   for (const f of FILES) {
+    if (only && f.dest !== only) continue;   // --only <dest>: re-vendor one file, keep every other record as it is
     const repo = REPOS[f.repo], dir = path.join(base, repo.name);
     const commit = execFileSync('git', ['-C', dir, 'rev-parse', 'HEAD']).toString().trim();
     const whole = fs.readFileSync(path.join(dir, f.src));
@@ -46,7 +51,7 @@ function main(base) {
       ...(f.lines ? [`// Source lines: ${f.lines.map(r => r.join('-')).join(', ')} (a snippet; the sha256 below is of the snippet, the whole file's is in vendor/PROVENANCE.json)`] : []),
       `// Source commit: ${commit}`,
       `// Source sha256: ${sha(src)}`,
-      '// Prototype, synthetic data only. See vendor/PROVENANCE.json and docs/REUSE-MAP.md.',
+      f.selftestNote ? '// Its own --selftest needs VCC fixtures and is not run here. Prototype, synthetic data only. See vendor/PROVENANCE.json.' : '// Prototype, synthetic data only. See vendor/PROVENANCE.json and docs/REUSE-MAP.md.',
       END
     ].join('\n');
     const body = Buffer.concat([Buffer.from(header), src]);
@@ -55,8 +60,13 @@ function main(base) {
     fs.writeFileSync(dest, body);
     out.files.push({ path: f.dest, repo: repo.slug, sourcePath: f.src, commit, sourceSha256: sha(src), ...(f.lines ? { sourceLines: f.lines, fullSourceSha256: sha(whole) } : {}), vendoredSha256: sha(body), bytes: body.length, why: f.why });
   }
+  if (only) {
+    if (!out.files.length) throw new Error('--only: ' + only + ' is not a file this script vendors');
+    const old = JSON.parse(fs.readFileSync(path.join(root, 'vendor', 'PROVENANCE.json'), 'utf8'));
+    out.files = old.files.map(x => x.path === only ? out.files[0] : x);
+  }
   fs.writeFileSync(path.join(root, 'vendor', 'PROVENANCE.json'), JSON.stringify(out, null, 2) + '\n');
   console.log('vendored ' + out.files.length + ' file(s)');
 }
-if (require.main === module) main(process.argv[2]);
+if (require.main === module) { const i = process.argv.indexOf('--only'); main(process.argv[2], i > 0 ? process.argv[i + 1] : undefined); }
 module.exports = { END, FORMAT };
