@@ -15,7 +15,7 @@
 - **Read-only toward the EMR.** VCF returns suggestions and files and never writes to an EMR.
 
 ## Installed Marketplace sets (S5.16)
-- Install and activation are admin API calls only; there is no screen yet (S5.16d).
+- Install and activate on `/ui/admin.html` (or the admin API). The screen lists only a local Marketplace folder (`--market`); it does not fetch from the internet.
 - All Marketplace sets are drafts, so an activated relation suggests only with `--demo`.
 - Only element-to-element relations are converted; `measuredBy` form relations are left out (the form is found by concept code). A relation whose target has no matching form suggests nothing.
 - There is no uninstall: switch a relation off in the admin choice.

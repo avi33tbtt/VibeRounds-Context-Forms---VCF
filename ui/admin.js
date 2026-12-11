@@ -1,19 +1,22 @@
 'use strict';
-// S5.10c: the admin screen over GET and PUT /admin/relations. Text is set with textContent only.
+// S5.10c: the admin screen over GET and PUT /admin/relations. S5.16d: browse and install over GET /admin/market and POST /admin/market/install. Text is set with textContent only.
 (() => {
   const $ = id => document.getElementById(id);
   const box = $('relations'), save = $('save'), status = $('vcf-status');
   const WHY = { 'draft-hidden': 'draft, so hidden unless VCF runs in demo mode', 'no-form': 'no form fits it', 'several-forms': 'more than one form fits it', 'no-trigger-code': 'no code can trigger it', 'target-not-an-element': 'its target is not an element' };
+  const market = $('market'), marketStatus = $('market-status');
+  let dirty = false, slices = [];   // unsaved ticks; slice ids VCF lists now
   const say = text => { status.textContent = text; };
   const el = (tag, text, cls) => { const e = document.createElement(tag); e.textContent = text; if (cls) e.className = cls; return e; };
 
   function show(data) {
+    dirty = false; slices = data.slices;
     box.replaceChildren(el('legend', 'Relations'));
     for (const r of data.relations) {
       const label = document.createElement('label');
       const tick = document.createElement('input');
       tick.type = 'checkbox'; tick.value = r.id; tick.checked = r.on;
-      tick.addEventListener('change', () => say('Changes not saved.'));
+      tick.addEventListener('change', () => { dirty = true; say('Changes not saved.'); });
       label.append(tick, ` ${r.rationale || r.id}`);
       const notes = [r.id, r.reviewStatus === 'reviewed' ? 'reviewed' : `${r.reviewStatus}, not reviewed`];
       if (r.notUsed) notes.push(`not suggested now: ${WHY[r.notUsed] || r.notUsed}`);
@@ -24,8 +27,8 @@
     return (data.relations.length ? '' : 'No relations are installed. ') + (problems ? `Problems: ${problems}.` : '');
   }
 
-  async function call(options) {
-    const res = await fetch('/admin/relations', options);
+  async function call(options, url = '/admin/relations') {
+    const res = await fetch(url, options);
     if (res.status === 404) throw new Error('Admin is off. Start VCF with --allow-admin on this machine.');
     const body = await res.json();
     if (!res.ok) throw new Error(body.error.message);
@@ -42,5 +45,40 @@
     save.disabled = false;
   });
 
-  call().then(data => say(show(data))).catch(e => say(e.message));
+  function showMarket(data) {
+    market.replaceChildren(...data.offered.map(item => {
+      const li = document.createElement('li');
+      const have = data.installed.find(x => x.kind === item.kind && x.id === item.id);
+      const current = have && have.checksum === item.checksum && slices.includes(have.slice);
+      const state = current ? 'installed' : have && have.checksum !== item.checksum ? `installed version ${have.version} differs` : 'not installed';
+      li.append(el('strong', item.title), el('p', `${item.id}; ${item.kind}; version ${item.version}; ${item.draft ? `${item.status}, not reviewed` : item.status}; ${state}`, 'vcf-meta'));
+      if (!current) {
+        const button = el('button', have ? 'Update' : 'Install');
+        button.type = 'button';
+        button.setAttribute('aria-label', `${button.textContent} ${item.title}`);
+        button.addEventListener('click', () => install(item, button));
+        li.append(button);
+      }
+      return li;
+    }));
+    return data.offered.length ? '' : 'The Marketplace offers nothing to VCF.';
+  }
+
+  const loadMarket = () => call(undefined, '/admin/market').then(showMarket);
+
+  async function install(item, button) {
+    if (dirty) { marketStatus.textContent = 'Save your relation choices first, then install.'; return; }
+    button.disabled = true;
+    try {
+      await call({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: item.kind, id: item.id, version: item.version }) }, '/admin/market/install');
+    } catch (e) { marketStatus.textContent = `Not installed. ${e.message}`; button.disabled = false; return; }
+    try {
+      say(show(await call()));
+      await loadMarket();
+      marketStatus.textContent = `Installed ${item.title}. Nothing new is activated; tick relations below and save.`;
+    } catch (e) { marketStatus.textContent = `Installed, but the page could not refresh. ${e.message}`; }
+  }
+
+  call().then(data => say(show(data))).catch(e => say(e.message))
+    .then(loadMarket).then(note => { marketStatus.textContent = note; }).catch(e => { marketStatus.textContent = e.message; });
 })();

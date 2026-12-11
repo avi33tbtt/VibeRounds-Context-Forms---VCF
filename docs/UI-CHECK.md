@@ -139,3 +139,14 @@ Start: `node src/server/app.js --demo --allow-admin --market <Marketplace folder
 | Date | By | Steps passed |
 | --- | --- | --- |
 | 2026-12-11 | Claude (scripted, real Marketplace folder, curl) | 1 to 3 |
+
+## Admin screen: browse, install, activate (S5.16d)
+Start: `node src/server/app.js --demo --allow-admin --market <Marketplace folder> --slices <empty folder> --installed <empty folder>`, open `/ui/admin.html`.
+1. Each set shows its version, draft or reviewed, and installed or not.
+2. Install the fever set: it appears under Relations, unticked.
+3. Tick it and Save choices. With unsaved ticks, Install asks you to save first.
+4. A changed Marketplace file is refused with a checksum message.
+
+| Date | By | Steps passed |
+| --- | --- | --- |
+| 2026-12-11 | Claude (scripted, headless Chromium, 1200 and 375 px) | 1 to 4; no sideways scroll, no outside request, no page errors |
