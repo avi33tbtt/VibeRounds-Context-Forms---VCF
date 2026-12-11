@@ -39,7 +39,7 @@
 ## Security (programme review `docs/SECURITY_REVIEW_S8_14.md` in the EMR repo, finding 6)
 - Admin and authoring routes have **no sign-in**. With `--allow-admin` (loopback only) any program on the machine can change which relations drive suggestions. It is off by default; the stack turns it on only with `STACK_VCF_ADMIN=true`. Keep it off except when you are administering.
 - The server has a Host header check but no HTTPS of its own and no sign-in on `/suggest`; the EMR calls it on the same machine.
-- The AI key lives in the browser, in plain page storage.
+- The AI key is set in the browser and never sent to the VCF server (F-010); how the browser keeps it was not reviewed.
 
 ## Review rules
 - Form review is in VCF (the author cannot be the reviewer, case-insensitive). Relationship review is not in VCF any more (D-11); the Marketplace owns it.
