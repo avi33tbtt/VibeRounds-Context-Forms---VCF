@@ -22,6 +22,11 @@
 //   PUT  /admin/demo                      body: { "demo": true|false } -> switches demo mode at once, no restart; kept in memory only (a restart returns to the start value)
 //   GET  /admin/market                    S5.16b: what the Marketplace offers VCF and what is installed (needs --market DIR, a local Marketplace folder; no network). 409 no-market without it
 //   POST /admin/market/install            body: { kind, id, version } -> checksum-verified install into --installed DIR (default <root>/market-installed, ignored by git). A refusal (altered file, not offered, bad path) changes nothing. S5.16c2: also converted to a slice in the slices folder, elements checksum-verified. Installing is not activating
+// S12.14b: sign-in and host names for a public deployment (read from the environment by the start-up code, below; none set = nothing changes):
+//   VCF_API_TOKEN       16 to 200 printable characters, no spaces. When set, POST /suggest, /prefill, /extract, GET /forms/:id/questionnaire and /cds-services* need
+//                       `Authorization: Bearer <token>` (compared in constant time); 401 `unauthorized` without it. /health, /forms, /relationships and /ui stay open.
+//   VCF_ALLOWED_HOSTS   comma list of host names (no ports); RENDER_EXTERNAL_HOSTNAME is added. When any is known, a request to another Host is refused with 421 `bad-host`
+//                       (/health is exempt, so a platform health check cannot take the service down).
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
 //   GET  /authoring/concepts?q=TEXT[&system=URI]   search the demo terminology (T-034)
@@ -34,6 +39,7 @@
 // routes calls a writing function, and only the form store's saveDraft (VCF no longer writes relationships: they are written in the Marketplace, D-11). No CORS headers are sent.
 // Self-test:  node src/server/app.js --selftest   (temp folders and a loopback port chosen by the OS; never touches the real forms/ or relationships/)
 const http = require('http');
+const nodeCrypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const S = require('../forms/schema');
@@ -353,7 +359,7 @@ function route(method, segs, ctx) {
 function createServer(options) {
   const o = options === undefined ? {} : options;
   if (!isObj(o)) throw new TypeError('options must be an object');
-  const { root = REPO_ROOT, demo = false, allowAuthoring = false, allowAdmin = false, host = '127.0.0.1', now = () => new Date(), log = () => {}, uiDir = path.join(REPO_ROOT, 'ui') } = o;
+  const { root = REPO_ROOT, demo = false, allowAuthoring = false, allowAdmin = false, host = '127.0.0.1', apiToken, allowedHosts = [], now = () => new Date(), log = () => {}, uiDir = path.join(REPO_ROOT, 'ui') } = o;
   const slicesDir = o.slicesDir === undefined ? path.join(root, 'slices') : o.slicesDir;
   if (typeof slicesDir !== 'string' || !slicesDir) throw new TypeError('slicesDir must be a folder path');
   const marketDir = o.marketDir === undefined ? null : o.marketDir;
@@ -366,6 +372,11 @@ function createServer(options) {
   if (typeof allowAdmin !== 'boolean') throw new TypeError('allowAdmin must be true or false');
   if (typeof host !== 'string' || !host) throw new TypeError('host must be a host name or address');
   if (typeof uiDir !== 'string' || !uiDir) throw new TypeError('uiDir must be a folder path');
+  if (apiToken !== undefined && apiToken !== '' && !(typeof apiToken === 'string' && /^[\x21-\x7e]{16,200}$/.test(apiToken))) throw new TypeError('apiToken must be 16 to 200 printable characters with no spaces');
+  if (!Array.isArray(allowedHosts) || allowedHosts.some(h => typeof h !== 'string')) throw new TypeError('allowedHosts must be a list of host names');
+  const hostNames = allowedHosts.map(h => h.trim().toLowerCase()).filter(Boolean);
+  const digest = x => nodeCrypto.createHash('sha256').update(String(x)).digest();
+  const tokenDigest = apiToken ? digest(apiToken) : null;
   if (typeof now !== 'function' || typeof log !== 'function') throw new TypeError('now and log must be functions');
   const loopback = LOOPBACK.includes(host);
   if (allowAuthoring && !loopback) throw new TypeError('--allow-authoring needs a loopback host (127.0.0.1, ::1 or localhost)');
@@ -382,6 +393,14 @@ function createServer(options) {
       const url = new URL(req.url, 'http://localhost');
       let segs;
       try { segs = url.pathname.split('/').slice(1).map(decodeURIComponent); } catch (e) { throw new ApiError(400, 'bad-url', 'bad percent-encoding in the path'); }
+      if (hostNames.length && !(segs.length === 1 && segs[0] === 'health')) {   // S12.14b: a public deployment answers only to its own names
+        const name = String(req.headers.host || '').toLowerCase().replace(/:\d{1,5}$/, '');
+        if (!hostNames.includes(name)) throw new ApiError(421, 'bad-host', 'this host name is not allowed');
+      }
+      if (tokenDigest && ((segs.length === 1 && ['suggest', 'prefill', 'extract'].includes(segs[0])) || (segs.length === 3 && segs[0] === 'forms' && segs[2] === 'questionnaire') || segs[0] === 'cds-services')) {
+        const m = /^Bearer ([\x21-\x7e]+)$/i.exec(String(req.headers.authorization || ''));
+        if (!m || !nodeCrypto.timingSafeEqual(digest(m[1]), tokenDigest)) { send(res, 401, { error: { code: 'unauthorized', message: 'a bearer token is required' } }, { 'WWW-Authenticate': 'Bearer' }); return; }
+      }
       const r = route(req.method, segs, { ...ctx, rawPath: req.url.split('?')[0], shared: ctx });
       if (!r) throw new ApiError(404, 'not-found', 'no such route');
       if (!r.allow.includes(req.method)) { send(res, 405, { error: { code: 'method-not-allowed', message: `use ${r.allow.join(' or ')}` } }, { Allow: r.allow.join(', ') }); return; }
@@ -890,6 +909,34 @@ async function selftest() {
   }
 
   // 3b. S12.03: demo mode is a switch on the admin page: no restart; only draft relations are affected; reviewed ones work both ways
+  {   // S12.14b: bearer token and host names on a public (non-loopback) deployment
+    const TOKEN = 'abcd1234abcd1234abcd', rd = releasedRoot();
+    const pub = await open({ root: rd, host: '0.0.0.0', apiToken: TOKEN, allowedHosts: ['vcf.example.com'] }), plain = await open({ root: rd, host: '0.0.0.0' });
+    const hdr = (extra = {}) => ({ Host: 'vcf.example.com', ...extra });
+    const bundle = { resourceType: 'Bundle', type: 'collection', entry: [] };
+    try {
+      for (const bad of ['short', 'has a space in it 1234', 'x'.repeat(201), 5]) assert.throws(() => createServer({ apiToken: bad }), TypeError, 'a bad token shape is refused');
+      assert.throws(() => createServer({ allowedHosts: 'vcf.example.com' }), TypeError);
+      for (const [m, p, b] of [['POST', '/suggest?asOf=2026-12-08&patientId=p1', bundle], ['POST', '/prefill?formId=hba1c&version=1', bundle], ['POST', '/extract?formId=hba1c&version=1', {}], ['GET', '/forms/hba1c/questionnaire?version=1'], ['GET', '/cds-services'], ['POST', '/cds-services/vcf-form-suggestions', {}]]) {
+        let r = await call(pub, m, p, { body: b, headers: hdr() });
+        assert.strictEqual(r.status, 401, `${m} ${p} without a token`); assert.strictEqual(errorCode(r), 'unauthorized'); assert.strictEqual(r.headers['www-authenticate'], 'Bearer');
+        r = await call(pub, m, p, { body: b, headers: hdr({ Authorization: 'Bearer ' + TOKEN.slice(0, -1) + 'X' }) }); assert.strictEqual(r.status, 401, 'a wrong token');
+        r = await call(pub, m, p, { body: b, headers: hdr({ Authorization: TOKEN }) }); assert.strictEqual(r.status, 401, 'no Bearer word');
+        r = await call(pub, m, p, { body: b, headers: hdr({ Authorization: 'bearer ' + TOKEN }) }); assert.notStrictEqual(r.status, 401, `${m} ${p} with the token passes the sign-in`);
+        assert.ok(!JSON.stringify(r.json || r.text || '').includes(TOKEN), 'the token is never echoed');
+      }
+      assert.strictEqual((await call(pub, 'GET', '/health', { headers: hdr() })).status, 200, '/health is open');
+      assert.strictEqual((await call(pub, 'GET', '/forms', { headers: hdr() })).status, 200, '/forms is open');
+      assert.strictEqual((await call(pub, 'GET', '/ui/fill.html', { headers: hdr() })).status, 200, '/ui is open');
+      let r = await call(pub, 'POST', '/suggest?asOf=2026-12-08&patientId=p1', { body: bundle, headers: { Host: 'evil.example', Authorization: 'Bearer ' + TOKEN } });
+      assert.deepStrictEqual([r.status, errorCode(r)], [421, 'bad-host'], 'an unlisted Host is refused even with the token');
+      r = await call(pub, 'GET', '/forms', { headers: { Host: 'vcf.example.com:443' } }); assert.strictEqual(r.status, 200, 'a port on a listed name is fine');
+      assert.strictEqual((await call(pub, 'GET', '/forms', { headers: { Host: 'evil.example' } })).status, 421);
+      assert.strictEqual((await call(pub, 'GET', '/health', { headers: { Host: 'evil.example' } })).status, 200, '/health is exempt from the host list');
+      // nothing set: nothing changes
+      r = await call(plain, 'POST', '/suggest?asOf=2026-12-08&patientId=p1', { body: bundle, headers: { Host: 'anything.example' } }); assert.notStrictEqual(r.status, 401); assert.notStrictEqual(r.status, 421);
+    } finally { pub.closeAllConnections(); plain.closeAllConnections(); pub.close(); plain.close(); }
+  }
   {
     const rd = releasedRoot();           // released forms; fever -> temperature is reviewed, fever -> hba1c is a draft
     const s = await open({ root: rd, allowAdmin: true }), noAdmin = await open({ root: rd }), started = await open({ root: rd, allowAdmin: true, demo: true });
@@ -1054,7 +1101,8 @@ if (require.main === module) {
   } else {
     let opts;
     try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`error: ${e.message}\nusage: node src/server/app.js [--port N] [--host H] [--root DIR] [--demo] [--allow-authoring] [--allow-admin] [--market DIR] [--installed DIR]`); process.exit(2); }
-    start({ ...opts, log: e => console.error(e) }).then(s => {
+    const names = [...String(process.env.VCF_ALLOWED_HOSTS || '').split(','), process.env.RENDER_EXTERNAL_HOSTNAME || ''].map(h => h.trim()).filter(Boolean);
+    start({ ...opts, apiToken: process.env.VCF_API_TOKEN, allowedHosts: names, log: e => console.error(e) }).then(s => {
       console.log(`VCF API on http://${opts.host}:${s.address().port}  (read-only toward the EMR; demo ${opts.demo ? 'ON' : 'off'}; authoring ${opts.allowAuthoring ? 'ON (drafts only)' : 'off'}; admin ${opts.allowAdmin ? 'ON' : 'off'})\n${NOTICE}`);
     }).catch(e => { console.error(`error: cannot start: ${e.message}`); process.exit(1); });
   }

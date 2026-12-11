@@ -70,6 +70,12 @@ There is **no route that reviews, promotes, publishes, retires or releases** any
 - **Content type.** Bodies must be JSON; a plain HTML form post is a 415.
 - **Errors** are `{ "error": { "code", "message" } }`. An unexpected failure is a plain 500 with no detail; the detail goes to the server log.
 
+## Sign-in and host names on a public deployment (S12.14b)
+Both are off unless set in the environment (nothing changes for a loopback start).
+- `VCF_API_TOKEN` (16 to 200 printable characters, no spaces): `POST /suggest`, `/prefill`, `/extract`, `GET /forms/:id/questionnaire` and `/cds-services*` then need `Authorization: Bearer <token>`. Without it or with a wrong one: `401 { error: { code: "unauthorized" } }` with `WWW-Authenticate: Bearer`. The token is compared in constant time and never echoed. `/health`, `/forms`, `/relationships` and `/ui/*` stay open.
+- `VCF_ALLOWED_HOSTS` (comma list of host names, no ports) and Render's `RENDER_EXTERNAL_HOSTNAME`: a request to any other Host gets `421 { error: { code: "bad-host" } }`. `/health` is exempt so a platform health check cannot take the service down.
+- The EMR side is `EMR_VCF_TOKEN`, `EMR_VCF_URL` and `EMR_VCF_ALLOWED_HOSTS` (EMR repo, `src/vcf/client.js`).
+
 ## Not here yet
 
 The Fill page itself (T-072d), extraction (T-073), CDS Hooks (T-074), authentication, HTTPS, HEAD/OPTIONS, rate limiting. The `docs/EMR-INTEGRATION.md` guide is T-075.

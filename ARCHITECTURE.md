@@ -22,7 +22,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 
 ## HTTP API (docs/API.md)
 GET /health, /forms, /forms/:id/questionnaire, /relationships; POST /suggest, /prefill, /extract; POST /authoring/* (only with `--allow-authoring`); /cds-services (CDS Hooks); /ui/.
-Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (switch on the admin page, S12.03; `--demo` sets the start value) until reviewed (S5.02).
+Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) and `VCF_ALLOWED_HOSTS` for a public deployment (docs/API.md). Demo content only suggests in demo mode (switch on the admin page, S12.03; `--demo` sets the start value) until reviewed (S5.02).
 
 ## Where to look
 | Task about | Open |
@@ -45,7 +45,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 - `.gitignore` (12 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (273 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (274 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (44 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -56,7 +56,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 ### `docs/`
 - `.gitkeep` (0 lines)
 - `ANALYTICS-BRIDGE.md` (44 lines): Analytics bridge (T-081)
-- `API.md` (91 lines): VCF HTTP API (T-070)
+- `API.md` (97 lines): VCF HTTP API (T-070)
 - `ARTEFACT-PROPOSAL.md` (40 lines): Proposal: VCF content in the Marketplace (T-090)
 - `CONTRACTS.md` (219 lines): VCF contracts (T-010)
 - `DM2-WALKTHROUGH.md` (36 lines): Walk-through: DM2 -> HbA1c form -> case analytics (T-082)
@@ -217,7 +217,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (1061 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (1109 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
