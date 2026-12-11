@@ -16,13 +16,13 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/market/` | what the Marketplace install list offers VCF; checksum-verified install of a pinned copy (S5.16a; served by `/admin/market` since S5.16b; suggests nothing until activated); `to-slice.js` turns an installed relation set plus its encyclopedia elements into a slice (S5.16c1; pure); `add-slice.js` (S5.16c2) is what the server installs with: verifies elements, converts, writes and lists the slice |
 | `src/release/` | `releasePackage` (forms only, since D-11) and verify; export to a Marketplace-shaped folder (forms only) |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
-| `src/server/` | tiny HTTP server (`app.js`); flags `--demo`, `--allow-authoring` |
+| `src/server/` | tiny HTTP server (`app.js`); flags `--demo` (start value; switch on the admin page), `--allow-authoring` |
 | `src/ui/`, `ui/` | static screens (fill, builder, llm, preview) on the shared sheet `ui/vcf-ui.css` |
 | `forms/drafts/`, `slices/`, `released/`, `mappings/`, `fixtures/` | content and fixtures |
 
 ## HTTP API (docs/API.md)
 GET /health, /forms, /forms/:id/questionnaire, /relationships; POST /suggest, /prefill, /extract; POST /authoring/* (only with `--allow-authoring`); /cds-services (CDS Hooks); /ui/.
-Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode until reviewed (S5.02).
+Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (switch on the admin page, S12.03; `--demo` sets the start value) until reviewed (S5.02).
 
 ## Where to look
 | Task about | Open |

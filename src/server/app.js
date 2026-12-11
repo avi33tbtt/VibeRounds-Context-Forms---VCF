@@ -18,6 +18,8 @@
 // Admin routes (S5.10b; exist ONLY with --allow-admin, which also requires a loopback --host; no login: whoever uses the machine is admin):
 //   GET  /admin/relations                 installed slices and their relations, on or off
 //   PUT  /admin/relations                 body: { "activated": ["<relation id>"] } -> saved to slices/installed.json (S5.11: only activated relations are suggested)
+//   GET  /admin/demo                      S12.03: { demo, initial }: is demo mode on now (initial = the --demo start value)
+//   PUT  /admin/demo                      body: { "demo": true|false } -> switches demo mode at once, no restart; kept in memory only (a restart returns to the start value)
 //   GET  /admin/market                    S5.16b: what the Marketplace offers VCF and what is installed (needs --market DIR, a local Marketplace folder; no network). 409 no-market without it
 //   POST /admin/market/install            body: { kind, id, version } -> checksum-verified install into --installed DIR (default <root>/market-installed, ignored by git). A refusal (altered file, not offered, bad path) changes nothing. S5.16c2: also converted to a slice in the slices folder, elements checksum-verified. Installing is not activating
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
@@ -272,6 +274,16 @@ function route(method, segs, ctx) {
     return { status: 200, raw: buf, type: UI_FILES[b], csp: Object.prototype.hasOwnProperty.call(UI_CSP_FOR, b) ? UI_CSP_FOR[b] : UI_CSP };
   } };
 
+  if (ctx.allowAdmin && n === 2 && a === 'admin' && b === 'demo') return { allow: ['GET', 'PUT'], authoring: true, run: async req => {   // S12.03: demo mode is a switch, not a start flag
+    if (req.method === 'PUT') {
+      const input = await readJson(req);
+      if (!isObj(input) || typeof input.demo !== 'boolean') throw new ApiError(422, 'bad-demo', 'body must be { \"demo\": true or false }');
+      ctx.shared.demo = input.demo;       // each request gets a copy of ctx; the shared one is what the next request copies
+      return { status: 200, body: { demo: input.demo, initial: ctx.demoInitial } };
+    }
+    return { status: 200, body: { demo: ctx.demo, initial: ctx.demoInitial } };
+  } };
+
   if (ctx.allowAdmin && n === 2 && a === 'admin' && b === 'relations') return { allow: ['GET', 'PUT'], authoring: true, run: async req => {   // authoring: true = same-origin guard
     const o = { dir: ctx.slicesDir, forms: loadForms(root, demo).entries.map(e => e.form), demo };
     if (req.method === 'GET') return { status: 200, body: AD.listChoice(o) };
@@ -358,7 +370,7 @@ function createServer(options) {
   const loopback = LOOPBACK.includes(host);
   if (allowAuthoring && !loopback) throw new TypeError('--allow-authoring needs a loopback host (127.0.0.1, ::1 or localhost)');
   if (allowAdmin && !loopback) throw new TypeError('--allow-admin needs a loopback host (127.0.0.1, ::1 or localhost)');
-  const ctx = { root, demo, allowAuthoring, allowAdmin, now, uiDir, slicesDir, marketDir, installedDir };
+  const ctx = { root, demo, demoInitial: demo, allowAuthoring, allowAdmin, now, uiDir, slicesDir, marketDir, installedDir };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -370,7 +382,7 @@ function createServer(options) {
       const url = new URL(req.url, 'http://localhost');
       let segs;
       try { segs = url.pathname.split('/').slice(1).map(decodeURIComponent); } catch (e) { throw new ApiError(400, 'bad-url', 'bad percent-encoding in the path'); }
-      const r = route(req.method, segs, { ...ctx, rawPath: req.url.split('?')[0] });
+      const r = route(req.method, segs, { ...ctx, rawPath: req.url.split('?')[0], shared: ctx });
       if (!r) throw new ApiError(404, 'not-found', 'no such route');
       if (!r.allow.includes(req.method)) { send(res, 405, { error: { code: 'method-not-allowed', message: `use ${r.allow.join(' or ')}` } }, { Allow: r.allow.join(', ') }); return; }
       if (r.authoring && req.headers.origin !== undefined) {   // a browser page on another origin must not drive the authoring routes
@@ -868,6 +880,36 @@ async function selftest() {
       assert.strictEqual((await call(s, 'GET', '/health')).status, 200, 'the server keeps serving');
       assert.strictEqual((await call(s, 'POST', `/suggest?asOf=${ASOF}`, { body: bundleOf('empty') })).status, 200, 'a request that does not need the clock still works');
     } finally { await new Promise(r => s.close(r)); }
+  }
+
+  // 3b. S12.03: demo mode is a switch on the admin page: no restart; only draft relations are affected; reviewed ones work both ways
+  {
+    const rd = releasedRoot();           // released forms; fever -> temperature is reviewed, fever -> hba1c is a draft
+    const s = await open({ root: rd, allowAdmin: true }), noAdmin = await open({ root: rd }), started = await open({ root: rd, allowAdmin: true, demo: true });
+    const ids = r => r.json.suggestions.map(x => [x.relationshipId, x.demo]).sort((x, y) => (x[0] < y[0] ? -1 : 1));
+    const REV = ['fever-signals-body-temperature', false], DRAFT = ['proposed-fever-hba1c', true];
+    try {
+      assert.strictEqual((await call(noAdmin, 'GET', '/admin/demo')).status, 404, 'no admin flag, no route');
+      assert.deepStrictEqual((await call(s, 'GET', '/admin/demo')).json, { demo: false, initial: false }, 'default OFF');
+      assert.deepStrictEqual(ids(await sg(s, 'fever-no-temperature')), [REV], 'OFF: the reviewed relation speaks, the draft does not');
+      let r = await call(s, 'PUT', '/admin/demo', { body: { demo: true } });
+      assert.strictEqual(r.status, 200); assert.deepStrictEqual(r.json, { demo: true, initial: false });
+      assert.strictEqual((await call(s, 'GET', '/health')).json.mode.demo, true);
+      assert.deepStrictEqual(ids(await sg(s, 'fever-no-temperature')), [DRAFT, REV].sort((x, y) => (x[0] < y[0] ? -1 : 1)), 'ON: the draft speaks too, labelled demo; the reviewed one is not marked demo');
+      const dr = (await sg(s, 'fever-no-temperature')).json.suggestions.find(x => x.demo); assert.ok(dr.text.startsWith('DEMO (relationship not reviewed): '));
+      assert.strictEqual((await call(s, 'GET', '/admin/relations')).json.relations.find(x => x.id === DRAFT[0]).notUsed, null, 'the admin list follows the switch');
+      r = await call(s, 'PUT', '/admin/demo', { body: { demo: false } }); assert.deepStrictEqual(r.json, { demo: false, initial: false });
+      assert.deepStrictEqual(ids(await sg(s, 'fever-no-temperature')), [REV], 'OFF again: back to reviewed only');
+      assert.strictEqual((await call(s, 'GET', '/admin/relations')).json.relations.find(x => x.id === DRAFT[0]).notUsed, 'draft-hidden');
+      for (const bad of [{}, { demo: 'true' }, { demo: 1 }, { demo: null }]) assert.strictEqual(errorCode(await call(s, 'PUT', '/admin/demo', { body: bad })), 'bad-demo', JSON.stringify(bad));
+      assert.strictEqual((await call(s, 'PUT', '/admin/demo', { body: [] })).status, 400, 'not an object: refused by the JSON reader');
+      assert.strictEqual((await call(s, 'PUT', '/admin/demo', { body: { demo: true }, headers: { Origin: 'http://evil.example' } })).status, 403, 'another site cannot flip it');
+      assert.strictEqual((await call(s, 'PUT', '/admin/demo', { body: { demo: true }, type: 'text/plain' })).status, 415);
+      assert.strictEqual((await call(s, 'GET', '/admin/demo')).json.demo, false, 'refused requests changed nothing');
+      assert.deepStrictEqual((await call(started, 'GET', '/admin/demo')).json, { demo: true, initial: true }, '--demo is the start value');
+      assert.deepStrictEqual((await call(started, 'PUT', '/admin/demo', { body: { demo: false } })).json, { demo: false, initial: true });
+      assert.deepStrictEqual(ids(await sg(started, 'fever-no-temperature')), [REV], 'a server started with --demo can be switched off');
+    } finally { for (const x of [s, noAdmin, started]) await new Promise(r => x.close(r)); }
   }
 
   // 4b. admin routes (S5.10b): 404 without the flag; a saved choice changes /suggest

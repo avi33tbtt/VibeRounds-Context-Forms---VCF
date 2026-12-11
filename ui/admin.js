@@ -86,6 +86,18 @@
     } catch (e) { marketStatus.textContent = `Installed, but the page could not refresh. ${e.message}`; }
   }
 
+  // S12.03: demo mode switch (no restart). Only draft relations are affected; reviewed ones work either way.
+  const demoSwitch = $('demo-switch'), demoBanner = $('demo-banner'), demoStatus = $('demo-status');
+  const showDemo = d => { demoSwitch.checked = d.demo; demoBanner.hidden = !d.demo; demoSwitch.disabled = false; demoStatus.textContent = d.demo ? 'Demo mode is on.' + (d.initial ? '' : ' It goes back to off when VCF restarts.') : 'Demo mode is off. Only reviewed relations suggest.'; };
+  demoSwitch.addEventListener('change', async () => {
+    const want = demoSwitch.checked; demoSwitch.disabled = true;
+    try {
+      showDemo(await call({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ demo: want }) }, '/admin/demo'));
+      say(show(await call()));
+    } catch (e) { demoSwitch.checked = !want; demoSwitch.disabled = false; demoStatus.textContent = `Not changed. ${e.message}`; }
+  });
+  call(undefined, '/admin/demo').then(showDemo).catch(e => { demoStatus.textContent = e.message; });
+
   call().then(data => say(show(data))).catch(e => say(e.message))
     .then(loadMarket).then(note => { marketStatus.textContent = note; }).catch(e => { marketStatus.textContent = e.message; });
 })();

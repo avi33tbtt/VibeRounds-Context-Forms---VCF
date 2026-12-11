@@ -161,3 +161,8 @@ Scripted: `python3 scripts/ui-check-admin.py [out-dir]` (Python Playwright; star
 | Date | By | Steps passed |
 | --- | --- | --- |
 | 2026-12-11 | Claude (scripted, headless Chromium, 1200 and 375 px) | 1 to 4 |
+
+## S12.03 demo mode switch (admin page, `--allow-admin`)
+1. Open `/ui/admin.html`: the switch "Let draft relations suggest (demo mode)" is unticked, no DEMO banner, status says demo mode is off.
+2. Tick it: the banner "DEMO mode is ON" appears, status says on; draft relations in the list no longer say "hidden unless VCF runs in demo mode". Untick: banner gone.
+3. With it ON, a draft relation that is activated gives a suggestion labelled DEMO on the fill page; with it OFF it gives none. A reviewed relation suggests in both states.
