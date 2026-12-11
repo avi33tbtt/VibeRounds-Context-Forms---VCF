@@ -10,6 +10,8 @@
 //     demo     false (default): draft relations are left out
 //     merged   mergeSlices of the used slices, for the matcher (vendor/vcc/matcher.js)
 //     relationships  signals relations to an element that exactly one form is bound to: { id, version, reviewState, demo, slice, triggers, target, formId, when }
+//     pathways (S5.13c1) activated `signals` relations from an element or group to a PATHWAY, which need no form: { id, version, reviewState, demo, slice, triggers,
+//              pathwayId, pathwayVersion, pathwayName, when }; the pathway must be a node of the slice (else `no-pathway-node`). They are recommendations, never forms.
 //     leftOut  [{ id, reason }]: every file, slice or relation not used, never silently
 // A slice is checked with its checksum (vendor/vcc/slice.js); an altered file is left out. The form is found by concept code only, never by name.
 // Self-test:  node src/slices/source.js --selftest
@@ -51,12 +53,24 @@ function loadSlices({ dir, forms, demo = false }) {
   const merged = mergeSlices(used);
   for (const c of merged.conflicts) out(c.id || c.kind, 'conflict');
   const codes = new Map((merged.concepts || []).map(c => [c.element, c.codes.map(x => `${x.system}|${x.code}`)]));
-  const relationships = [];
+  const relationships = [], pathways = [];
   for (const id of activated) if (!merged.relations.some(r => r.id === id && r.relationType === 'signals')) out(id, 'activated-unknown');
   for (const r of merged.relations) {
     if (r.relationType !== 'signals') continue;
     if (!activated.has(r.id)) { out(r.id, 'not-activated'); continue; }
     if (!demo && r.reviewStatus !== 'reviewed') { out(r.id, 'draft-hidden'); continue; }
+    if (r.to.kind === 'pathway') {
+      const node = merged.nodes.find(n => n.kind === 'pathway' && n.id === r.to.id);
+      if (!node) { out(r.id, 'no-pathway-node'); continue; }
+      const own = r.from.kind === 'group'
+        ? merged.relations.filter(m => m.relationType === 'memberOf' && m.to.id === r.from.id && (demo || m.reviewStatus === 'reviewed')).map(m => m.from.id)
+        : [r.from.id];
+      const trig = [...new Set(own.flatMap(el => codes.get(el) || []))].sort();
+      if (!trig.length) { out(r.id, 'no-trigger-code'); continue; }
+      pathways.push({ id: r.id, version: r.version, reviewState: r.reviewStatus, demo: r.reviewStatus !== 'reviewed', slice: used.find(s => s.relations.some(x => x.id === r.id)).id,
+        triggers: trig, pathwayId: node.id, pathwayVersion: node.version, pathwayName: node.name, when: r.when || null });
+      continue;
+    }
     if (r.to.kind !== 'element') { out(r.id, 'target-not-an-element'); continue; }
     const target = codes.get(r.to.id) || [];
     const ids = [...new Set(forms.filter(f => (f.contextConcepts || []).some(c => target.includes(c))).map(f => f.id))];
@@ -70,7 +84,8 @@ function loadSlices({ dir, forms, demo = false }) {
       slice: used.find(s => s.relations.some(x => x.id === r.id)).id, triggers, target: r.to.id, formId: ids[0], when: r.when || null });
   }
   relationships.sort((a, b) => (a.id < b.id ? -1 : 1));
-  return { merged, relationships, leftOut };
+  pathways.sort((a, b) => (a.id < b.id ? -1 : 1));
+  return { merged, relationships, pathways, leftOut };
 }
 
 module.exports = { INSTALLED, loadSlices };
@@ -126,6 +141,23 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.ok(why(load()).includes('installed.json:bad-install-list') && !load().relationships.length);
     put('installed.json', '[');
     assert.ok(why(load()).includes('installed.json:bad-install-list') && !load().relationships.length);
+    // S5.13c1: a relation to a pathway is read as a pathway recommendation, not a form one; no pathway node, no recommendation
+    const pslice = { ...slice, id: 'p.slice', relations: [{ id: 'dm2-signals-dm-pathway', relationType: 'signals', from: { kind: 'element', id: 'dm.type-2-diabetes' }, to: { kind: 'pathway', id: 'dm' },
+      rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' }] };
+    const dm2 = slice.nodes.find(n => n.id === 'dm.type-2-diabetes');
+    pslice.nodes = [dm2, { kind: 'pathway', id: 'dm', version: '0.1.0', name: 'dm' }];
+    pslice.concepts = slice.concepts.filter(c => c.element === 'dm.type-2-diabetes'); pslice.requirements = [];
+    pslice.checksum = require('../../vendor/vcc/slice').sliceChecksum(pslice);
+    fs.rmSync(path.join(dir, 'c.slice.json'), { force: true }); fs.rmSync(path.join(dir, 'a.slice.json'), { force: true }); put('p.slice.json', pslice);
+    const choosePath = activated => put('installed.json', { format: INSTALLED, slices: [pslice.id], ...(activated ? { activated } : {}) });
+    choosePath();
+    assert.deepStrictEqual([load().pathways.length, why(load())], [0, ['dm2-signals-dm-pathway:not-activated']]);
+    choosePath(['dm2-signals-dm-pathway']);
+    const pr = load();
+    assert.deepStrictEqual([pr.relationships, pr.leftOut], [[], []]);
+    assert.deepStrictEqual(pr.pathways.map(x => [x.id, x.triggers, x.pathwayId, x.pathwayVersion, x.pathwayName, x.demo, x.when]), [['dm2-signals-dm-pathway', ['http://snomed.info/sct|44054006'], 'dm', '0.1.0', 'dm', true, null]]);
+    assert.deepStrictEqual([load({ demo: false }).pathways, why(load({ demo: false }))], [[], ['dm2-signals-dm-pathway:draft-hidden']]);
+    assert.strictEqual(load({ forms: [] }).pathways.length, 1, 'a pathway needs no form');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   console.log('src/slices/source.js selftest: ok');
 }
