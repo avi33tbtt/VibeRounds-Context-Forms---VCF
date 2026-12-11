@@ -4,6 +4,7 @@
 //   installRelation({ marketDir, dir, slicesDir }, { kind, id, version }, { at }) -> record (as install.js)
 // S5.13b: a `signals` relation from an element to a pathway needs the pathway in the Marketplace's own <marketDir>/index.json (type pathway, checksum
 // verified); its version is the entry's, its name is its id (the entry has no name and none is invented). A missing or altered pathway refuses the whole install.
+// S5.12b2: the pathway may also be an encyclopedia trajectory-definition (<marketDir>/encyclopedia/index.json; exact version when the relation names one); its name is the definition's name.
 // Element checksums come from <marketDir>/encyclopedia/index.json (elements are not on the install list).
 // Everything is checked before anything is written. NOT activated: the set's relation ids are taken off "activated"
 // (also after an update), except those another listed slice already provides.
@@ -37,16 +38,36 @@ function pinnedElements(marketDir, set) {
 }
 
 function pinnedPathways(marketDir, set) {
-  const ids = [...new Set((Array.isArray(set && set.relations) ? set.relations : []).filter(r => r && r.from && r.to && r.from.kind === 'element' && r.to.kind === 'pathway' && r.relationType === 'signals').map(r => r.to.id))].sort();
+  const ends = (Array.isArray(set && set.relations) ? set.relations : []).filter(r => r && r.from && r.to && r.from.kind === 'element' && r.to.kind === 'pathway' && r.relationType === 'signals').map(r => r.to);
+  const ids = [...new Set(ends.map(e => e.id))].sort();
   if (!ids.length) return [];
-  const index = parse(readOr(path.join(marketDir, 'index.json'), ''), 'bad-list', 'the Marketplace index is missing or not JSON');
-  if (!index || !Array.isArray(index.entries)) fail('bad-list', 'the Marketplace index has an unknown format');
+  const versionOf = id => { const v = [...new Set(ends.filter(e => e.id === id && e.version).map(e => e.version))]; return v.length === 1 ? v[0] : null; };
+  const load = (file, what) => {
+    const index = parse(readOr(file, ''), 'bad-list', `the Marketplace ${what} is missing or not JSON`);
+    if (!index || !Array.isArray(index.entries)) fail('bad-list', `the Marketplace ${what} has an unknown format`);
+    return index.entries;
+  };
+  const own = () => load(path.join(marketDir, 'index.json'), 'index');
+  const encyclopedia = () => load(path.join(marketDir, 'encyclopedia', 'index.json'), 'encyclopedia index');
   return ids.map(id => {
-    const found = index.entries.filter(e => e && e.type === 'pathway' && e.id === id);
-    if (!found.length) fail('no-pathway', `pathway ${id} is not in the Marketplace index; nothing installed`);
-    if (found.length > 1) fail('ambiguous-pathway', `pathway ${id} is listed more than once and the set names no version; nothing installed`);
-    M.verifiedBytes(marketDir, found[0]);
-    return { id, version: found[0].version, name: id, pin: { id, version: found[0].version, checksum: found[0].checksum } };
+    // S5.12b2: a pathway is a `pathway` entry of the Marketplace index.json, or else an encyclopedia `trajectory-definition` (exact version when the relation names one).
+    let found = null, kind = 'pathway', ownEntries = null, ownError = null;
+    try { ownEntries = own(); } catch (e) { if (e.code !== 'bad-list') throw e; ownError = e; }
+    const list = ownEntries ? ownEntries.filter(e => e && e.type === 'pathway' && e.id === id) : [];
+    if (list.length > 1) fail('ambiguous-pathway', `pathway ${id} is listed more than once and the set names no version; nothing installed`);
+    if (list.length) found = list[0];
+    else {
+      let tr = null;
+      try { tr = encyclopedia().filter(e => e && e.type === 'trajectory-definition' && e.id === id && (!versionOf(id) || e.version === versionOf(id))); } catch (e) { if (e.code !== 'bad-list') throw e; }
+      if (tr && tr.length > 1) fail('ambiguous-pathway', `pathway ${id} is listed more than once and the set names no version; nothing installed`);
+      if (tr && tr.length) { found = tr[0]; kind = 'trajectory-definition'; }
+    }
+    if (!found && ownError) throw ownError;
+    if (!found) fail('no-pathway', `pathway ${id} is not in the Marketplace index; nothing installed`);
+    const bytes = M.verifiedBytes(marketDir, found);
+    let name = id;
+    if (kind === 'trajectory-definition') { const doc = parse(bytes, 'bad-pathway', `trajectory ${id} is not JSON`); if (doc && typeof doc.name === 'string' && doc.name) name = doc.name; }
+    return { id, version: found.version, name, pin: { id, version: found.version, checksum: found.checksum, ...(kind === 'pathway' ? {} : { kind }) } };
   });
 }
 
@@ -190,6 +211,27 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepStrictEqual(got.relations.map(r => r.id).sort(), ['fever-signals-body-temperature', 'fever-signals-dm']);
     assert.deepStrictEqual(list().activated, [], 'not activated');
     assert.strictEqual(loadSlices({ dir: o.slicesDir, forms, demo: true }).relationships.length, 0);
+    // S5.12b2: a pathway end may be an encyclopedia trajectory-definition
+    fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
+    const tj = JSON.stringify({ id: 'core.fever-trajectory', version: '0.1.0', name: 'Fever trajectory' });
+    const tjEntry = { id: 'core.fever-trajectory', type: 'trajectory-definition', version: '0.1.0', path: 'tj.json', checksum: sum(tj), status: 'draft' };
+    const trel = { ...prel, id: 'fever-signals-trajectory', to: { kind: 'pathway', id: 'core.fever-trajectory', version: '0.1.0' } };
+    put('index.json', JSON.stringify({ entries: [] })); put('tj.json', tj);
+    index([...Object.keys(docs).map(entry), tjEntry]);
+    publish([trel]);
+    const viaTj = go();
+    assert.deepStrictEqual(viaTj.items[0].pathways, [{ id: 'core.fever-trajectory', version: '0.1.0', checksum: sum(tj), kind: 'trajectory-definition' }]);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(sliceFile, 'utf8')).nodes.filter(n => n.kind === 'pathway').map(n => [n.id, n.version, n.name]), [['core.fever-trajectory', '0.1.0', 'Fever trajectory']]);
+    fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
+    put('tj.json', tj + ' ');
+    assert.throws(go, { code: 'checksum-mismatch' }, 'an altered trajectory is refused'); nothing();
+    put('tj.json', tj);
+    publish([{ ...trel, to: { ...trel.to, version: '9.9.9' } }]);
+    assert.throws(go, { code: 'no-pathway' }, 'a version that is not listed'); nothing();
+    index(Object.keys(docs).map(entry));
+    publish([trel]);
+    assert.throws(go, { code: 'no-pathway' }, 'a trajectory that is not listed'); nothing();
+    put('index.json', JSON.stringify({ entries: [pwEntry] }));
     // a set whose only relation ends at a pathway still pins the element it starts from
     fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
     publish([prel]);
