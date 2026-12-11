@@ -30,6 +30,12 @@
 - **Not run with a real key or a real model:** T-100a and T-100b are built and their selftests pass (T-101, relationship proposals, was removed in S5.09d4b2), but the owner's real-key UI-CHECK steps (AI settings 4, 12 to 17 and 26 to 28) are open, so those rows stay `[~]`.
 - LLM output is always `origin: llm`, `status: draft` or `proposed`, and cannot reach a release without a named human reviewer (T-102, tested on the real form store; relationships are no longer authored in VCF).
 
+## Pathway recommendations (S5.13c)
+- `/suggest` lists `pathways` beside `suggestions`. It only names a pathway; VCF neither serves nor runs it. The pathway's own data needs (`requires`) are not checked here.
+- A pathway relation whose `when` cannot be decided is not reported in `gaps` (only form relations are). A false `when` is not listed in `suppressed` either.
+- CDS Hooks cards and the Fill page still show forms only; a pathway makes no card. Showing pathways in the chart is S5.14, in the admin screen S5.13d.
+- Case and Cohort analytics are not recommended (the relation format cannot say it yet: S5.12c, S5.12d).
+
 ## Review rules
 - Form review is in VCF (the author cannot be the reviewer, case-insensitive). Relationship review is not in VCF any more (D-11); the Marketplace owns it.
 

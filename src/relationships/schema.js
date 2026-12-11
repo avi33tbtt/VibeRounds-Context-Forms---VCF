@@ -122,6 +122,30 @@ function validateSuggestion(x) {
   return done(c);
 }
 
+// ---- pathway recommendation (S5.13c3) ---------------------------------------------------------------------------------
+// One entry of the `pathways` list of a /suggest answer. Not a form and not a vcf/suggestion/1: it names a Marketplace pathway only (the pathway itself is not served by VCF).
+const PATHWAY_VERSION = /^\d+\.\d+\.\d+$/;
+function validatePathwayRecommendation(x) {
+  const c = collector();
+  if (!shape(c, x, '$', ['pathwayId', 'pathwayVersion', 'pathwayName', 'relationshipId', 'matched', 'missing', 'reviewState', 'demo', 'text'])) return done(c);
+  str(c, x.pathwayId, '$.pathwayId', { max: 64, what: 'pathwayId' });
+  str(c, x.pathwayVersion, '$.pathwayVersion', { max: 32, re: PATHWAY_VERSION, reCode: 'bad-version', what: 'pathwayVersion' });
+  str(c, x.pathwayName, '$.pathwayName', { max: 200, what: 'pathwayName' });
+  str(c, x.relationshipId, '$.relationshipId', { max: 64, re: SLUG, reCode: 'bad-id', what: 'relationshipId' });
+  conceptIdList(c, x.matched, '$.matched', { required: true, what: 'matched' });
+  conceptIdList(c, x.missing, '$.missing', { required: false, what: 'missing' });
+  if (Array.isArray(x.matched) && Array.isArray(x.missing)) x.missing.forEach((id, i) => { if (x.matched.includes(id)) c.add('matched-and-missing', `$.missing[${i}]`, `"${id}" cannot be both matched and missing`); });
+  oneOf(c, x.reviewState, REVIEW_STATES, '$.reviewState', 'unknown-review-state');
+  if (typeof x.demo !== 'boolean') c.add('not-boolean', '$.demo', 'demo must be true or false');
+  str(c, x.text, '$.text', { max: 1000, what: 'text' });
+  if (REVIEW_STATES.includes(x.reviewState) && typeof x.demo === 'boolean') {
+    if (x.reviewState === 'reviewed' && x.demo) c.add('demo-not-allowed', '$.demo', 'a recommendation from a reviewed relationship is not a demo');
+    if (x.reviewState !== 'reviewed' && !x.demo) c.add('demo-required', '$.demo', `a recommendation from a ${x.reviewState} relationship must have demo: true`);
+    if (x.demo && isStr(x.text) && !x.text.startsWith(DEMO_LABEL)) c.add('demo-label-required', '$.text', `a demo recommendation text must start with "${DEMO_LABEL}"`);
+  }
+  return done(c);
+}
+
 // ---- JSON Schemas (generated; cross-field rules cannot be expressed in them) ------------------------------------------
 const SCHEMA_URI = 'https://json-schema.org/draft/2020-12/schema';
 function jsonSchemas() {
@@ -156,11 +180,19 @@ function jsonSchemas() {
         matched: conceptIds({ minItems: 1 }), missing: conceptIds(), evidence,
         reviewState: { enum: REVIEW_STATES }, demo: { type: 'boolean' }, text: text(1000)
       }
+    },
+    'pathway-recommendation': {
+      $schema: SCHEMA_URI, $id: 'vcf/pathway-recommendation/1', title: 'VCF pathway recommendation (one entry of the `pathways` list of a /suggest answer)', description: note, type: 'object', additionalProperties: false,
+      required: ['pathwayId', 'pathwayVersion', 'pathwayName', 'relationshipId', 'matched', 'missing', 'reviewState', 'demo', 'text'],
+      properties: {
+        pathwayId: text(64), pathwayVersion: { type: 'string', pattern: PATHWAY_VERSION.source }, pathwayName: text(200), relationshipId: slug,
+        matched: conceptIds({ minItems: 1 }), missing: conceptIds(), reviewState: { enum: REVIEW_STATES }, demo: { type: 'boolean' }, text: text(1000)
+      }
     }
   };
 }
 
-module.exports = { FORMATS, RELATIONSHIP_STATUSES, TYPES, EVIDENCE_TYPES, CONTEXT_KEYS, REVIEW_STATES, DEMO_LABEL, validateRelationship, validateSuggestion, jsonSchemas };
+module.exports = { FORMATS, RELATIONSHIP_STATUSES, TYPES, EVIDENCE_TYPES, CONTEXT_KEYS, REVIEW_STATES, DEMO_LABEL, validateRelationship, validateSuggestion, validatePathwayRecommendation, jsonSchemas };
 
 // ---- self-test ------------------------------------------------------------------------------------------------------
 function selftest() {
@@ -272,6 +304,16 @@ function selftest() {
   assert.deepStrictEqual(validateSuggestion(demo).errors, [], 'a labelled demo suggestion is accepted');
   assert.deepStrictEqual(validateSuggestion({ ...clone(sug), missing: [] }).errors, [], 'missing may be empty');
 
+  // S5.13c3: pathway recommendation
+  const pr = { pathwayId: 'dm', pathwayVersion: '0.1.0', pathwayName: 'dm', relationshipId: 'dm2-signals-dm-pathway', matched: [sug.matched[0]], missing: [], reviewState: 'reviewed', demo: false, text: 'Recorded: x. Consider the pathway "dm" (available).' };
+  assert.deepStrictEqual(validatePathwayRecommendation(pr).errors, []);
+  assert.deepStrictEqual(validatePathwayRecommendation({ ...pr, reviewState: 'draft', demo: true, text: DEMO_LABEL + 'x' }).errors, []);
+  for (const [name, bad, code] of [['a form id', { ...pr, formId: 'f' }, 'unknown-field'], ['no name', (({ pathwayName, ...r }) => r)(pr), 'missing-field'], ['bad version', { ...pr, pathwayVersion: '1' }, 'bad-version'],
+    ['draft not demo', { ...pr, reviewState: 'draft' }, 'demo-required'], ['demo no label', { ...pr, reviewState: 'draft', demo: true }, 'demo-label-required'], ['reviewed demo', { ...pr, demo: true }, 'demo-not-allowed'],
+    ['no matched', { ...pr, matched: [] }, null], ['overlap', { ...pr, missing: pr.matched }, 'matched-and-missing']])
+    assert.ok(code ? validatePathwayRecommendation(bad).errors.some(e => e.code === code) : !validatePathwayRecommendation(bad).ok, name);
+  assert.ok(!validatePathwayRecommendation(null).ok);
+
   // the committed JSON Schemas equal what jsonSchemas() generates (no drift)
   const gen = jsonSchemas();
   for (const k of Object.keys(gen)) {
@@ -280,6 +322,7 @@ function selftest() {
   }
   assert.deepStrictEqual(new Set(gen.relationship.required), new Set(Object.keys(rel)), 'schema required list matches the example fields');
   assert.deepStrictEqual(new Set(gen.suggestion.required), new Set(Object.keys(sug)));
+  assert.deepStrictEqual(new Set(gen['pathway-recommendation'].required), new Set(Object.keys(pr)));
 
   console.log(`src/relationships/schema.js selftest: ok (${bad.length} bad relationships, ${sbad.length} bad suggestions refused)`);
 }

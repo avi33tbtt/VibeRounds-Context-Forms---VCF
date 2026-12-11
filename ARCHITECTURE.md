@@ -46,7 +46,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
 - `ARCHITECTURE.md` (260 lines): VCF architecture (VibeRounds Context Forms)
-- `CHANGES.md` (35 lines): Changes
+- `CHANGES.md` (41 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
@@ -63,7 +63,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `EMR-INTEGRATION.md` (69 lines): Connecting a FHIR EMR (T-075)
 - `EXTRACT.md` (85 lines): Extract (T-073a)
 - `FHIR-VERSIONS.md` (32 lines): FHIR versions (T-061)
-- `KNOWN-LIMITS.md` (38 lines): Known limits
+- `KNOWN-LIMITS.md` (44 lines): Known limits
 - `PREFILL.md` (34 lines): Prefill (T-071)
 - `REUSE-MAP.md` (162 lines): Reuse map (T-002)
 - `SDC-NOTES.md` (62 lines): SDC notes (T-011)
@@ -175,13 +175,13 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `emr-contract.js` (106 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
 
 ### `src/market/`
-- `add-slice.js` (161 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
+- `add-slice.js` (205 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
 - `install.js` (113 lines): S5.16a: what the Marketplace offers VCF, and installing one item. PROTOTYPE. Synthetic data only.
-- `to-slice.js` (109 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
+- `to-slice.js` (135 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
 
 ### `src/relationships/`
 - `.gitkeep` (0 lines)
-- `schema.js` (286 lines): VCF contracts (T-012): vcf/relationship/1 and vcf/suggestion/1. Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
+- `schema.js` (329 lines): VCF contracts (T-012): vcf/relationship/1 and vcf/suggestion/1. Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
 - `when.js` (222 lines): VCF `when` grammar validator (T-013). Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
 
 ### `src/release/`
@@ -195,7 +195,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `src/runtime/`
 - `.gitkeep` (0 lines)
 - `bundle-check.js` (248 lines): VCF Bundle structure check (T-060): a basic, strict check of the synthetic FHIR R4 test bundles in fixtures/bundles/.
-- `context.js` (372 lines): VCF context resolver (T-061): FHIR Bundle -> the facts the suggestion runtime (T-062) needs. Pure: no clock, no randomness, input never mutated.
+- `context.js` (412 lines): VCF context resolver (T-061): FHIR Bundle -> the facts the suggestion runtime (T-062) needs. Pure: no clock, no randomness, input never mutated.
 - `explain.js` (137 lines): VCF explanation text (T-063): the plain-language `text` of a vcf/suggestion/1. Pure, no clock, no I/O.
 - `extract.js` (325 lines): VCF extract (T-073). PROTOTYPE. Synthetic data only. Not for clinical use.
 - `prefill.js` (292 lines): VCF prefill (T-071). PROTOTYPE. Synthetic data only. Not for clinical use.
@@ -204,13 +204,13 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (981 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (1012 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
 - `admin.js` (71 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
-- `source.js` (131 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
-- `suggest.js` (119 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
+- `source.js` (163 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
+- `suggest.js` (178 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
 
 ### `src/terminology/`
 - `.gitkeep` (0 lines)
