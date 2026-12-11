@@ -19,7 +19,7 @@
 //   GET  /admin/relations                 installed slices and their relations, on or off
 //   PUT  /admin/relations                 body: { "activated": ["<relation id>"] } -> saved to slices/installed.json (S5.11: only activated relations are suggested)
 //   GET  /admin/market                    S5.16b: what the Marketplace offers VCF and what is installed (needs --market DIR, a local Marketplace folder; no network). 409 no-market without it
-//   POST /admin/market/install            body: { kind, id, version } -> checksum-verified install into --installed DIR (default <root>/market-installed, ignored by git). A refusal (altered file, not offered, bad path) changes nothing. Installing is not activating (S5.16c)
+//   POST /admin/market/install            body: { kind, id, version } -> checksum-verified install into --installed DIR (default <root>/market-installed, ignored by git). A refusal (altered file, not offered, bad path) changes nothing. S5.16c2: also converted to a slice in the slices folder, elements checksum-verified. Installing is not activating
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
 //   PUT  /authoring/forms/:id             body: a vcf/form/1 with status "draft" -> forms/drafts/<id>.json (saveDraft; a released version is never touched)
 //   GET  /authoring/concepts?q=TEXT[&system=URI]   search the demo terminology (T-034)
@@ -48,6 +48,7 @@ const SL = require('../slices/source');
 const SS = require('../slices/suggest');
 const AD = require('../slices/admin');
 const MK = require('../market/install');
+const { installRelation } = require('../market/add-slice');
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -284,13 +285,13 @@ function route(method, segs, ctx) {
     const o = { marketDir: ctx.marketDir, dir: ctx.installedDir };
     const wrap = fn => { try { return fn(); } catch (e) {
       if (!(e instanceof MK.MarketError)) throw e;
-      const status = ['no-list', 'bad-list', 'bad-record'].includes(e.code) ? 409 : e.code === 'not-offered' ? 404 : 422;
+      const status = ['no-list', 'bad-list', 'bad-record', 'bad-slice-list', 'slice-exists', 'slice-conflict'].includes(e.code) ? 409 : e.code === 'not-offered' ? 404 : 422;
       throw new ApiError(status, e.code, e.message);
     } };
     if (n === 2) return { status: 200, body: wrap(() => ({ offered: MK.offered(o.marketDir), installed: MK.loadRecord(o.dir).items })) };
     const input = await readJson(req);
     if (!isObj(input)) throw new ApiError(400, 'bad-body', 'the body must be an object { kind, id, version }');
-    const record = wrap(() => MK.install(o, { kind: input.kind, id: input.id, version: input.version }, { at: ctx.now().toISOString() }));
+    const record = wrap(() => installRelation({ ...o, slicesDir: ctx.slicesDir }, { kind: input.kind, id: input.id, version: input.version }, { at: ctx.now().toISOString() }));
     return { status: 200, body: { installed: record.items } };
   } };
 
@@ -871,11 +872,18 @@ async function selftest() {
   {
     const mk = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-mk-')); tmpDirs.push(mk);
     const marketDir = path.join(mk, 'market'), installedDir = path.join(mk, 'installed');
-    const body = '{"format":"x","n":1}\n', sum = b => 'sha256:' + require('crypto').createHash('sha256').update(b).digest('hex');
+    const els = [['a.el', '8310-5'], ['b.el', '4548-4']];
+    const element = (id, code) => JSON.stringify({ format: 'vibe-encyclopedia-element/1', id, version: '0.1.0', name: id, anchor: { codes: [{ system: 'http://loinc.org', code, version: 'demo-1' }] } });
+    const body = JSON.stringify({ format: 'vibe-encyclopedia-relation-set/1', id: 'a.set', version: '0.1.0', status: 'draft', relations: [{ id: 'a-signals-b', relationType: 'signals',
+      from: { kind: 'element', id: 'a.el' }, to: { kind: 'element', id: 'b.el' }, rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' }] }) + '\n', sum = b => 'sha256:' + require('crypto').createHash('sha256').update(b).digest('hex');
     fs.mkdirSync(marketDir);
     fs.writeFileSync(path.join(marketDir, 'a.json'), body);
     fs.writeFileSync(path.join(marketDir, 'install-list.json'), JSON.stringify({ format: 'vibe-market-install-list/1', entries: [
       { id: 'a.set', kind: 'relation', version: '0.1.0', status: 'draft', title: 'A set', checksum: sum(body), path: 'a.json', fits: ['vcf'], dataNeeds: [] }] }));
+    fs.mkdirSync(path.join(marketDir, 'encyclopedia'));
+    for (const [id, code] of els) fs.writeFileSync(path.join(marketDir, 'encyclopedia', `${id}.json`), element(id, code));
+    fs.writeFileSync(path.join(marketDir, 'encyclopedia', 'index.json'), JSON.stringify({ entries: els.map(([id, code]) =>
+      ({ id, type: 'encyclopedia-element', version: '0.1.0', path: `encyclopedia/${id}.json`, checksum: sum(element(id, code)) })) }));
     const pick = { kind: 'relation', id: 'a.set', version: '0.1.0' }, post = (s, b, extra) => call(s, 'POST', '/admin/market/install', { body: b, ...extra });
     let s = await start({ root: mk, port: 0, now, marketDir, installedDir });
     s.port = s.address().port;
@@ -901,6 +909,9 @@ async function selftest() {
     fs.writeFileSync(path.join(marketDir, 'a.json'), body);
     const ok = await post(s, pick);
     assert.strictEqual(ok.status, 200);
+    const listed = JSON.parse(fs.readFileSync(path.join(mk, 'slices', 'installed.json'), 'utf8'));
+    assert.deepStrictEqual([listed.slices, listed.activated], [['a.set.slice'], []], 'S5.16c2: listed, not activated');
+    assert.ok(fs.existsSync(path.join(mk, 'slices', 'a.set.slice.json')));
     const recordText = fs.readFileSync(path.join(installedDir, 'installed.json'), 'utf8');
     assert.strictEqual((await call(s, 'GET', '/admin/market')).json.installed.length, 1);
     fs.writeFileSync(path.join(marketDir, 'a.json'), '{"n":3}\n');

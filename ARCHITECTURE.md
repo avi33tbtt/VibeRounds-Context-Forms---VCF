@@ -13,7 +13,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/relationships/` | relationship contract (`schema.js`) and condition grammar (`when.js`) only; no store, no review (D-11: relationships are written and reviewed in the Marketplace) |
 | `src/runtime/` | context from Bundle, suggestion, prefill, extract |
 | `src/slices/` | connectome slice reader (installed slices only, checksum checked); the only relationship source for `/suggest`, `/relationships` and CDS Hooks (no install list: no relationships, said in `/health`) |
-| `src/market/` | what the Marketplace install list offers VCF; checksum-verified install of a pinned copy (S5.16a; served by `/admin/market` since S5.16b; not read by `/suggest` yet); `to-slice.js` turns an installed relation set plus its encyclopedia elements into a slice (S5.16c1; pure, not yet called by install) |
+| `src/market/` | what the Marketplace install list offers VCF; checksum-verified install of a pinned copy (S5.16a; served by `/admin/market` since S5.16b; suggests nothing until activated); `to-slice.js` turns an installed relation set plus its encyclopedia elements into a slice (S5.16c1; pure); `add-slice.js` (S5.16c2) is what the server installs with: verifies elements, converts, writes and lists the slice |
 | `src/release/` | `releasePackage` (forms only, since D-11) and verify; export to a Marketplace-shaped folder (forms only) |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo`, `--allow-authoring` |
@@ -56,7 +56,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `docs/`
 - `.gitkeep` (0 lines)
 - `ANALYTICS-BRIDGE.md` (44 lines): Analytics bridge (T-081)
-- `API.md` (89 lines): VCF HTTP API (T-070)
+- `API.md` (91 lines): VCF HTTP API (T-070)
 - `ARTEFACT-PROPOSAL.md` (40 lines): Proposal: VCF content in the Marketplace (T-090)
 - `CONTRACTS.md` (219 lines): VCF contracts (T-010)
 - `DM2-WALKTHROUGH.md` (36 lines): Walk-through: DM2 -> HbA1c form -> case analytics (T-082)
@@ -145,7 +145,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 ### `scripts/`
 - `build-preview.js` (74 lines): Builds ui/preview.html (T-036): ONE self-contained page (no CDN, no network) that previews and fills the three starter forms
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
-- `run-tests.js` (55 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
+- `run-tests.js` (56 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (62 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
@@ -175,7 +175,8 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `emr-contract.js` (106 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
 
 ### `src/market/`
-- `install.js` (112 lines): S5.16a: what the Marketplace offers VCF, and installing one item. PROTOTYPE. Synthetic data only.
+- `install.js` (113 lines): S5.16a: what the Marketplace offers VCF, and installing one item. PROTOTYPE. Synthetic data only.
+- `to-slice.js` (109 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
 
 ### `src/relationships/`
 - `.gitkeep` (0 lines)
@@ -202,7 +203,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (943 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (954 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`

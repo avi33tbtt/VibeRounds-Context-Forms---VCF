@@ -4,7 +4,7 @@
 //   offered(marketDir) -> [{ kind, id, version, status, draft, title, path, checksum, dataNeeds }]  entries that fit "vcf"
 //   loadRecord(dir)    -> { format, items }   what is installed (<dir>/installed.json)
 //   install({ marketDir, dir }, { kind, id, version }, { at }) -> record. Checks the sha256, keeps a pinned copy, records when.
-// Installing is NOT activating: nothing here is read by /suggest (S5.16c, S5.11); to-slice.js (S5.16c1) converts a pinned relation set, wiring is S5.16c2. Only "relation" can be installed today.
+// Installing is NOT activating: nothing here is read by /suggest (S5.16c, S5.11); the server installs through add-slice.js (S5.16c2). Only "relation" can be installed today.
 // Self-test:  node src/market/install.js --selftest
 const fs = require('fs');
 const path = require('path');
@@ -59,7 +59,8 @@ function write(file, data) {
   fs.renameSync(`${file}.tmp`, file);
 }
 
-function install({ marketDir, dir }, { kind, id, version } = {}, { at = new Date().toISOString() } = {}) {
+// extra (S5.16c2): more fields for the record item (the slice id and the pinned elements); add-slice.js passes them.
+function install({ marketDir, dir }, { kind, id, version } = {}, { at = new Date().toISOString(), extra = {} } = {}) {
   const record = loadRecord(dir);
   const item = offered(marketDir).find(x => x.kind === kind && x.id === id && x.version === version);
   if (!item) fail('not-offered', 'the Marketplace does not offer that item to VCF');
@@ -68,13 +69,13 @@ function install({ marketDir, dir }, { kind, id, version } = {}, { at = new Date
   const copy = `${item.kind}/${item.id}.${item.checksum.slice(7)}.json`;
   write(path.join(dir, copy), bytes);   // also repairs a damaged copy of the same pin
   const old = record.items.find(x => x.kind === kind && x.id === id);
-  if (old && old.checksum === item.checksum) return record;
-  const next = { format: FORMAT, items: [...record.items.filter(x => x !== old), { kind, id, version, status: item.status, title: item.title, checksum: item.checksum, copy, at }] };
+  if (old && old.checksum === item.checksum && Object.keys(extra).every(k => JSON.stringify(old[k]) === JSON.stringify(extra[k]))) return record;
+  const next = { format: FORMAT, items: [...record.items.filter(x => x !== old), { kind, id, version, status: item.status, title: item.title, checksum: item.checksum, copy, at, ...extra }] };
   write(path.join(dir, 'installed.json'), JSON.stringify(next, null, 2) + '\n');
   return next;
 }
 
-module.exports = { MarketError, offered, loadRecord, install };
+module.exports = { MarketError, offered, loadRecord, install, verifiedBytes, write };
 
 if (require.main === module && process.argv.includes('--selftest')) {
   const assert = require('assert');

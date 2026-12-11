@@ -1,0 +1,161 @@
+'use strict';
+// S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
+// converts it (to-slice.js), writes the slice into the slices folder and lists it there. PROTOTYPE. Synthetic data only.
+//   installRelation({ marketDir, dir, slicesDir }, { kind, id, version }, { at }) -> record (as install.js)
+// Element checksums come from <marketDir>/encyclopedia/index.json (elements are not on the install list).
+// Everything is checked before anything is written. NOT activated: the set's relation ids are taken off "activated"
+// (also after an update), except those another listed slice already provides.
+// Throws MarketError: as install.js and to-slice.js, plus ambiguous-element, bad-slice-list, slice-exists, slice-conflict.
+// Self-test:  node src/market/add-slice.js --selftest
+const fs = require('fs');
+const path = require('path');
+const M = require('./install');
+const { relationSetToSlice } = require('./to-slice');
+const { INSTALLED } = require('../slices/source');
+const { validateSlice, mergeSlices } = require('../../vendor/vcc/slice');
+
+const fail = (code, message) => { throw new M.MarketError(code, message); };
+const parse = (bytes, code, message) => { try { return JSON.parse(bytes); } catch (e) { return fail(code, message); } };
+const readOr = (file, missing) => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return missing; throw e; } };
+
+function pinnedElements(marketDir, set) {
+  const ends = Array.isArray(set && set.relations) ? set.relations.filter(r => r && r.from && r.to && r.from.kind === 'element' && r.to.kind === 'element') : [];
+  const ids = [...new Set(ends.flatMap(r => [r.from.id, r.to.id]))].sort();
+  const index = parse(readOr(path.join(marketDir, 'encyclopedia', 'index.json'), ''), 'bad-list', 'the Marketplace encyclopedia index is missing or not JSON');
+  if (!index || !Array.isArray(index.entries)) fail('bad-list', 'the Marketplace encyclopedia index has an unknown format');
+  return ids.map(id => {
+    const found = index.entries.filter(e => e && e.type === 'encyclopedia-element' && e.id === id);
+    if (!found.length) fail('no-element', `element ${id} is not in the Marketplace encyclopedia; nothing installed`);
+    if (found.length > 1) fail('ambiguous-element', `element ${id} is listed more than once and the set names no version; nothing installed`);
+    const bytes = M.verifiedBytes(marketDir, found[0]);
+    const doc = parse(bytes, 'bad-element', `element ${id} is not JSON`);
+    const hash = String(found[0].checksum).slice(7);
+    return { id, doc, bytes, pin: { id, version: doc.version, checksum: found[0].checksum, copy: `encyclopedia-element/${path.basename(id)}.${hash}.json` } };
+  });
+}
+
+// What the slices folder would become; reads only.
+function planSlices(slicesDir, slice, ours) {
+  const damaged = 'the slices installed.json is damaged; nothing installed';
+  const listText = readOr(path.join(slicesDir, 'installed.json'), null);
+  const list = listText === null ? { format: INSTALLED, slices: [] } : parse(listText, 'bad-slice-list', damaged);
+  const strings = a => Array.isArray(a) && a.every(x => typeof x === 'string');
+  if (!list || list.format !== INSTALLED || !strings(list.slices) || (list.activated !== undefined && !strings(list.activated))) fail('bad-slice-list', damaged);
+  const name = `${slice.id}.json`, text = JSON.stringify(slice, null, 2) + '\n';
+  let old = null;
+  const others = [];
+  for (const file of fs.existsSync(slicesDir) ? fs.readdirSync(slicesDir).filter(n => n.endsWith('.slice.json')).sort() : []) {
+    let s = null;
+    try { s = JSON.parse(fs.readFileSync(path.join(slicesDir, file), 'utf8')); } catch (e) { /* the reader reports it */ }
+    if (file === name) {
+      old = s;
+      if (!ours && !(s && s.checksum === slice.checksum)) fail('slice-exists', `${name} is already there and was not installed from the Marketplace; nothing installed`);
+    } else if (s && s.id === slice.id) fail('slice-exists', `another file already holds ${slice.id}; nothing installed`);
+    else if (s && list.slices.includes(s.id) && validateSlice(s).ok) others.push(s);
+  }
+  if (mergeSlices([...others, slice]).conflicts.length > mergeSlices(others).conflicts.length) fail('slice-conflict', 'the set differs from a relation or code already installed; nothing installed');
+  const unchanged = Boolean(list.slices.includes(slice.id) && old && old.checksum === slice.checksum && validateSlice(old).ok);
+  const kept = new Set(others.flatMap(s => s.relations.map(r => r.id)));
+  const drop = new Set([...slice.relations, ...(old && Array.isArray(old.relations) ? old.relations : [])].map(r => r.id).filter(id => !kept.has(id)));
+  const next = { ...list, slices: [...new Set([...list.slices, slice.id])], activated: (list.activated || []).filter(id => !drop.has(id)) };
+  return { name, text, list: JSON.stringify(next, null, 2) + '\n', unchanged };
+}
+
+function installRelation({ marketDir, dir, slicesDir }, pick = {}, { at } = {}) {
+  const record = M.loadRecord(dir);
+  const item = M.offered(marketDir).find(x => x.kind === pick.kind && x.id === pick.id && x.version === pick.version);
+  if (!item || item.kind !== 'relation') return M.install({ marketDir, dir }, pick, { at });   // refuses: not-offered or not-installable
+  const set = parse(M.verifiedBytes(marketDir, item), 'bad-set', 'the relation set is not JSON');
+  const elements = pinnedElements(marketDir, set);
+  const { slice, leftOut } = relationSetToSlice(set, Object.fromEntries(elements.map(e => [e.id, e.doc])));
+  if (set.id !== item.id) fail('bad-set', 'the relation set has another id than the install list says; nothing installed');
+  const plan = planSlices(slicesDir, slice, record.items.some(x => x.slice === slice.id));
+  // all checks passed; the list goes first, so a changed slice is never read with an old activation
+  for (const e of elements) M.write(path.join(dir, e.pin.copy), e.bytes);
+  if (!plan.unchanged) {
+    M.write(path.join(slicesDir, 'installed.json'), plan.list);
+    M.write(path.join(slicesDir, plan.name), plan.text);
+  }
+  return M.install({ marketDir, dir }, pick, { at, extra: { slice: slice.id, elements: elements.map(e => e.pin), leftOut } });
+}
+
+module.exports = { installRelation };
+
+if (require.main === module && process.argv.includes('--selftest')) {
+  const assert = require('assert');
+  const os = require('os');
+  const crypto = require('crypto');
+  const { loadSlices } = require('../slices/source');
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-addslice-'));
+  const o = { marketDir: path.join(tmp, 'market'), dir: path.join(tmp, 'installed'), slicesDir: path.join(tmp, 'slices') };
+  const sum = t => `sha256:${crypto.createHash('sha256').update(t).digest('hex')}`;
+  const put = (f, t) => M.write(path.join(o.marketDir, f), t);
+  const el = (id, system, code) => JSON.stringify({ format: 'vibe-encyclopedia-element/1', id, version: '0.1.0', name: id, anchor: { codes: [{ system, code, version: 'demo-1' }] } });
+  const docs = { 'core.fever': el('core.fever', 'http://snomed.info/sct', '386661006'), 'core.body-temperature': el('core.body-temperature', 'http://loinc.org', '8310-5') };
+  const rel = { id: 'fever-signals-body-temperature', relationType: 'signals', from: { kind: 'element', id: 'core.fever' }, to: { kind: 'element', id: 'core.body-temperature' },
+    rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' };
+  const entry = id => ({ id, type: 'encyclopedia-element', version: '0.1.0', path: `${id}.json`, checksum: sum(docs[id]) });
+  const index = entries => put('encyclopedia/index.json', JSON.stringify({ entries }));
+  const setOf = (id, relations) => ({ format: 'vibe-encyclopedia-relation-set/1', id, version: '0.1.0', status: 'draft', relations });
+  const publish = relations => {
+    const body = JSON.stringify(setOf('a.set', relations));
+    put('set.json', body);
+    put('install-list.json', JSON.stringify({ format: 'vibe-market-install-list/1', entries: [{ id: 'a.set', kind: 'relation', version: '0.1.0', status: 'draft', checksum: sum(body), path: 'set.json', fits: ['vcf'] }] }));
+  };
+  const go = () => installRelation(o, { kind: 'relation', id: 'a.set', version: '0.1.0' }, { at: '2026-12-11T00:00:00Z' });
+  const listFile = path.join(o.slicesDir, 'installed.json'), list = () => JSON.parse(fs.readFileSync(listFile, 'utf8'));
+  const sliceFile = path.join(o.slicesDir, 'a.set.slice.json');
+  const nothing = () => assert.ok(!fs.existsSync(o.dir) && !fs.existsSync(o.slicesDir), 'nothing written');
+  try {
+    publish([rel]);
+    for (const [id, t] of Object.entries(docs)) put(`${id}.json`, t);
+    index(Object.keys(docs).map(entry));
+    put('core.fever.json', docs['core.fever'].replace('386661006', '1'));
+    assert.throws(go, { code: 'checksum-mismatch' }, 'an altered element is refused');
+    nothing();
+    put('core.fever.json', docs['core.fever']);
+    index([entry('core.fever')]);
+    assert.throws(go, { code: 'no-element' });
+    index([...Object.keys(docs).map(entry), entry('core.fever')]);
+    assert.throws(go, { code: 'ambiguous-element' });
+    nothing();
+    index(Object.keys(docs).map(entry));
+
+    const record = go();
+    assert.deepStrictEqual([record.items[0].slice, record.items[0].elements.length], ['a.set.slice', 2]);
+    assert.deepStrictEqual([list().slices, list().activated], [['a.set.slice'], []]);
+    const forms = [{ id: 'body-temperature', contextConcepts: ['http://loinc.org|8310-5'] }];
+    const load = () => loadSlices({ dir: o.slicesDir, forms, demo: true });
+    assert.strictEqual(load().relationships.length, 0, 'installed is not activated');
+    M.write(listFile, JSON.stringify({ ...list(), activated: [rel.id] }));
+    assert.strictEqual(load().relationships.length, 1);
+    assert.deepStrictEqual(go(), record, 'the same pin again changes nothing');
+    assert.deepStrictEqual(list().activated, [rel.id]);
+    publish([{ ...rel, rationale: 'Changed.' }]);
+    go();
+    assert.deepStrictEqual(list().activated, [], 'a changed relation must be activated again');
+
+    // a different relation under the same id in another listed slice: refused, nothing changed
+    const mine = fs.readFileSync(sliceFile, 'utf8');
+    const other = relationSetToSlice(setOf('b.set', [rel]), Object.fromEntries(Object.entries(docs).map(([id, t]) => [id, JSON.parse(t)]))).slice;
+    M.write(path.join(o.slicesDir, 'b.slice.json'), JSON.stringify(other));
+    M.write(listFile, JSON.stringify({ ...list(), slices: ['a.set.slice', other.id] }));
+    publish([{ ...rel, rationale: 'Third.' }]);
+    assert.throws(go, { code: 'slice-conflict' });
+    assert.strictEqual(fs.readFileSync(sliceFile, 'utf8'), mine);
+    // the same relation already provided and activated elsewhere stays activated
+    fs.unlinkSync(sliceFile);
+    M.write(listFile, JSON.stringify({ format: INSTALLED, slices: [other.id], activated: [rel.id] }));
+    publish([rel]);
+    go();
+    assert.deepStrictEqual(list().activated, [rel.id]);
+
+    o.dir = path.join(tmp, 'installed-2');   // a fresh record: VCF did not install what is in the slices folder
+    M.write(sliceFile, '{}');
+    assert.throws(go, { code: 'slice-exists' }, 'a file VCF did not install is not overwritten');
+    M.write(listFile, 'x');
+    assert.throws(go, { code: 'bad-slice-list' });
+    assert.ok(!fs.existsSync(o.dir));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  console.log('src/market/add-slice.js selftest: ok');
+}
