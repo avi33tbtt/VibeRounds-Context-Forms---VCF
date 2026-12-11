@@ -868,6 +868,33 @@ async function selftest() {
     assert.throws(() => parseArgs(['--allow-admin', '--host', '0.0.0.0']), Error);
   }
 
+  // 4d. S5.16c3: install, then activate through the admin route; nothing is suggested before, fever suggests temperature after
+  {
+    const e2e = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-act-')); tmpDirs.push(e2e);
+    fs.cpSync(path.join(REPO_ROOT, 'forms'), path.join(e2e, 'forms'), { recursive: true });
+    const marketDir = path.join(e2e, 'market'), sum = b => 'sha256:' + require('crypto').createHash('sha256').update(b).digest('hex');
+    const put = (f, doc) => { const text = JSON.stringify(doc); fs.mkdirSync(path.dirname(path.join(marketDir, f)), { recursive: true }); fs.writeFileSync(path.join(marketDir, f), text); return { path: f, checksum: sum(text) }; };
+    const elements = [['core.fever', 'http://snomed.info/sct', '386661006'], ['core.body-temperature', 'http://loinc.org', '8310-5']].map(([id, system, code]) => ({ id, type: 'encyclopedia-element', version: '0.1.0',
+      ...put(`encyclopedia/${id}.json`, { format: 'vibe-encyclopedia-element/1', id, version: '0.1.0', name: id, anchor: { codes: [{ system, code, version: 'demo-1' }] } }) }));
+    put('encyclopedia/index.json', { entries: elements });
+    const rel = 'fever-signals-body-temperature';
+    const file = put('set.json', { format: 'vibe-encyclopedia-relation-set/1', id: 'core.fever-relations', version: '0.1.0', status: 'draft', relations: [{ id: rel, relationType: 'signals',
+      from: { kind: 'element', id: 'core.fever' }, to: { kind: 'element', id: 'core.body-temperature' }, rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' }] });
+    put('install-list.json', { format: 'vibe-market-install-list/1', entries: [{ id: 'core.fever-relations', kind: 'relation', version: '0.1.0', status: 'draft', fits: ['vcf'], ...file }] });
+    const s = await open({ root: e2e, demo: true, allowAdmin: true, marketDir });
+    try {
+      const forms = async () => (await sg(s, 'fever-no-temperature')).json.suggestions.map(x => x.formId);
+      assert.deepStrictEqual(await forms(), [], 'before install');
+      assert.strictEqual((await call(s, 'POST', '/admin/market/install', { body: { kind: 'relation', id: 'core.fever-relations', version: '0.1.0' } })).status, 200);
+      assert.deepStrictEqual((await call(s, 'GET', '/admin/relations')).json.relations.map(x => [x.id, x.on]), [[rel, false]]);
+      assert.deepStrictEqual(await forms(), [], 'installed, not activated');
+      assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { activated: [rel] } })).status, 200);
+      assert.deepStrictEqual(await forms(), ['body-temperature'], 'activated');
+      assert.strictEqual((await call(s, 'PUT', '/admin/relations', { body: { activated: [] } })).status, 200);
+      assert.deepStrictEqual(await forms(), [], 'switched off again');
+    } finally { await new Promise(r => s.close(r)); }
+  }
+
   // 4c. admin market routes (S5.16b): browse and install; an altered file is refused and the record is unchanged
   {
     const mk = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-mk-')); tmpDirs.push(mk);

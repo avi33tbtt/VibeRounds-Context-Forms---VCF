@@ -14,6 +14,12 @@
 - **Prefill is a same-code match** in the Bundle. It is not `$populate`, and there is no `calculatedExpression` or CQL in v1 (PLAN section 3).
 - **Read-only toward the EMR.** VCF returns suggestions and files and never writes to an EMR.
 
+## Installed Marketplace sets (S5.16)
+- Install and activation are admin API calls only; there is no screen yet (S5.16d).
+- All Marketplace sets are drafts, so an activated relation suggests only with `--demo`.
+- Only element-to-element relations are converted; `measuredBy` form relations are left out (the form is found by concept code). A relation whose target has no matching form suggests nothing.
+- There is no uninstall: switch a relation off in the admin choice.
+
 ## Fill page
 - The record is chosen with a **file picker only**. A fixtures dropdown would need a server change (F-037; backlog).
 - The bundle lives in memory only and is sent only to the page's own server. The default size limit is 1,000,000 bytes.

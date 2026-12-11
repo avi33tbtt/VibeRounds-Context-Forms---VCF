@@ -129,3 +129,13 @@ Finding: the vendored light `--warn` on `--warn-bg` is 4.43 : 1, just under AA. 
 | 2026-12-09 | Chromium (Playwright, Python) | Claude (scripted) | Fill, Builder and Mapper pages: 1280 and 390, light and dark (12 of 12) | Mapper: search `fever`, fill id and rationale, refresh the list (two relationships shown). First pass, no fixes needed |
 | 2026-12-09 | Chromium (Playwright, Python) | Claude (scripted) | Fill, Builder, Mapper and AI settings pages: 1280 and 390, light and dark (16 of 16) | AI page: save a dummy key and model in the browser, search demo concepts. Test connection, Draft and Propose are not pressed (the sandbox cannot reach openrouter.ai; those stay in the owner's steps 4 and 12-28). First pass, no fixes needed |
 | 2026-12-09 | Chromium (Playwright, Python) | Claude (scripted) | All five pages: 1280 and 390, light and dark (20 of 20) | Preview opened from disk (file URL): fill the first field, submit. The four served pages ran under the tightened CSP `style-src 'self'` with no console error. First pass, no fixes needed |
+
+## Install and activate a Marketplace set (S5.16c3, API only)
+Start: `node src/server/app.js --demo --allow-admin --market <Marketplace folder> --slices <empty folder>`. Use `fixtures/bundles/fever-no-temperature.json` with `POST /suggest`.
+1. Before installing: no suggestions.
+2. `POST /admin/market/install` `{"kind":"relation","id":"core.fever-relations","version":"0.1.0"}`: 200, still no suggestions.
+3. `PUT /admin/relations` `{"activated":["fever-signals-body-temperature"]}`: 200, `body-temperature` is suggested.
+
+| Date | By | Steps passed |
+| --- | --- | --- |
+| 2026-12-11 | Claude (scripted, real Marketplace folder, curl) | 1 to 3 |

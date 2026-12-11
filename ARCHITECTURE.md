@@ -45,7 +45,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (12 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (258 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (259 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (35 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -63,12 +63,12 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `EMR-INTEGRATION.md` (69 lines): Connecting a FHIR EMR (T-075)
 - `EXTRACT.md` (85 lines): Extract (T-073a)
 - `FHIR-VERSIONS.md` (32 lines): FHIR versions (T-061)
-- `KNOWN-LIMITS.md` (32 lines): Known limits
+- `KNOWN-LIMITS.md` (38 lines): Known limits
 - `PREFILL.md` (34 lines): Prefill (T-071)
 - `REUSE-MAP.md` (162 lines): Reuse map (T-002)
 - `SDC-NOTES.md` (62 lines): SDC notes (T-011)
 - `TERMINOLOGY.md` (62 lines): Terminology (T-020)
-- `UI-CHECK.md` (131 lines): UI-CHECK: hand checks for the screens
+- `UI-CHECK.md` (141 lines): UI-CHECK: hand checks for the screens
 
 ### `docs/examples/`
 - `concept.json` (8 lines)
@@ -175,6 +175,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `emr-contract.js` (106 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
 
 ### `src/market/`
+- `add-slice.js` (161 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
 - `install.js` (113 lines): S5.16a: what the Marketplace offers VCF, and installing one item. PROTOTYPE. Synthetic data only.
 - `to-slice.js` (109 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
 
@@ -203,7 +204,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (954 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (981 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
