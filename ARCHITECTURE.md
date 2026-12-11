@@ -45,7 +45,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `.gitignore` (12 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (260 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (261 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (42 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -150,7 +150,8 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (62 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
-- `ui-check-shared.py` (68 lines)
+- `ui-check-admin.py` (71 lines)
+- `ui-check-shared.py` (75 lines)
 
 ### `slices/`
 - `fever-dm2.slice.json` (153 lines)
@@ -176,7 +177,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `emr-contract.js` (106 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
 
 ### `src/market/`
-- `add-slice.js` (205 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
+- `add-slice.js` (247 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
 - `install.js` (113 lines): S5.16a: what the Marketplace offers VCF, and installing one item. PROTOTYPE. Synthetic data only.
 - `to-slice.js` (135 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
 
