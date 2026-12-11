@@ -2,10 +2,12 @@
 // S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
 // converts it (to-slice.js), writes the slice into the slices folder and lists it there. PROTOTYPE. Synthetic data only.
 //   installRelation({ marketDir, dir, slicesDir }, { kind, id, version }, { at }) -> record (as install.js)
+// S5.13b: a `signals` relation from an element to a pathway needs the pathway in the Marketplace's own <marketDir>/index.json (type pathway, checksum
+// verified); its version is the entry's, its name is its id (the entry has no name and none is invented). A missing or altered pathway refuses the whole install.
 // Element checksums come from <marketDir>/encyclopedia/index.json (elements are not on the install list).
 // Everything is checked before anything is written. NOT activated: the set's relation ids are taken off "activated"
 // (also after an update), except those another listed slice already provides.
-// Throws MarketError: as install.js and to-slice.js, plus ambiguous-element, bad-slice-list, slice-exists, slice-conflict.
+// Throws MarketError: as install.js and to-slice.js, plus no-pathway, ambiguous-pathway, ambiguous-element, bad-slice-list, slice-exists, slice-conflict.
 // Self-test:  node src/market/add-slice.js --selftest
 const fs = require('fs');
 const path = require('path');
@@ -19,8 +21,8 @@ const parse = (bytes, code, message) => { try { return JSON.parse(bytes); } catc
 const readOr = (file, missing) => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return missing; throw e; } };
 
 function pinnedElements(marketDir, set) {
-  const ends = Array.isArray(set && set.relations) ? set.relations.filter(r => r && r.from && r.to && r.from.kind === 'element' && r.to.kind === 'element') : [];
-  const ids = [...new Set(ends.flatMap(r => [r.from.id, r.to.id]))].sort();
+  const ends = Array.isArray(set && set.relations) ? set.relations.filter(r => r && r.from && r.to && (r.to.kind === 'element' || (r.to.kind === 'pathway' && r.relationType === 'signals')) && r.from.kind === 'element') : [];
+  const ids = [...new Set(ends.flatMap(r => [r.from, r.to]).filter(e => e.kind === 'element').map(e => e.id))].sort();
   const index = parse(readOr(path.join(marketDir, 'encyclopedia', 'index.json'), ''), 'bad-list', 'the Marketplace encyclopedia index is missing or not JSON');
   if (!index || !Array.isArray(index.entries)) fail('bad-list', 'the Marketplace encyclopedia index has an unknown format');
   return ids.map(id => {
@@ -31,6 +33,20 @@ function pinnedElements(marketDir, set) {
     const doc = parse(bytes, 'bad-element', `element ${id} is not JSON`);
     const hash = String(found[0].checksum).slice(7);
     return { id, doc, bytes, pin: { id, version: doc.version, checksum: found[0].checksum, copy: `encyclopedia-element/${path.basename(id)}.${hash}.json` } };
+  });
+}
+
+function pinnedPathways(marketDir, set) {
+  const ids = [...new Set((Array.isArray(set && set.relations) ? set.relations : []).filter(r => r && r.from && r.to && r.from.kind === 'element' && r.to.kind === 'pathway' && r.relationType === 'signals').map(r => r.to.id))].sort();
+  if (!ids.length) return [];
+  const index = parse(readOr(path.join(marketDir, 'index.json'), ''), 'bad-list', 'the Marketplace index is missing or not JSON');
+  if (!index || !Array.isArray(index.entries)) fail('bad-list', 'the Marketplace index has an unknown format');
+  return ids.map(id => {
+    const found = index.entries.filter(e => e && e.type === 'pathway' && e.id === id);
+    if (!found.length) fail('no-pathway', `pathway ${id} is not in the Marketplace index; nothing installed`);
+    if (found.length > 1) fail('ambiguous-pathway', `pathway ${id} is listed more than once and the set names no version; nothing installed`);
+    M.verifiedBytes(marketDir, found[0]);
+    return { id, version: found[0].version, name: id, pin: { id, version: found[0].version, checksum: found[0].checksum } };
   });
 }
 
@@ -67,7 +83,8 @@ function installRelation({ marketDir, dir, slicesDir }, pick = {}, { at } = {}) 
   if (!item || item.kind !== 'relation') return M.install({ marketDir, dir }, pick, { at });   // refuses: not-offered or not-installable
   const set = parse(M.verifiedBytes(marketDir, item), 'bad-set', 'the relation set is not JSON');
   const elements = pinnedElements(marketDir, set);
-  const { slice, leftOut } = relationSetToSlice(set, Object.fromEntries(elements.map(e => [e.id, e.doc])));
+  const pathways = pinnedPathways(marketDir, set);
+  const { slice, leftOut } = relationSetToSlice(set, Object.fromEntries(elements.map(e => [e.id, e.doc])), Object.fromEntries(pathways.map(p => [p.id, { version: p.version, name: p.name }])));
   if (set.id !== item.id) fail('bad-set', 'the relation set has another id than the install list says; nothing installed');
   const plan = planSlices(slicesDir, slice, record.items.some(x => x.slice === slice.id));
   // all checks passed; the list goes first, so a changed slice is never read with an old activation
@@ -76,7 +93,7 @@ function installRelation({ marketDir, dir, slicesDir }, pick = {}, { at } = {}) 
     M.write(path.join(slicesDir, 'installed.json'), plan.list);
     M.write(path.join(slicesDir, plan.name), plan.text);
   }
-  return M.install({ marketDir, dir }, pick, { at, extra: { slice: slice.id, elements: elements.map(e => e.pin), leftOut } });
+  return M.install({ marketDir, dir }, pick, { at, extra: { slice: slice.id, elements: elements.map(e => e.pin), ...(pathways.length ? { pathways: pathways.map(p => p.pin) } : {}), leftOut } });
 }
 
 module.exports = { installRelation };
@@ -150,6 +167,33 @@ if (require.main === module && process.argv.includes('--selftest')) {
     go();
     assert.deepStrictEqual(list().activated, [rel.id]);
 
+    // S5.13b: an element to pathway signal installs when the Marketplace index lists the pathway with a good checksum
+    const pw = JSON.stringify({ stages: [] }), pwEntry = { id: 'dm', type: 'pathway', version: '0.1.0', path: 'artefacts/dm/0.1.0.json', checksum: sum(pw), status: 'draft' };
+    const prel = { id: 'fever-signals-dm', relationType: 'signals', from: { kind: 'element', id: 'core.fever' }, to: { kind: 'pathway', id: 'dm' }, rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' };
+    fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
+    publish([rel, prel]);
+    assert.throws(go, { code: 'bad-list' }, 'no Marketplace index: refused');
+    put('index.json', JSON.stringify({ entries: [] }));
+    assert.throws(go, { code: 'no-pathway' }); nothing();
+    put('index.json', JSON.stringify({ entries: [pwEntry] }));
+    put('artefacts/dm/0.1.0.json', pw + ' ');
+    assert.throws(go, { code: 'checksum-mismatch' }, 'an altered pathway is refused'); nothing();
+    put('artefacts/dm/0.1.0.json', pw);
+    put('index.json', JSON.stringify({ entries: [pwEntry, { ...pwEntry, version: '0.2.0' }] }));
+    assert.throws(go, { code: 'ambiguous-pathway' }); nothing();
+    put('index.json', JSON.stringify({ entries: [pwEntry] }));
+    const withPath = go();
+    assert.deepStrictEqual(withPath.items[0].pathways, [{ id: 'dm', version: '0.1.0', checksum: sum(pw) }]);
+    assert.deepStrictEqual(withPath.items[0].leftOut, []);
+    const got = JSON.parse(fs.readFileSync(sliceFile, 'utf8'));
+    assert.deepStrictEqual(got.nodes.filter(n => n.kind === 'pathway').map(n => [n.id, n.version, n.name]), [['dm', '0.1.0', 'dm']]);
+    assert.deepStrictEqual(got.relations.map(r => r.id).sort(), ['fever-signals-body-temperature', 'fever-signals-dm']);
+    assert.deepStrictEqual(list().activated, [], 'not activated');
+    assert.strictEqual(loadSlices({ dir: o.slicesDir, forms, demo: true }).relationships.length, 0);
+    // a set whose only relation ends at a pathway still pins the element it starts from
+    fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
+    publish([prel]);
+    assert.deepStrictEqual(go().items[0].elements.map(e => e.id), ['core.fever']);
     o.dir = path.join(tmp, 'installed-2');   // a fresh record: VCF did not install what is in the slices folder
     M.write(sliceFile, '{}');
     assert.throws(go, { code: 'slice-exists' }, 'a file VCF did not install is not overwritten');
