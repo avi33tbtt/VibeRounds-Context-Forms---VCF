@@ -11,13 +11,14 @@
 //     merged   mergeSlices of the used slices, for the matcher (vendor/vcc/matcher.js)
 //     relationships  signals relations to an element that exactly one form is bound to: { id, version, reviewState, demo, slice, triggers, target, formId, when }
 //     pathways (S5.13c1) activated `signals` relations from an element or group to a PATHWAY, which need no form: { id, version, reviewState, demo, slice, triggers,
-//              pathwayId, pathwayVersion, pathwayName, when }; the pathway must be a node of the slice (else `no-pathway-node`). They are recommendations, never forms.
+//              pathwayId, pathwayVersion, pathwayName, when, rationale, steps }; steps (S12.09b) are read from <slice id>.pathways.json beside the slice, else null; the pathway must be a node of the slice (else `no-pathway-node`). They are recommendations, never forms.
 //     leftOut  [{ id, reason }]: every file, slice or relation not used, never silently
 // A slice is checked with its checksum (vendor/vcc/slice.js); an altered file is left out. The form is found by concept code only, never by name.
 // Self-test:  node src/slices/source.js --selftest
 const fs = require('fs');
 const path = require('path');
 const { validateSlice, mergeSlices } = require('../../vendor/vcc/slice');
+const PS = require('./pathway-steps');
 
 const INSTALLED = 'vcf/installed-slices/1';
 const readJson = f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return undefined; } };
@@ -51,6 +52,9 @@ function loadSlices({ dir, forms, demo = false }) {
   }
 
   const merged = mergeSlices(used);
+  // S12.09b: the steps of the pathways a slice names, written beside it at install; a damaged file means no steps (reported), never a refusal
+  const stepsOf = new Map();
+  for (const sl of used) { const r = PS.readSidecar(dir, sl.id); stepsOf.set(sl.id, r.steps); if (r.problem) out(sl.id, `pathway-steps-${r.problem}`); }
   for (const c of merged.conflicts) out(c.id || c.kind, 'conflict');
   const codes = new Map((merged.concepts || []).map(c => [c.element, c.codes.map(x => `${x.system}|${x.code}`)]));
   const relationships = [], pathways = [];
@@ -67,8 +71,10 @@ function loadSlices({ dir, forms, demo = false }) {
         : [r.from.id];
       const trig = [...new Set(own.flatMap(el => codes.get(el) || []))].sort();
       if (!trig.length) { out(r.id, 'no-trigger-code'); continue; }
-      pathways.push({ id: r.id, version: r.version, reviewState: r.reviewStatus, demo: r.reviewStatus !== 'reviewed', slice: used.find(s => s.relations.some(x => x.id === r.id)).id,
-        triggers: trig, pathwayId: node.id, pathwayVersion: node.version, pathwayName: node.name, when: r.when || null });
+      const sliceId = used.find(s => s.relations.some(x => x.id === r.id)).id;
+      pathways.push({ id: r.id, version: r.version, reviewState: r.reviewStatus, demo: r.reviewStatus !== 'reviewed', slice: sliceId,
+        triggers: trig, pathwayId: node.id, pathwayVersion: node.version, pathwayName: node.name, when: r.when || null,
+        rationale: r.rationale, steps: stepsOf.get(sliceId).get(PS.key(node.id, node.version)) || null });
       continue;
     }
     if (r.to.kind !== 'element') { out(r.id, 'target-not-an-element'); continue; }
@@ -158,6 +164,14 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepStrictEqual(pr.pathways.map(x => [x.id, x.triggers, x.pathwayId, x.pathwayVersion, x.pathwayName, x.demo, x.when]), [['dm2-signals-dm-pathway', ['http://snomed.info/sct|44054006'], 'dm', '0.1.0', 'dm', true, null]]);
     assert.deepStrictEqual([load({ demo: false }).pathways, why(load({ demo: false }))], [[], ['dm2-signals-dm-pathway:draft-hidden']]);
     assert.strictEqual(load({ forms: [] }).pathways.length, 1, 'a pathway needs no form');
+    // S12.09b: steps come from the file beside the slice; none, a good file, an edited file
+    assert.deepStrictEqual([pr.pathways[0].steps, pr.pathways[0].rationale], [null, 'Demo only.'], 'no steps file: steps null');
+    const sideFile = path.join(dir, PS.sidecarName(pslice.id)), sideText = PS.buildSidecar(pslice.id, [{ id: 'dm', version: '0.1.0', steps: [{ id: 'documentation', label: 'Documentation' }] }]);
+    fs.writeFileSync(sideFile, sideText);
+    assert.deepStrictEqual([load().pathways[0].steps, load().leftOut], [[{ id: 'documentation', label: 'Documentation' }], []]);
+    fs.writeFileSync(sideFile, sideText.replace('Documentation', 'Changed'));
+    assert.deepStrictEqual([load().pathways[0].steps, why(load())], [null, ['p.slice:pathway-steps-altered']], 'an edited steps file: no steps, said in leftOut, the recommendation stays');
+    fs.rmSync(sideFile, { force: true });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   console.log('src/slices/source.js selftest: ok');
 }

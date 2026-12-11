@@ -578,6 +578,8 @@ async function selftest() {
         relations: [{ id: 'dm2-signals-dm-pathway', relationType: 'signals', from: { kind: 'element', id: 'dm.type-2-diabetes' }, to: { kind: 'pathway', id: 'dm' },
           rationale: 'Synthetic test relation (draft / synthetic): not a clinical claim.', source: 'authored', reviewStatus: 'reviewed', version: '0.1.0', ...REVIEWED_BY }] });
       fs.writeFileSync(path.join(sdir, `${pslice.id}.json`.replace('.json', '.slice.json')), JSON.stringify(pslice));
+      const PSTEPS = require('../slices/pathway-steps'), dmSteps = [{ id: 'documentation', label: 'Documentation' }, { id: 'review', label: 'Review the plan', dueWithinHours: 24 }];
+      fs.writeFileSync(path.join(sdir, PSTEPS.sidecarName(pslice.id)), PSTEPS.buildSidecar(pslice.id, [{ id: 'dm', version: '0.1.0', steps: dmSteps }]));   // S12.09b: written at install in real use
       const setList = activated => fs.writeFileSync(path.join(sdir, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: [testSlice('reviewed').id, pslice.id], activated }));
       const ps = await open({ root: proot });
       try {
@@ -590,6 +592,11 @@ async function selftest() {
         assert.deepStrictEqual(r.json.pathways.map(x => [x.pathwayId, x.pathwayVersion, x.relationshipId, x.reviewState, x.demo]), [['dm', '0.1.0', 'dm2-signals-dm-pathway', 'reviewed', false]]);
         assert.deepStrictEqual(r.json.suggestions.map(x => x.formId), ['hba1c'], 'the forms list is unchanged');
         r.json.pathways.forEach(x => assert.deepStrictEqual(require('../relationships/schema').validatePathwayRecommendation(x).errors, []));
+        assert.deepStrictEqual([r.json.pathways[0].steps, r.json.pathways[0].reason], [dmSteps, 'Synthetic test relation (draft / synthetic): not a clinical claim.'], 'S12.09b: /suggest lists the pathway steps and the reason');
+        fs.writeFileSync(path.join(sdir, PSTEPS.sidecarName(pslice.id)), fs.readFileSync(path.join(sdir, PSTEPS.sidecarName(pslice.id)), 'utf8').replace('Documentation', 'Changed'));
+        r = await sg(ps, 'dm2-no-hba1c');
+        assert.deepStrictEqual([r.status, r.json.pathways.length, r.json.pathways[0].steps], [200, 1, null], 'S12.09b: an edited steps file gives no steps; the pathway is still suggested');
+        fs.writeFileSync(path.join(sdir, PSTEPS.sidecarName(pslice.id)), PSTEPS.buildSidecar(pslice.id, [{ id: 'dm', version: '0.1.0', steps: dmSteps }]));
         assert.ok(r.json.pathways[0].text.includes('pathway "dm"') && !r.json.pathways[0].text.startsWith('DEMO'));
         assert.deepStrictEqual((await sg(ps, 'fever-no-temperature')).json.pathways, [], 'fever gives no pathway');
         assert.deepStrictEqual((await sg(ps, 'empty')).json.pathways, [], 'an empty record gives none');

@@ -2,7 +2,7 @@
 // S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
 // Pure (the slices are already read by ./source.js). Served by src/server/app.js (S5.09d3b).
 //   suggestFromSlices(context, loaded, { forms, demo })  -> { status, reason?, asOf, demo, suggestions, pathways, suppressed, gaps, skipped }
-//     pathways (S5.13c2) a separate list, never a form: [{ pathwayId, pathwayVersion, pathwayName, relationshipId, matched, missing, reviewState, demo, text }], from
+//     pathways (S5.13c2) a separate list, never a form: [{ pathwayId, pathwayVersion, pathwayName, relationshipId, matched, missing, reviewState, demo, text, reason?, steps }] (S12.09b: reason is the relation's rationale; steps is [{ id, label, dueWithinHours? }] or null), from
 //              activated element/group -> pathway relations (loaded.pathways) whose trigger is an ACTIVE condition or complaint and whose `when` holds
 //     context  from resolveContext: only ACTIVE conditions are passed to the matcher (it does not judge condition status), with the latest observations,
 //              the evaluation date and the filled forms
@@ -63,7 +63,9 @@ function suggestFromSlices(context, loaded, { forms, demo = false } = {}) {
     }
     const reviewed = r.reviewState === 'reviewed';
     const p = { pathwayId: r.pathwayId, pathwayVersion: r.pathwayVersion, pathwayName: r.pathwayName, relationshipId: r.id,
-      matched: [...matched].sort(), missing: [...missing].filter(x => !matched.has(x)).sort(), reviewState: reviewed ? 'reviewed' : 'draft', demo: !reviewed };
+      matched: [...matched].sort(), missing: [...missing].filter(x => !matched.has(x)).sort(), reviewState: reviewed ? 'reviewed' : 'draft', demo: !reviewed,
+      reason: typeof r.rationale === 'string' ? r.rationale.slice(0, 1000) : undefined, steps: Array.isArray(r.steps) ? r.steps : null };   // S12.09b: why (the relation's own words) and the pathway's steps; null: not known
+    if (p.reason === undefined) delete p.reason;
     p.text = (p.demo ? R.DEMO_LABEL : '') + `Recorded: ${p.matched.map(displayOf).join(', ')}.` + (p.missing.length ? ` Not on file: ${p.missing.map(displayOf).join(', ')}.` : '') + ` Consider the pathway "${p.pathwayName}" (available).`;
     res.pathways.push(p);
   }
@@ -166,6 +168,10 @@ if (require.main === module && process.argv.includes('--selftest')) {
       const dmR = suggestFromSlices(dmCtx, pl, { forms, demo: true });
       assert.deepStrictEqual(dmR.pathways.map(x => [x.pathwayId, x.pathwayVersion, x.relationshipId, x.reviewState, x.demo, x.matched, x.missing]), [['dm', '0.1.0', 'dm2-signals-dm-pathway', 'draft', true, ['http://snomed.info/sct|44054006'], []]]);
       assert.ok(dmR.pathways[0].text.startsWith('DEMO') && dmR.pathways[0].text.includes('pathway "dm"') && dmR.suggestions.length === 0, 'text says pathway; no form listed');
+      // S12.09b: reason is the relation's rationale; steps null without a steps file, the steps with one
+      assert.deepStrictEqual([dmR.pathways[0].steps, typeof dmR.pathways[0].reason], [null, 'string'], 'no steps file: steps null');
+      fs.writeFileSync(path.join(pdir, require('./pathway-steps').sidecarName('p.slice')), require('./pathway-steps').buildSidecar('p.slice', [{ id: 'dm', version: '0.1.0', steps: [{ id: 'documentation', label: 'Documentation' }] }]));
+      assert.deepStrictEqual(suggestFromSlices(dmCtx, loadSlices({ dir: pdir, forms, demo: true }), { forms, demo: true }).pathways[0].steps, [{ id: 'documentation', label: 'Documentation' }], 'steps file: the steps are listed');
       assert.deepStrictEqual(suggestFromSlices(feverCtx, pl, { forms, demo: true }).pathways, [], 'fever gives no pathway');
       assert.deepStrictEqual(suggestFromSlices(dmCtx, loadSlices({ dir: pdir, forms }), { forms }).pathways, [], 'draft hidden outside demo');
       const b = read('fixtures/emr/pt-dm2-a.json');

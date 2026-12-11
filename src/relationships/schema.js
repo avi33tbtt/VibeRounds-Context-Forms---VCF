@@ -127,7 +127,7 @@ function validateSuggestion(x) {
 const PATHWAY_VERSION = /^\d+\.\d+\.\d+$/;
 function validatePathwayRecommendation(x) {
   const c = collector();
-  if (!shape(c, x, '$', ['pathwayId', 'pathwayVersion', 'pathwayName', 'relationshipId', 'matched', 'missing', 'reviewState', 'demo', 'text'])) return done(c);
+  if (!shape(c, x, '$', ['pathwayId', 'pathwayVersion', 'pathwayName', 'relationshipId', 'matched', 'missing', 'reviewState', 'demo', 'text'], ['reason', 'steps'])) return done(c);
   str(c, x.pathwayId, '$.pathwayId', { max: 64, what: 'pathwayId' });
   str(c, x.pathwayVersion, '$.pathwayVersion', { max: 32, re: PATHWAY_VERSION, reCode: 'bad-version', what: 'pathwayVersion' });
   str(c, x.pathwayName, '$.pathwayName', { max: 200, what: 'pathwayName' });
@@ -138,6 +138,17 @@ function validatePathwayRecommendation(x) {
   oneOf(c, x.reviewState, REVIEW_STATES, '$.reviewState', 'unknown-review-state');
   if (typeof x.demo !== 'boolean') c.add('not-boolean', '$.demo', 'demo must be true or false');
   str(c, x.text, '$.text', { max: 1000, what: 'text' });
+  // S12.09b: why it was suggested (the relation's rationale) and the pathway's steps (null: not known)
+  if (x.reason !== undefined) str(c, x.reason, '$.reason', { max: 1000, what: 'reason' });
+  if (x.steps !== undefined && x.steps !== null) {
+    if (!Array.isArray(x.steps) || x.steps.length > 30) c.add('bad-steps', '$.steps', 'steps must be a list of at most 30 steps, or null');
+    else x.steps.forEach((st, i) => {
+      if (!shape(c, st, `$.steps[${i}]`, ['id', 'label'], ['dueWithinHours'])) return;
+      str(c, st.id, `$.steps[${i}].id`, { max: 64, what: 'step id' });
+      str(c, st.label, `$.steps[${i}].label`, { max: 200, what: 'step label' });
+      if (st.dueWithinHours !== undefined && !(Number.isInteger(st.dueWithinHours) && st.dueWithinHours > 0)) c.add('bad-hours', `$.steps[${i}].dueWithinHours`, 'dueWithinHours must be a whole number above 0');
+    });
+  }
   if (REVIEW_STATES.includes(x.reviewState) && typeof x.demo === 'boolean') {
     if (x.reviewState === 'reviewed' && x.demo) c.add('demo-not-allowed', '$.demo', 'a recommendation from a reviewed relationship is not a demo');
     if (x.reviewState !== 'reviewed' && !x.demo) c.add('demo-required', '$.demo', `a recommendation from a ${x.reviewState} relationship must have demo: true`);
@@ -186,7 +197,9 @@ function jsonSchemas() {
       required: ['pathwayId', 'pathwayVersion', 'pathwayName', 'relationshipId', 'matched', 'missing', 'reviewState', 'demo', 'text'],
       properties: {
         pathwayId: text(64), pathwayVersion: { type: 'string', pattern: PATHWAY_VERSION.source }, pathwayName: text(200), relationshipId: slug,
-        matched: conceptIds({ minItems: 1 }), missing: conceptIds(), reviewState: { enum: REVIEW_STATES }, demo: { type: 'boolean' }, text: text(1000)
+        matched: conceptIds({ minItems: 1 }), missing: conceptIds(), reviewState: { enum: REVIEW_STATES }, demo: { type: 'boolean' }, text: text(1000),
+        reason: text(1000),
+        steps: { anyOf: [{ type: 'null' }, { type: 'array', maxItems: 30, items: { type: 'object', additionalProperties: false, required: ['id', 'label'], properties: { id: text(64), label: text(200), dueWithinHours: { type: 'integer', minimum: 1 } } } }] }
       }
     }
   };
@@ -307,6 +320,10 @@ function selftest() {
   // S5.13c3: pathway recommendation
   const pr = { pathwayId: 'dm', pathwayVersion: '0.1.0', pathwayName: 'dm', relationshipId: 'dm2-signals-dm-pathway', matched: [sug.matched[0]], missing: [], reviewState: 'reviewed', demo: false, text: 'Recorded: x. Consider the pathway "dm" (available).' };
   assert.deepStrictEqual(validatePathwayRecommendation(pr).errors, []);
+  assert.deepStrictEqual(validatePathwayRecommendation({ ...pr, reason: 'Why.', steps: [{ id: 'a', label: 'Measure' }, { id: 'b', label: 'Recheck', dueWithinHours: 6 }] }).errors, [], 'S12.09b: reason and steps');
+  assert.deepStrictEqual(validatePathwayRecommendation({ ...pr, steps: null }).errors, [], 'steps null: not known');
+  for (const steps of ['x', [{ id: 'a' }], [{ id: 'a', label: 'L', dueWithinHours: 0 }], [{ id: 'a', label: 'L', extra: 1 }], Array.from({ length: 31 }, (_, i) => ({ id: 's' + i, label: 'L' }))]) assert.ok(!validatePathwayRecommendation({ ...pr, steps }).ok, 'bad steps: ' + JSON.stringify(steps).slice(0, 40));
+  assert.ok(!validatePathwayRecommendation({ ...pr, reason: '' }).ok, 'an empty reason');
   assert.deepStrictEqual(validatePathwayRecommendation({ ...pr, reviewState: 'draft', demo: true, text: DEMO_LABEL + 'x' }).errors, []);
   for (const [name, bad, code] of [['a form id', { ...pr, formId: 'f' }, 'unknown-field'], ['no name', (({ pathwayName, ...r }) => r)(pr), 'missing-field'], ['bad version', { ...pr, pathwayVersion: '1' }, 'bad-version'],
     ['draft not demo', { ...pr, reviewState: 'draft' }, 'demo-required'], ['demo no label', { ...pr, reviewState: 'draft', demo: true }, 'demo-label-required'], ['reviewed demo', { ...pr, demo: true }, 'demo-not-allowed'],

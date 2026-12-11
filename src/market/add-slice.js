@@ -8,6 +8,7 @@
 // Element checksums come from <marketDir>/encyclopedia/index.json (elements are not on the install list).
 // Everything is checked before anything is written. NOT activated: the set's relation ids are taken off "activated"
 // (also after an update), except those another listed slice already provides.
+// S12.09b: the steps of each pinned pathway (`stages` of a pathway file, `steps` of a trajectory) are written beside the slice, see src/slices/pathway-steps.js.
 // Throws MarketError: as install.js and to-slice.js, plus no-pathway, ambiguous-pathway, ambiguous-element, bad-slice-list, slice-exists, slice-conflict.
 // Self-test:  node src/market/add-slice.js --selftest
 const fs = require('fs');
@@ -15,6 +16,7 @@ const path = require('path');
 const M = require('./install');
 const { relationSetToSlice } = require('./to-slice');
 const { INSTALLED } = require('../slices/source');
+const PS = require('../slices/pathway-steps');
 const { validateSlice, mergeSlices } = require('../../vendor/vcc/slice');
 
 const fail = (code, message) => { throw new M.MarketError(code, message); };
@@ -65,9 +67,10 @@ function pinnedPathways(marketDir, set) {
     if (!found && ownError) throw ownError;
     if (!found) fail('no-pathway', `pathway ${id} is not in the Marketplace index; nothing installed`);
     const bytes = M.verifiedBytes(marketDir, found);
-    let name = id;
-    if (kind === 'trajectory-definition') { const doc = parse(bytes, 'bad-pathway', `trajectory ${id} is not JSON`); if (doc && typeof doc.name === 'string' && doc.name) name = doc.name; }
-    return { id, version: found.version, name, pin: { id, version: found.version, checksum: found.checksum, ...(kind === 'pathway' ? {} : { kind }) } };
+    let name = id, doc = null;
+    if (kind === 'trajectory-definition') { doc = parse(bytes, 'bad-pathway', `trajectory ${id} is not JSON`); if (doc && typeof doc.name === 'string' && doc.name) name = doc.name; }
+    else { try { doc = JSON.parse(bytes); } catch (e) { doc = null; } }   // S12.09b: a pathway file that is not JSON still installs; it has no steps
+    return { id, version: found.version, name, steps: PS.stepsOf(doc), pin: { id, version: found.version, checksum: found.checksum, ...(kind === 'pathway' ? {} : { kind }) } };
   });
 }
 
@@ -114,6 +117,9 @@ function installRelation({ marketDir, dir, slicesDir }, pick = {}, { at } = {}) 
     M.write(path.join(slicesDir, 'installed.json'), plan.list);
     M.write(path.join(slicesDir, plan.name), plan.text);
   }
+  // S12.09b: the steps of each pinned pathway go beside the slice (none: a stale file of an earlier install is removed)
+  if (pathways.length) M.write(path.join(slicesDir, PS.sidecarName(slice.id)), PS.buildSidecar(slice.id, pathways));
+  else fs.rmSync(path.join(slicesDir, PS.sidecarName(slice.id)), { force: true });
   return M.install({ marketDir, dir }, pick, { at, extra: { slice: slice.id, elements: elements.map(e => e.pin), ...(pathways.length ? { pathways: pathways.map(p => p.pin) } : {}), leftOut } });
 }
 
@@ -189,7 +195,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepStrictEqual(list().activated, [rel.id]);
 
     // S5.13b: an element to pathway signal installs when the Marketplace index lists the pathway with a good checksum
-    const pw = JSON.stringify({ stages: [] }), pwEntry = { id: 'dm', type: 'pathway', version: '0.1.0', path: 'artefacts/dm/0.1.0.json', checksum: sum(pw), status: 'draft' };
+    const pw = JSON.stringify({ stages: [{ id: 'documentation', label: 'Documentation', kind: 'report' }] }), pwEntry = { id: 'dm', type: 'pathway', version: '0.1.0', path: 'artefacts/dm/0.1.0.json', checksum: sum(pw), status: 'draft' };
     const prel = { id: 'fever-signals-dm', relationType: 'signals', from: { kind: 'element', id: 'core.fever' }, to: { kind: 'pathway', id: 'dm' }, rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' };
     fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
     publish([rel, prel]);
@@ -206,6 +212,8 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const withPath = go();
     assert.deepStrictEqual(withPath.items[0].pathways, [{ id: 'dm', version: '0.1.0', checksum: sum(pw) }]);
     assert.deepStrictEqual(withPath.items[0].leftOut, []);
+    const sliceIdNow = () => JSON.parse(fs.readFileSync(sliceFile, 'utf8')).id, stepsNow = () => { const r = PS.readSidecar(o.slicesDir, sliceIdNow()); return [r.problem, [...r.steps.entries()]]; };
+    assert.deepStrictEqual(stepsNow(), [null, [['dm@0.1.0', [{ id: 'documentation', label: 'Documentation' }]]]], 'S12.09b: the steps of the pinned pathway are written beside the slice');
     const got = JSON.parse(fs.readFileSync(sliceFile, 'utf8'));
     assert.deepStrictEqual(got.nodes.filter(n => n.kind === 'pathway').map(n => [n.id, n.version, n.name]), [['dm', '0.1.0', 'dm']]);
     assert.deepStrictEqual(got.relations.map(r => r.id).sort(), ['fever-signals-body-temperature', 'fever-signals-dm']);
@@ -213,7 +221,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.strictEqual(loadSlices({ dir: o.slicesDir, forms, demo: true }).relationships.length, 0);
     // S5.12b2: a pathway end may be an encyclopedia trajectory-definition
     fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
-    const tj = JSON.stringify({ id: 'core.fever-trajectory', version: '0.1.0', name: 'Fever trajectory' });
+    const tj = JSON.stringify({ id: 'core.fever-trajectory', version: '0.1.0', name: 'Fever trajectory', steps: [{ id: 'measure', label: 'Measure and record the temperature' }, { id: 'recheck', label: 'Recheck the temperature', dueWithinHours: 6 }] });
     const tjEntry = { id: 'core.fever-trajectory', type: 'trajectory-definition', version: '0.1.0', path: 'tj.json', checksum: sum(tj), status: 'draft' };
     const trel = { ...prel, id: 'fever-signals-trajectory', to: { kind: 'pathway', id: 'core.fever-trajectory', version: '0.1.0' } };
     put('index.json', JSON.stringify({ entries: [] })); put('tj.json', tj);
@@ -222,6 +230,7 @@ if (require.main === module && process.argv.includes('--selftest')) {
     const viaTj = go();
     assert.deepStrictEqual(viaTj.items[0].pathways, [{ id: 'core.fever-trajectory', version: '0.1.0', checksum: sum(tj), kind: 'trajectory-definition' }]);
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(sliceFile, 'utf8')).nodes.filter(n => n.kind === 'pathway').map(n => [n.id, n.version, n.name]), [['core.fever-trajectory', '0.1.0', 'Fever trajectory']]);
+    assert.deepStrictEqual(stepsNow(), [null, [['core.fever-trajectory@0.1.0', [{ id: 'measure', label: 'Measure and record the temperature' }, { id: 'recheck', label: 'Recheck the temperature', dueWithinHours: 6 }]]]], 'a trajectory gives its steps, with the hours');
     fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
     put('tj.json', tj + ' ');
     assert.throws(go, { code: 'checksum-mismatch' }, 'an altered trajectory is refused'); nothing();
@@ -236,6 +245,9 @@ if (require.main === module && process.argv.includes('--selftest')) {
     fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
     publish([prel]);
     assert.deepStrictEqual(go().items[0].elements.map(e => e.id), ['core.fever']);
+    assert.ok(fs.existsSync(path.join(o.slicesDir, PS.sidecarName(sliceIdNow()))), 'a set with a pathway has the steps file');
+    publish([rel]); go();
+    assert.ok(!fs.existsSync(path.join(o.slicesDir, PS.sidecarName(sliceIdNow()))), 'installed again without a pathway: the old steps file is removed');
     o.dir = path.join(tmp, 'installed-2');   // a fresh record: VCF did not install what is in the slices folder
     M.write(sliceFile, '{}');
     assert.throws(go, { code: 'slice-exists' }, 'a file VCF did not install is not overwritten');

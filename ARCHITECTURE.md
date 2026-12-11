@@ -45,8 +45,8 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 - `.gitignore` (12 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (262 lines): VCF architecture (VibeRounds Context Forms)
-- `CHANGES.md` (42 lines): Changes
+- `ARCHITECTURE.md` (273 lines): VCF architecture (VibeRounds Context Forms)
+- `CHANGES.md` (44 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
@@ -63,12 +63,12 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 - `EMR-INTEGRATION.md` (69 lines): Connecting a FHIR EMR (T-075)
 - `EXTRACT.md` (85 lines): Extract (T-073a)
 - `FHIR-VERSIONS.md` (32 lines): FHIR versions (T-061)
-- `KNOWN-LIMITS.md` (44 lines): Known limits
+- `KNOWN-LIMITS.md` (49 lines): Known limits
 - `PREFILL.md` (34 lines): Prefill (T-071)
 - `REUSE-MAP.md` (162 lines): Reuse map (T-002)
 - `SDC-NOTES.md` (62 lines): SDC notes (T-011)
 - `TERMINOLOGY.md` (62 lines): Terminology (T-020)
-- `UI-CHECK.md` (163 lines): UI-CHECK: hand checks for the screens
+- `UI-CHECK.md` (168 lines): UI-CHECK: hand checks for the screens
 
 ### `docs/examples/`
 - `concept.json` (8 lines)
@@ -81,7 +81,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 - `concept.schema.json` (53 lines)
 - `form.schema.json` (108 lines)
 - `package.schema.json` (69 lines)
-- `pathway-recommendation.schema.json` (71 lines)
+- `pathway-recommendation.schema.json` (111 lines)
 - `relationship.schema.json` (195 lines)
 - `suggestion.schema.json` (108 lines)
 
@@ -102,6 +102,16 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 
 ### `fixtures/cds/`
 - `fever-patient-view.json` (67 lines)
+
+### `fixtures/demo/`
+- `demo-1-fever-no-temperature.json` (61 lines)
+- `demo-2-dm2-no-hba1c.json` (61 lines)
+- `demo-3-fever-old-temperature.json` (98 lines)
+- `demo-4-dm2-old-hba1c.json` (98 lines)
+- `demo-5-fever-recent-temperature.json` (98 lines)
+- `demo-6-dm2-recent-hba1c.json` (98 lines)
+- `demo-7-htn-only.json` (98 lines)
+- `README.md` (16 lines): Demo bundles
 
 ### `fixtures/emr/`
 - `PIN.json` (13 lines)
@@ -148,7 +158,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
 - `run-tests.js` (57 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
-- `vendor-copy.js` (62 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
+- `vendor-copy.js` (72 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
 - `ui-check-admin.py` (71 lines)
 - `ui-check-shared.py` (75 lines)
@@ -177,13 +187,14 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 - `emr-contract.js` (106 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
 
 ### `src/market/`
-- `add-slice.js` (247 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
+- `add-slice.js` (259 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
 - `install.js` (113 lines): S5.16a: what the Marketplace offers VCF, and installing one item. PROTOTYPE. Synthetic data only.
-- `to-slice.js` (135 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
+- `real-market-check.js` (56 lines): S5.12b3: installs the REAL Marketplace relation set core.fever-relations (not a made-up one) and checks the slice VCF reads. PROTOTYPE. Synthetic data only.
+- `to-slice.js` (159 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
 
 ### `src/relationships/`
 - `.gitkeep` (0 lines)
-- `schema.js` (329 lines): VCF contracts (T-012): vcf/relationship/1 and vcf/suggestion/1. Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
+- `schema.js` (346 lines): VCF contracts (T-012): vcf/relationship/1 and vcf/suggestion/1. Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
 - `when.js` (222 lines): VCF `when` grammar validator (T-013). Pure, no dependencies except ../forms/schema.js. No clock, no randomness.
 
 ### `src/release/`
@@ -206,13 +217,14 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (1012 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (1061 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
 - `admin.js` (87 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
-- `source.js` (163 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
-- `suggest.js` (178 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
+- `pathway-steps.js` (77 lines): S12.09b: the steps of a pathway, so a pathway suggestion can show them. PROTOTYPE. Synthetic data only.
+- `source.js` (177 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
+- `suggest.js` (184 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
 
 ### `src/terminology/`
 - `.gitkeep` (0 lines)
@@ -229,12 +241,12 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 ### `ui/`
 - `vcf-ui.css` (52 lines): VCF shared look (S5.05a, EMR-1). PROTOTYPE. Synthetic data only. Not for clinical use. Colour, radius, spacing and shadow tokens are VENDORED: the block between the BEGIN
 - `.gitkeep` (0 lines)
-- `admin.html` (25 lines): VCF admin: what VCF suggests
+- `admin.html` (29 lines): VCF admin: what VCF suggests
 - `builder.html` (52 lines): VCF form builder
 - `fill.html` (21 lines): VCF fill page
 - `llm.html` (40 lines): VCF AI settings
 - `preview.html` (466 lines): VCF form preview
-- `admin.js` (91 lines): S5.10c: the admin screen over GET and PUT /admin/relations. S5.16d: browse and install over GET /admin/market and POST /admin/market/install. Text is set with textContent
+- `admin.js` (103 lines): S5.10c: the admin screen over GET and PUT /admin/relations. S5.16d: browse and install over GET /admin/market and POST /admin/market/install. Text is set with textContent
 - `builder.js` (151 lines): VCF form builder page (T-034). Plain browser JS; also require-able for tests.
 - `fill.js` (376 lines): VCF fill page (T-072d, decision F-037): plain browser JS, no libraries, no inline code.
 - `llm.js` (361 lines): VCF AI settings (T-100a). Plain browser JS; also require-able for tests.
@@ -254,7 +266,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in demo mode (swi
 ### `vendor/vcc/`
 - `matcher.js` (269 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 - `reader.js` (282 lines): VENDORED FILE. DO NOT EDIT BY HAND.
-- `slice.js` (291 lines): VENDORED FILE. DO NOT EDIT BY HAND.
+- `slice.js` (299 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 - `when.js` (165 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 
 <!-- FILEMAP:END -->
