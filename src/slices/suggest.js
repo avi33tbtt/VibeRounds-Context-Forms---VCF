@@ -1,7 +1,9 @@
 'use strict';
 // S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
 // Pure (the slices are already read by ./source.js). Served by src/server/app.js (S5.09d3b).
-//   suggestFromSlices(context, loaded, { forms, demo })  -> { status, reason?, asOf, demo, suggestions, suppressed, gaps, skipped }
+//   suggestFromSlices(context, loaded, { forms, demo })  -> { status, reason?, asOf, demo, suggestions, pathways, suppressed, gaps, skipped }
+//     pathways (S5.13c2) a separate list, never a form: [{ pathwayId, pathwayVersion, pathwayName, relationshipId, matched, missing, reviewState, demo, text }], from
+//              activated element/group -> pathway relations (loaded.pathways) whose trigger is an ACTIVE condition or complaint and whose `when` holds
 //     context  from resolveContext: only ACTIVE conditions are passed to the matcher (it does not judge condition status), with the latest observations,
 //              the evaluation date and the filled forms
 //     loaded   loadSlices(...) result; forms: [{ id, version, status }] as for suggest()
@@ -13,13 +15,15 @@ const { normaliseForms, pickForm } = require('../runtime/suggest');
 const { match } = require('../../vendor/vcc/matcher');
 const { evaluateWhen } = require('../../vendor/vcc/when');
 
+const T = require('../terminology'), SC = require('../forms/schema');
+const displayOf = id => { const c = SC.parseConceptId(id) ? T.lookup(id) : null; return c ? c.display : String(id); };
 const versionNumber = v => { const m = /^(\d+)\.(\d{1,2})\.(\d{1,2})$/.exec(v); return m ? +m[1] * 10000 + +m[2] * 100 + +m[3] : null; };
 const cmp = (...keys) => (a, b) => { for (const k of keys) if (a[k] !== b[k]) return String(a[k]) < String(b[k]) ? -1 : 1; return 0; };
 
 function suggestFromSlices(context, loaded, { forms, demo = false } = {}) {
   const formList = normaliseForms(forms);
-  const res = { status: 'ok', asOf: context && typeof context.asOf === 'string' ? context.asOf : null, demo, suggestions: [], suppressed: [], gaps: [], skipped: [] };
-  const insufficient = reason => ({ status: 'insufficient-context', reason, asOf: res.asOf, demo, suggestions: res.suggestions, suppressed: res.suppressed, gaps: res.gaps, skipped: res.skipped });
+  const res = { status: 'ok', asOf: context && typeof context.asOf === 'string' ? context.asOf : null, demo, suggestions: [], pathways: [], suppressed: [], gaps: [], skipped: [] };
+  const insufficient = reason => ({ status: 'insufficient-context', reason, asOf: res.asOf, demo, suggestions: res.suggestions, pathways: res.pathways, suppressed: res.suppressed, gaps: res.gaps, skipped: res.skipped });
   if (!context || context.status !== 'ok') return insufficient((context && context.reason) || 'the context is insufficient');
 
   const items = [...context.triggers.map(id => ({ type: 'Condition', concepts: [id] })),
@@ -48,6 +52,22 @@ function suggestFromSlices(context, loaded, { forms, demo = false } = {}) {
     if (!R.validateSuggestion(sug).ok) { skip(r, 'invalid-suggestion', 'the slice relation does not make a valid suggestion'); continue; }
     res.suggestions.push(sug);
   }
+  // S5.13c2: pathway recommendations (a separate list, never a form). Only the relations the reader activated (loaded.pathways), only on an active condition or complaint.
+  const prels = new Map((loaded.pathways || []).map(r => [r.id, r]));
+  for (const id of m.results.filter(x => x.kind === 'suggested' && x.target.startsWith('pathway:')).flatMap(x => x.relations)) {
+    const r = prels.get(id);
+    if (!r || !triggered(r).length) continue;
+    const matched = new Set(triggered(r)), missing = new Set();
+    if (r.when) for (const t of evaluateWhen(r.when, { asOf: context.asOf, observations: context.observations, responses: context.responses }).trace) {
+      if (t.concept) (context.observations[t.concept] ? matched : missing).add(t.concept);
+    }
+    const reviewed = r.reviewState === 'reviewed';
+    const p = { pathwayId: r.pathwayId, pathwayVersion: r.pathwayVersion, pathwayName: r.pathwayName, relationshipId: r.id,
+      matched: [...matched].sort(), missing: [...missing].filter(x => !matched.has(x)).sort(), reviewState: reviewed ? 'reviewed' : 'draft', demo: !reviewed };
+    p.text = (p.demo ? R.DEMO_LABEL : '') + `Recorded: ${p.matched.map(displayOf).join(', ')}.` + (p.missing.length ? ` Not on file: ${p.missing.map(displayOf).join(', ')}.` : '') + ` Consider the pathway "${p.pathwayName}" (available).`;
+    res.pathways.push(p);
+  }
+  res.pathways.sort(cmp('pathwayId', 'relationshipId'));
   for (const [list, add] of [[m.suppressed, (r, x) => res.suppressed.push({ relationshipId: r.id, relationshipVersion: versionNumber(r.version), formId: r.formId, code: 'when-false', message: 'trigger matched but the "when" condition is false', trace: x.trace })],
     [m.gaps, (r, x) => res.gaps.push({ source: `relationship:${r.id}@${versionNumber(r.version)}`, code: 'when-undecided', message: 'the "when" condition could not be decided: ' + x.trace.filter(t => t.result === null).map(t => t.detail).join('; ') })]]) {
     for (const x of list) { const r = rels.get(x.relation); if (r && triggered(r).length) add(r, x); }
@@ -129,6 +149,30 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepStrictEqual(fromComplaint({ valueBoolean: false }).suggestions, []);
     assert.deepStrictEqual(fromComplaint({ status: 'entered-in-error' }).suggestions, []);
     assert.deepStrictEqual(suggestFromSlices(resolveContext(fb, { asOf: '2026-12-07' }), loadSlices({ dir, forms }), { forms }).suggestions, [], 'nothing before activation or outside demo');
+    // S5.13c2: pathway recommendations: only after activation, only on an active condition, never a form; fever gives none
+    const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-pw-'));
+    try {
+      const sl = require('../../vendor/vcc/slice');
+      const ps = { ...slice, id: 'p.slice', relations: [{ id: 'dm2-signals-dm-pathway', relationType: 'signals', from: { kind: 'element', id: 'dm.type-2-diabetes' }, to: { kind: 'pathway', id: 'dm' }, rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' }] };
+      ps.nodes = [slice.nodes.find(n => n.id === 'dm.type-2-diabetes'), { kind: 'pathway', id: 'dm', version: '0.1.0', name: 'dm' }];
+      ps.concepts = slice.concepts.filter(c => c.element === 'dm.type-2-diabetes'); ps.requirements = []; ps.checksum = sl.sliceChecksum(ps);
+      fs.writeFileSync(path.join(pdir, 'p.slice.json'), JSON.stringify(ps));
+      const put = act => fs.writeFileSync(path.join(pdir, 'installed.json'), JSON.stringify({ format: INSTALLED, slices: [ps.id], ...(act ? { activated: ['dm2-signals-dm-pathway'] } : {}) }));
+      const dmCtx = resolveContext(read('fixtures/emr/pt-dm2-a.json'), { asOf: '2026-12-07' }), feverCtx = resolveContext(fb, { asOf: '2026-12-07' });
+      put(false);
+      assert.deepStrictEqual(suggestFromSlices(dmCtx, loadSlices({ dir: pdir, forms, demo: true }), { forms, demo: true }).pathways, [], 'not activated: nothing');
+      put(true);
+      const pl = loadSlices({ dir: pdir, forms, demo: true });
+      const dmR = suggestFromSlices(dmCtx, pl, { forms, demo: true });
+      assert.deepStrictEqual(dmR.pathways.map(x => [x.pathwayId, x.pathwayVersion, x.relationshipId, x.reviewState, x.demo, x.matched, x.missing]), [['dm', '0.1.0', 'dm2-signals-dm-pathway', 'draft', true, ['http://snomed.info/sct|44054006'], []]]);
+      assert.ok(dmR.pathways[0].text.startsWith('DEMO') && dmR.pathways[0].text.includes('pathway "dm"') && dmR.suggestions.length === 0, 'text says pathway; no form listed');
+      assert.deepStrictEqual(suggestFromSlices(feverCtx, pl, { forms, demo: true }).pathways, [], 'fever gives no pathway');
+      assert.deepStrictEqual(suggestFromSlices(dmCtx, loadSlices({ dir: pdir, forms }), { forms }).pathways, [], 'draft hidden outside demo');
+      const b = read('fixtures/emr/pt-dm2-a.json');
+      for (const e of b.entry) if (e.resource.resourceType === 'Condition') e.resource.clinicalStatus.coding[0].code = 'resolved';
+      assert.deepStrictEqual(suggestFromSlices(resolveContext(b, { asOf: '2026-12-07' }), pl, { forms, demo: true }).pathways, [], 'resolved condition: none');
+      assert.deepStrictEqual(suggestFromSlices(dmCtx, { ...pl, pathways: undefined }, { forms, demo: true }).pathways, [], 'older loaded result without pathways');
+    } finally { fs.rmSync(pdir, { recursive: true, force: true }); }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   console.log('src/slices/suggest.js selftest: ok (800 results the same as src/runtime/suggest.js)');
 }
