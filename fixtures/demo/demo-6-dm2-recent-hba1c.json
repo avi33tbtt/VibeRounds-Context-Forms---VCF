@@ -1,0 +1,98 @@
+{
+  "resourceType": "Bundle",
+  "id": "fx-demo-6-dm2-recent-hba1c",
+  "meta": {
+    "tag": [
+      {
+        "system": "urn:vcf:tag",
+        "code": "synthetic",
+        "display": "Synthetic test data, not a real patient"
+      }
+    ]
+  },
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "http://example.org/fhir/Patient/pt-demo-6-dm2-recent-hba1c",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "pt-demo-6-dm2-recent-hba1c",
+        "gender": "male",
+        "birthDate": "1955-02-28"
+      }
+    },
+    {
+      "fullUrl": "http://example.org/fhir/Condition/cond-demo-6-dm2-recent-hba1c",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "cond-demo-6-dm2-recent-hba1c",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "44054006",
+              "display": "Type 2 diabetes mellitus"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/pt-demo-6-dm2-recent-hba1c"
+        },
+        "onsetDateTime": "2019-05-01"
+      }
+    },
+    {
+      "fullUrl": "http://example.org/fhir/Observation/obs-demo-6-dm2-recent-hba1c-0",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "obs-demo-6-dm2-recent-hba1c-0",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "laboratory"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "4548-4",
+              "display": "Hemoglobin A1c/Hemoglobin.total in Blood"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/pt-demo-6-dm2-recent-hba1c"
+        },
+        "effectiveDateTime": "2026-11-21T09:00:00Z",
+        "valueQuantity": {
+          "value": 7.2,
+          "unit": "%",
+          "system": "http://unitsofmeasure.org",
+          "code": "%"
+        }
+      }
+    }
+  ]
+}

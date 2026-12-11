@@ -1,0 +1,98 @@
+{
+  "resourceType": "Bundle",
+  "id": "fx-demo-5-fever-recent-temperature",
+  "meta": {
+    "tag": [
+      {
+        "system": "urn:vcf:tag",
+        "code": "synthetic",
+        "display": "Synthetic test data, not a real patient"
+      }
+    ]
+  },
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "http://example.org/fhir/Patient/pt-demo-5-fever-recent-temperature",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "pt-demo-5-fever-recent-temperature",
+        "gender": "female",
+        "birthDate": "2001-07-07"
+      }
+    },
+    {
+      "fullUrl": "http://example.org/fhir/Condition/cond-demo-5-fever-recent-temperature",
+      "resource": {
+        "resourceType": "Condition",
+        "id": "cond-demo-5-fever-recent-temperature",
+        "clinicalStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-clinical",
+              "code": "active"
+            }
+          ]
+        },
+        "verificationStatus": {
+          "coding": [
+            {
+              "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status",
+              "code": "confirmed"
+            }
+          ]
+        },
+        "code": {
+          "coding": [
+            {
+              "system": "http://snomed.info/sct",
+              "code": "386661006",
+              "display": "Fever"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/pt-demo-5-fever-recent-temperature"
+        },
+        "onsetDateTime": "2026-12-09"
+      }
+    },
+    {
+      "fullUrl": "http://example.org/fhir/Observation/obs-demo-5-fever-recent-temperature-0",
+      "resource": {
+        "resourceType": "Observation",
+        "id": "obs-demo-5-fever-recent-temperature-0",
+        "status": "final",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+                "code": "vital-signs"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "coding": [
+            {
+              "system": "http://loinc.org",
+              "code": "8310-5",
+              "display": "Body temperature"
+            }
+          ]
+        },
+        "subject": {
+          "reference": "Patient/pt-demo-5-fever-recent-temperature"
+        },
+        "effectiveDateTime": "2026-12-10T08:30:00Z",
+        "valueQuantity": {
+          "value": 38.9,
+          "unit": "Cel",
+          "system": "http://unitsofmeasure.org",
+          "code": "Cel"
+        }
+      }
+    }
+  ]
+}
