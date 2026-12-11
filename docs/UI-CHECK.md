@@ -150,3 +150,14 @@ Start: `node src/server/app.js --demo --allow-admin --market <Marketplace folder
 | Date | By | Steps passed |
 | --- | --- | --- |
 | 2026-12-11 | Claude (scripted, headless Chromium, 1200 and 375 px) | 1 to 4; no sideways scroll, no outside request, no page errors |
+
+## Admin screen: pathway relations beside form relations (S5.13d)
+Scripted: `python3 scripts/ui-check-admin.py [out-dir]` (Python Playwright; starts its own server with a scratch slice and an empty Marketplace folder; screenshots go to out-dir). By hand: install a set with a pathway relation (for example `dm.pathway-relations`), open `/ui/admin.html`.
+1. Relations has two groups: Form relations, and Pathway relations with a line saying VCF only names the pathway.
+2. A pathway relation shows its pathway name and starts unticked.
+3. Tick it by keyboard (Space) and Save choices: after a reload it is still ticked; untick and save turns it off.
+4. At 375 px there is no sideways scroll; no page errors, no failed or outside request.
+
+| Date | By | Steps passed |
+| --- | --- | --- |
+| 2026-12-11 | Claude (scripted, headless Chromium, 1200 and 375 px) | 1 to 4 |

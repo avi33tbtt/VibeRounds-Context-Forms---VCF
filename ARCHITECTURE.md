@@ -46,7 +46,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
 - `ARCHITECTURE.md` (260 lines): VCF architecture (VibeRounds Context Forms)
-- `CHANGES.md` (41 lines): Changes
+- `CHANGES.md` (42 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
@@ -68,7 +68,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `REUSE-MAP.md` (162 lines): Reuse map (T-002)
 - `SDC-NOTES.md` (62 lines): SDC notes (T-011)
 - `TERMINOLOGY.md` (62 lines): Terminology (T-020)
-- `UI-CHECK.md` (152 lines): UI-CHECK: hand checks for the screens
+- `UI-CHECK.md` (163 lines): UI-CHECK: hand checks for the screens
 
 ### `docs/examples/`
 - `concept.json` (8 lines)
@@ -81,6 +81,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `concept.schema.json` (53 lines)
 - `form.schema.json` (108 lines)
 - `package.schema.json` (69 lines)
+- `pathway-recommendation.schema.json` (71 lines)
 - `relationship.schema.json` (195 lines)
 - `suggestion.schema.json` (108 lines)
 
@@ -208,7 +209,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
-- `admin.js` (71 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
+- `admin.js` (87 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
 - `source.js` (163 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
 - `suggest.js` (178 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
 
@@ -232,7 +233,7 @@ Limit: 1,000,000 byte request body. Demo content only suggests in `--demo` mode 
 - `fill.html` (21 lines): VCF fill page
 - `llm.html` (40 lines): VCF AI settings
 - `preview.html` (466 lines): VCF form preview
-- `admin.js` (84 lines): S5.10c: the admin screen over GET and PUT /admin/relations. S5.16d: browse and install over GET /admin/market and POST /admin/market/install. Text is set with textContent
+- `admin.js` (91 lines): S5.10c: the admin screen over GET and PUT /admin/relations. S5.16d: browse and install over GET /admin/market and POST /admin/market/install. Text is set with textContent
 - `builder.js` (151 lines): VCF form builder page (T-034). Plain browser JS; also require-able for tests.
 - `fill.js` (376 lines): VCF fill page (T-072d, decision F-037): plain browser JS, no libraries, no inline code.
 - `llm.js` (361 lines): VCF AI settings (T-100a). Plain browser JS; also require-able for tests.

@@ -3,7 +3,7 @@
 (() => {
   const $ = id => document.getElementById(id);
   const box = $('relations'), save = $('save'), status = $('vcf-status');
-  const WHY = { 'draft-hidden': 'draft, so hidden unless VCF runs in demo mode', 'no-form': 'no form fits it', 'several-forms': 'more than one form fits it', 'no-trigger-code': 'no code can trigger it', 'target-not-an-element': 'its target is not an element' };
+  const WHY = { 'draft-hidden': 'draft, so hidden unless VCF runs in demo mode', 'no-form': 'no form fits it', 'several-forms': 'more than one form fits it', 'no-trigger-code': 'no code can trigger it', 'target-not-an-element': 'its target is not an element', 'no-pathway-node': 'the pathway is not in the installed slice' };
   const market = $('market'), marketStatus = $('market-status');
   let dirty = false, slices = [];   // unsaved ticks; slice ids VCF lists now
   const say = text => { status.textContent = text; };
@@ -12,15 +12,22 @@
   function show(data) {
     dirty = false; slices = data.slices;
     box.replaceChildren(el('legend', 'Relations'));
-    for (const r of data.relations) {
-      const label = document.createElement('label');
-      const tick = document.createElement('input');
-      tick.type = 'checkbox'; tick.value = r.id; tick.checked = r.on;
-      tick.addEventListener('change', () => { dirty = true; say('Changes not saved.'); });
-      label.append(tick, ` ${r.rationale || r.id}`);
-      const notes = [r.id, r.reviewStatus === 'reviewed' ? 'reviewed' : `${r.reviewStatus}, not reviewed`];
-      if (r.notUsed) notes.push(`not suggested now: ${WHY[r.notUsed] || r.notUsed}`);
-      box.append(label, el('p', notes.join('; '), 'vcf-meta'));
+    const groups = [['form', 'Form relations', 'Each suggests a form.'], ['pathway', 'Pathway relations', 'Each recommends a pathway from the Marketplace. VCF only names it; it does not run it.']];
+    for (const [kind, title, help] of groups) {
+      const mine = data.relations.filter(r => (r.kind || 'form') === kind);
+      if (!mine.length) continue;
+      box.append(el('h3', title), el('p', help, 'vcf-meta'));
+      for (const r of mine) {
+        const label = document.createElement('label');
+        const tick = document.createElement('input');
+        tick.type = 'checkbox'; tick.value = r.id; tick.checked = r.on;
+        tick.addEventListener('change', () => { dirty = true; say('Changes not saved.'); });
+        label.append(tick, ` ${r.rationale || r.id}`);
+        const notes = [r.id, r.reviewStatus === 'reviewed' ? 'reviewed' : `${r.reviewStatus}, not reviewed`];
+        if (kind === 'pathway') notes.push(`pathway ${r.targetName || r.target}`);
+        if (r.notUsed) notes.push(`not suggested now: ${WHY[r.notUsed] || r.notUsed}`);
+        box.append(label, el('p', notes.join('; '), 'vcf-meta'));
+      }
     }
     box.hidden = save.hidden = !data.relations.length;
     const problems = data.problems.map(p => `${p.id} (${p.reason})`).join(', ');
