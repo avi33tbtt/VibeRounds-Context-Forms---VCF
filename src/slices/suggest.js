@@ -114,6 +114,21 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepStrictEqual(suggestFromSlices(ctx, loadSlices({ dir, forms }), { forms }).suggestions, []);
     assert.deepStrictEqual(suggestFromSlices(ctx, loaded, { forms: [], demo: true }).skipped.map(s => s.code), ['form-unavailable']);
     assert.strictEqual(suggestFromSlices({ status: 'insufficient-context', reason: 'x' }, loaded, { forms }).status, 'insufficient-context');
+    // S5.15: a fever COMPLAINT (no Condition) also gets the temperature form; a complaint recorded as absent or entered in error does not
+    const fb = read('fixtures/bundles/fever-no-temperature.json');
+    const own1 = suggestFromSlices(resolveContext(fb, { asOf: '2026-12-07' }), loaded, { forms, demo: true }).suggestions.map(x => x.formId);
+    const cond = fb.entry.find(e => e.resource.resourceType === 'Condition').resource;
+    const fromComplaint = extra => { const b = JSON.parse(JSON.stringify(fb)); b.entry = b.entry.filter(e => e.resource.resourceType !== 'Condition');
+      b.entry.push({ resource: { resourceType: 'Observation', id: 'cmp-fever', status: 'final', category: [{ coding: [{ system: 'urn:vibe-rounds:local:observation-category', code: 'complaint' }] }],
+        code: cond.code, subject: cond.subject, issued: '2026-12-05T08:00:00Z', valueBoolean: true, effectivePeriod: { start: '2026-12-04' }, ...extra } });
+      return suggestFromSlices(resolveContext(b, { asOf: '2026-12-07' }), loaded, { forms, demo: true }); };
+    assert.ok(own1.includes('body-temperature'), 'the condition gets the temperature form (control)');
+    const viaComplaint = fromComplaint({});
+    assert.deepStrictEqual(viaComplaint.suggestions.map(x => x.formId), own1, 'a fever complaint gets the same form');
+    assert.ok(viaComplaint.suggestions.every(x => x.demo && x.reviewState === 'draft'));
+    assert.deepStrictEqual(fromComplaint({ valueBoolean: false }).suggestions, []);
+    assert.deepStrictEqual(fromComplaint({ status: 'entered-in-error' }).suggestions, []);
+    assert.deepStrictEqual(suggestFromSlices(resolveContext(fb, { asOf: '2026-12-07' }), loadSlices({ dir, forms }), { forms }).suggestions, [], 'nothing before activation or outside demo');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   console.log('src/slices/suggest.js selftest: ok (800 results the same as src/runtime/suggest.js)');
 }

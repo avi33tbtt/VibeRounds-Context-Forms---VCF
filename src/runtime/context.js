@@ -7,7 +7,8 @@
 //   asOf: string | null,                                       // the date the caller says "now" is (used only for age); never read from the clock
 //   patient: { id, gender, birthDate, ageYears } | null,
 //   conditions: [{ id, status: 'ok' | 'insufficient-context', reason?, triggers: ['system|code'...], ignored: [{system, code}], onset }],   // ACTIVE conditions only, sorted by id
-//   triggers: ['system|code', ...],                            // sorted union of triggers of the conditions whose status is ok
+//   complaints: [{ id, status, reason?, triggers, ignored, onset }],   // S5.15: reported complaints (Observation, category complaint, valueBoolean true), never diagnoses
+//   triggers: ['system|code', ...],                            // sorted union of triggers of the conditions and complaints whose status is ok
 //   observations: { 'system|code': { value, unit, valueType, date, id, status, count, viaPanel? } },     // the LATEST usable observation per concept
 //   responses: [{ id, questionnaire, formId, formVersion, status, authored, completed }],               // QuestionnaireResponses, sorted by id
 //   excluded: [{ resource: 'Type/id', code, message }]         // everything read and deliberately not used, with the reason (explainability)
@@ -22,7 +23,7 @@
 //  - Only resources about the one patient are used; others are listed in `excluded`.
 // Self-test:  node src/runtime/context.js --selftest
 const S = require('../forms/schema');
-const { conditionTriggers } = require('../terminology/triggers');
+const { conditionTriggers, codingTriggers } = require('../terminology/triggers');
 
 const CLINICAL_SYSTEM = 'http://terminology.hl7.org/CodeSystem/condition-clinical';
 const VERIFICATION_SYSTEM = 'http://terminology.hl7.org/CodeSystem/condition-ver-status';
@@ -30,6 +31,7 @@ const ACTIVE = ['active', 'recurrence', 'relapse'];
 const NOT_CONFIRMED = ['unconfirmed', 'provisional', 'differential', 'refuted', 'entered-in-error'];
 const OBS_USABLE = ['final', 'amended', 'corrected', 'preliminary'];
 const QR_COMPLETED = ['completed', 'amended'];
+const COMPLAINT_CATEGORY = { system: 'urn:vibe-rounds:local:observation-category', code: 'complaint' };   // S5.15: how the EMR records a complaint (EMR docs/DECISIONS_S4_08a.md)
 const QUESTIONNAIRE_URL = /^urn:vcf:questionnaire:([a-z0-9][a-z0-9-]{0,63})(?:\|([1-9][0-9]*))?$/;
 
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -138,6 +140,21 @@ function newer(a, b) {                       // is candidate a later than b?
   return a.id > b.id;                         // equal or both undated: deterministic tie-break
 }
 
+// ---- Complaints (S5.15) ---------------------------------------------------------------------------------------------
+// A complaint is an Observation with the local category `complaint`, a SNOMED CT code and valueBoolean true. It is what the patient reports, never a diagnosis:
+// it is listed in `complaints`, not in `conditions`, and is not read as a measured observation. Its codes join `triggers`, so a relationship can fire on it.
+const isComplaint = r => isObj(r) && r.resourceType === 'Observation' && Array.isArray(r.category) &&
+  r.category.some(cc => isObj(cc) && Array.isArray(cc.coding) && cc.coding.some(k => isObj(k) && k.system === COMPLAINT_CATEGORY.system && k.code === COMPLAINT_CATEGORY.code));
+function resolveComplaint(r, ex) {
+  if (!OBS_USABLE.includes(r.status)) return void ex(r, 'complaint-status', `status is ${JSON.stringify(r.status)}; only ${OBS_USABLE.join(', ')} are used`);
+  if (r.valueBoolean !== true) return void ex(r, 'complaint-not-reported', 'the complaint is not recorded as present (valueBoolean is not true)');
+  const t = codingTriggers(r.code);                                    // SNOMED CT only; anything else is never a guess
+  const onset = isObj(r.effectivePeriod) && isStr(r.effectivePeriod.start) ? r.effectivePeriod.start : isStr(r.effectiveDateTime) ? r.effectiveDateTime : isStr(r.issued) ? r.issued : null;
+  const out = { id: String(r.id), status: t.status, triggers: t.triggers, ignored: t.ignored, onset };
+  if (t.status !== 'ok') out.reason = t.reason;
+  return out;
+}
+
 // ---- QuestionnaireResponses -----------------------------------------------------------------------------------------
 function resolveResponse(r, ex) {
   if (r.status === 'entered-in-error') return void ex(r, 'response-entered-in-error', 'status is entered-in-error');
@@ -153,7 +170,7 @@ function resolveResponse(r, ex) {
 function resolveContext(bundle, { asOf, patientId } = {}) {
   if (asOf !== undefined && toMs(asOf) === null) throw new TypeError('asOf must be a valid FHIR date or dateTime (or omitted)');
   if (patientId !== undefined && !(typeof patientId === 'string' && /^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$/.test(patientId))) throw new TypeError('patientId must be a FHIR id (or omitted)');
-  const ctx = { status: 'ok', asOf: asOf === undefined ? null : asOf, patient: null, conditions: [], triggers: [], observations: {}, responses: [], excluded: [] };
+  const ctx = { status: 'ok', asOf: asOf === undefined ? null : asOf, patient: null, conditions: [], complaints: [], triggers: [], observations: {}, responses: [], excluded: [] };
   const fail = reason => ({ ...ctx, status: 'insufficient-context', reason });
   if (!isObj(bundle) || bundle.resourceType !== 'Bundle') return fail('not a Bundle');
   if (!Array.isArray(bundle.entry)) return fail('Bundle has no entry list');
@@ -176,7 +193,7 @@ function resolveContext(bundle, { asOf, patientId } = {}) {
   }
   if (patientRes) ctx.patient = { id: patientRes.id, gender: isStr(patientRes.gender) ? patientRes.gender : null, birthDate: isStr(patientRes.birthDate) ? patientRes.birthDate : null, ageYears: ageYears(patientRes.birthDate, ctx.asOf) };
 
-  const candidates = [], conds = [], resps = [];
+  const candidates = [], conds = [], comps = [], resps = [];
   for (const r of resources) {
     if (!['Condition', 'Observation', 'QuestionnaireResponse'].includes(r.resourceType)) continue;
     if (!isStr(r.id) && typeof r.id !== 'number') { ex(r, 'no-id', 'resource has no id'); continue; }
@@ -184,12 +201,14 @@ function resolveContext(bundle, { asOf, patientId } = {}) {
     if (key === null) { ex(r, 'no-subject', 'no usable subject reference'); continue; }
     if (pid !== null && key !== pid) { ex(r, 'other-patient', `refers to patient "${key}", not "${pid}"`); continue; }
     if (r.resourceType === 'Condition') { const c = resolveCondition(r, ex); if (c) conds.push(c); }
+    else if (isComplaint(r)) { const c = resolveComplaint(r, ex); if (c) comps.push(c); }
     else if (r.resourceType === 'Observation') candidates.push(...resolveObservation(r, ex));
     else { const q = resolveResponse(r, ex); if (q) resps.push(q); }
   }
 
   ctx.conditions = conds.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  ctx.triggers = [...new Set(ctx.conditions.filter(c => c.status === 'ok').flatMap(c => c.triggers))].sort();
+  ctx.complaints = comps.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  ctx.triggers = [...new Set([...ctx.conditions, ...ctx.complaints].filter(c => c.status === 'ok').flatMap(c => c.triggers))].sort();
   ctx.responses = resps.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const best = new Map(), count = new Map();
   for (const cand of candidates) for (const id of cand.ids) {
@@ -238,7 +257,7 @@ function selftest() {
   // exact content for one fixture, so the output shape is pinned
   assert.deepStrictEqual(byName['fever-recent-temperature'], {
     status: 'ok', asOf: '2026-12-07', patient: { id: 'pt-fever-b', gender: 'female', birthDate: '1994-09-02', ageYears: 32 },
-    conditions: [{ id: 'cond-fever-b', status: 'ok', triggers: [`${SN}|386661006`], ignored: [], onset: '2026-12-06' }], triggers: [`${SN}|386661006`],
+    conditions: [{ id: 'cond-fever-b', status: 'ok', triggers: [`${SN}|386661006`], ignored: [], onset: '2026-12-06' }], complaints: [], triggers: [`${SN}|386661006`],
     observations: { [`${LN}|8310-5`]: { value: 38.6, unit: 'Cel', valueType: 'quantity', date: '2026-12-06T14:30:00Z', id: 'obs-temp-b', status: 'final', count: 1 } },
     responses: [], excluded: []
   });
@@ -366,6 +385,27 @@ function selftest() {
   assert.strictEqual(toMs('2026-02-30'), null); assert.strictEqual(toMs('2024-02-29'), Date.UTC(2024, 1, 29)); assert.strictEqual(toMs('2026-12-06T14:30:00'), null);
   assert.strictEqual(ageYears('1990-12-07', '2026-12-07'), 36); assert.strictEqual(ageYears('1990-12-08', '2026-12-07'), 35); assert.strictEqual(ageYears('2030-01-01', '2026-12-07'), null); assert.strictEqual(ageYears('x', '2026-12-07'), null); assert.strictEqual(ageYears('1990-01-01', null), null);
   assert.strictEqual(ageYears('2024-02-29', '2025-02-28'), 0, 'leap-day birthday: not yet 1 on Feb 28');
+
+  // S5.15 complaints: an Observation with category complaint and valueBoolean true triggers like a condition but is listed apart and is never a diagnosis or a measurement
+  const CAT = [{ coding: [{ system: 'urn:vibe-rounds:local:observation-category', code: 'complaint' }] }];
+  const noCond = () => { const b = base(); b.entry = b.entry.filter(e => e.resource.resourceType !== 'Condition'); return b; };
+  const complaint = (id, extra = {}) => ({ resourceType: 'Observation', id, status: 'final', category: CAT, code: { coding: [{ system: SN, code: '386661006', display: 'Fever' }] },
+    subject: { reference: 'Patient/pt-fever-a' }, issued: '2026-12-05T08:00:00Z', valueBoolean: true, effectivePeriod: { start: '2026-12-04' }, ...extra });
+  let cc = resolveContext(add(noCond(), complaint('cmp-1')), { asOf: ASOF });
+  assert.deepStrictEqual(cc.triggers, [`${SN}|386661006`]); assert.deepStrictEqual(cc.conditions, []); assert.deepStrictEqual(cc.observations, {}); assert.deepStrictEqual(cc.excluded, []);
+  assert.deepStrictEqual(cc.complaints, [{ id: 'cmp-1', status: 'ok', triggers: [`${SN}|386661006`], ignored: [], onset: '2026-12-04' }]);
+  cc = resolveContext(add(noCond(), complaint('cmp-2', { effectivePeriod: undefined, effectiveDateTime: '2026-12-06' })), { asOf: ASOF });
+  assert.strictEqual(cc.complaints[0].onset, '2026-12-06', 'no onset period: the date reported');
+  for (const [name, extra, code] of [['entered in error', { status: 'entered-in-error' }, 'complaint-status'], ['not present', { valueBoolean: false }, 'complaint-not-reported'], ['no value', { valueBoolean: undefined }, 'complaint-not-reported']]) {
+    const r = resolveContext(add(noCond(), complaint('cmp-x', extra)), { asOf: ASOF });
+    assert.deepStrictEqual(r.triggers, [], name); assert.deepStrictEqual(r.complaints, [], name); assert.deepStrictEqual(r.excluded.map(e => e.code), [code], name);
+  }
+  const noSnomed = resolveContext(add(noCond(), complaint('cmp-3', { code: { coding: [{ system: 'http://hl7.org/fhir/sid/icd-10', code: 'R50.9' }] } })), { asOf: ASOF });
+  assert.deepStrictEqual(noSnomed.triggers, []); assert.strictEqual(noSnomed.complaints[0].status, 'insufficient-context', 'no SNOMED code, no guess');
+  const condAndComplaint = resolveContext(add(base(), complaint('cmp-4')), { asOf: ASOF });
+  assert.deepStrictEqual(condAndComplaint.triggers, [`${SN}|386661006`], 'a condition and a complaint with one code give one trigger');
+  const plain = add(noCond(), complaint('cmp-5', { category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'vital-signs' }] }] }));
+  assert.deepStrictEqual(resolveContext(plain, { asOf: ASOF }).triggers, [], 'an ordinary Observation never triggers');
 
   console.log('context selftest: ok');
 }

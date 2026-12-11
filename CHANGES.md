@@ -1,6 +1,7 @@
 # Changes
 
 ## Unreleased
+- S5.15 (2026-12-11): a complaint also triggers suggestions. `resolveContext` reads an Observation with the local category `complaint` (the EMR's S4.08a shape), status final, amended, corrected or preliminary, valueBoolean true and a SNOMED CT code; it is listed in the new `context.complaints`, its codes join `triggers`, and it is never a condition or a measured observation (absent, entered in error or non-SNOMED: no trigger). A fever complaint with no Condition gets the temperature form once the relation is activated.
 - S5.16b (2026-12-10): admin routes `GET /admin/market` and `POST /admin/market/install` (only with `--allow-admin`, loopback). New flags `--market DIR` (a local Marketplace folder; no network) and `--installed DIR` (default `<root>/market-installed`, ignored by git). An altered, unlisted or out-of-folder file is refused (422 or 404) and the installed record is unchanged. Installing does not activate (S5.16c).
 - S5.11 (2026-12-10): nothing is suggested until an admin activates it. `installed.json` has `activated` (relation ids) in place of the S5.10 `off` list; no list means nothing is suggested, left-out reason `not-activated`. `PUT /admin/relations` takes `{ activated: [...] }`; the admin screen ticks are activations. The shipped demo `slices/installed.json` activates nothing.
 - S5.09d4b4a/b (2026-12-10): server, `/health`, CDS Hooks and `/relationships` read installed slices only (no fallback to `relationships/`); server, CDS Hooks and UI selftests use temp slice folders.
