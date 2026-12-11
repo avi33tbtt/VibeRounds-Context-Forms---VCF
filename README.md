@@ -14,13 +14,13 @@ VCF v1 is read-only toward the EMR: it returns suggestions and files, it never w
 
 ## Status
 
-See [`PLAN.md`](PLAN.md), the tracker. The build is feature-complete for the demo (Phases 1 to 9; Phase 10 is built, waiting for the owner's real-key run). Remaining: release (T-111). What does not work or is not checked: [`docs/KNOWN-LIMITS.md`](docs/KNOWN-LIMITS.md).
+See [`PLAN.md`](PLAN.md), the tracker. The build is feature-complete for the demo (Phase 10, AI assistance, is built and waits for the owner's real-key run). Suggestions come only from relations an admin has activated from installed Marketplace slices (forms and pathways; nothing is suggested until then). Remaining: the first released forms package (T-111, blocked on the owner's clinical review, S5.02) and the `v0.1.0-demo` tag. What does not work or is not checked: [`docs/KNOWN-LIMITS.md`](docs/KNOWN-LIMITS.md).
 
 ## Run
 
 ```
-npm test     # runs every module's --selftest (34 modules)
-npm start    # read-only API server; see docs/API.md for flags (--demo, --allow-authoring)
+npm test     # runs every module's --selftest (38 modules, about a few seconds, no dependencies)
+npm start    # read-only API server; see docs/API.md for flags (--demo, --allow-authoring, --allow-admin, --market DIR)
 ```
 
 Requires Node >= 18. No dependencies.

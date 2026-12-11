@@ -1,6 +1,6 @@
 # Known limits
 
-> **PROTOTYPE. Synthetic data only. Not for clinical use.** Written 2026-12-09 (T-110). The list is collected from `PLAN.md`, `DECISIONS.md` and the task log; each line points to where it was recorded. It is not a complete audit.
+> **PROTOTYPE. Synthetic data only. Not for clinical use.** Written 2026-12-09 (T-110); refreshed 2026-12-11 (S8.15c). The list is collected from `PLAN.md`, `DECISIONS.md` and the task log; each line points to where it was recorded. It is not a complete audit.
 
 ## Content
 - **Demo terminology only.** Concept lookup runs over small demo subsets of SNOMED CT, LOINC and RxNorm. The codes behind the displayed names are written from memory and are **not verified** against a release (T-020 caveat). No licensed release is loaded. See `docs/TERMINOLOGY.md` and `NOTICE.md`.
@@ -36,9 +36,14 @@
 - CDS Hooks cards and the Fill page still show forms only; a pathway makes no card. Showing pathways in the chart is S5.14, in the admin screen S5.13d.
 - Case and Cohort analytics are not recommended (the relation format cannot say it yet: S5.12c, S5.12d).
 
+## Security (programme review `docs/SECURITY_REVIEW_S8_14.md` in the EMR repo, finding 6)
+- Admin and authoring routes have **no sign-in**. With `--allow-admin` (loopback only) any program on the machine can change which relations drive suggestions. It is off by default; the stack turns it on only with `STACK_VCF_ADMIN=true`. Keep it off except when you are administering.
+- The server has a Host header check but no HTTPS of its own and no sign-in on `/suggest`; the EMR calls it on the same machine.
+- The AI key lives in the browser, in plain page storage.
+
 ## Review rules
 - Form review is in VCF (the author cannot be the reviewer, case-insensitive). Relationship review is not in VCF any more (D-11); the Marketplace owns it.
 
 ## Tests
-- `npm test` runs every module's selftest (34 modules). The UI checks drive a small fake DOM against the real server; the real-browser steps are in `docs/UI-CHECK.md` and are done by hand.
+- `npm test` runs every module's selftest (38 modules, passed 38/38 on 2026-12-11). The UI checks drive a small fake DOM against the real server; the real-browser steps are in `docs/UI-CHECK.md` and are done by hand.
 - T-110 found and fixed one flaky test: the stale-answer check in `src/ui/ui-check.js` used a 200 ms timer to order two answers and failed about one run in three. It now holds the first answer until the second has been drawn.
