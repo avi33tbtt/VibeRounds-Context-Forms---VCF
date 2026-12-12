@@ -1,8 +1,8 @@
 // VENDORED FILE. DO NOT EDIT BY HAND.
 // Source repo: https://github.com/avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR
 // Source path: src/connectome/slice.js
-// Source commit: 67d58f823d0b24de206bcee5548952aaa0f9332b
-// Source sha256: 16a6f9249473b4ec8b35793de14fc098ffd493bd6cc2883b34ab2ba9082d3224
+// Source commit: ea6cca2a9c7504062e1285ebeb50fb17d1945b08
+// Source sha256: 9c9d4c5ea1a479babfc077dcde99d2db43a7fe9ea59d00e259b8e5b0dc0b3d36
 // Its own --selftest needs VCC fixtures and is not run here. Prototype, synthetic data only. See vendor/PROVENANCE.json.
 // ---- end of vendored header ----
 'use strict';
@@ -22,10 +22,10 @@ const { checkWhen } = require('./when');
 const FORMAT = 'connectome-slice/1';
 const STATUSES = ['draft', 'released'];
 const PACKAGE_TYPES = ['pathway', 'analytics-package', 'disease-module', 'profile', 'form', 'rule'];
-const KINDS = ['element', 'group', 'pathway', 'form', 'rule', 'analytics-spec', 'fhir-path'];
+const KINDS = ['element', 'group', 'pathway', 'form', 'rule', 'analytics-spec', 'module', 'fhir-path'];
 const RELATION_TYPES = {
   requires:   { from: ['element', 'pathway', 'rule', 'analytics-spec'], to: ['element'] },
-  signals:    { from: ['element', 'group'], to: ['pathway', 'element', 'analytics-spec'] },   // S5.12c2a: an element may signal a Case analytic (Market S5.12c1)
+  signals:    { from: ['element', 'group'], to: ['pathway', 'element', 'analytics-spec', 'module'] },   // S5.12c2a: an element may signal a Case analytic (Market S5.12c1); S5.12d2: or a Cohort disease module (Market S5.12d1)
   memberOf:   { from: ['element'], to: ['group'] },
   measuredBy: { from: ['element'], to: ['form', 'fhir-path'] },
   involves:   { from: ['pathway'], to: ['pathway'] }
@@ -236,6 +236,17 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.ok(ok(x).some(e => /to\.kind/.test(e)), 'a signal to a form is still refused');
     x.relations[x.relations.length - 1] = { ...x.relations[0], id: 'fever-memberof-spec', relationType: 'memberOf', to: { kind: 'analytics-spec', id: 'dm.hba1c-recency' } }; seal(x);
     assert.ok(ok(x).some(e => /to\.kind/.test(e)), 'only signals may end at an analytics-spec'); }
+
+  // S5.12d2: a signal may end at a module node (a Cohort disease module); only signals, and a module never starts a relation; same rule as Market S5.12d1
+  { const x = load(); x.nodes.push({ kind: 'module', id: 'dm2', version: '0.1.0', name: 'Type 2 diabetes' });
+    x.relations.push({ ...x.relations[0], id: 'fever-signals-dm2-module', relationType: 'signals', to: { kind: 'module', id: 'dm2' } }); seal(x);
+    assert.deepStrictEqual(ok(x), [], 'a signal to a module is valid');
+    x.relations[x.relations.length - 1] = { ...x.relations[0], id: 'fever-memberof-module', relationType: 'memberOf', to: { kind: 'module', id: 'dm2' } }; seal(x);
+    assert.ok(ok(x).some(e => /to\.kind/.test(e)), 'only signals may end at a module');
+    x.relations[x.relations.length - 1] = { ...x.relations[0], id: 'fever-requires-module', relationType: 'requires', to: { kind: 'module', id: 'dm2' } }; seal(x);
+    assert.ok(ok(x).some(e => /to\.kind/.test(e)), 'requires may not end at a module');
+    x.relations[x.relations.length - 1] = { ...x.relations[0], id: 'module-signals-fever', relationType: 'signals', from: { kind: 'module', id: 'dm2' }, to: x.relations[0].from }; seal(x);
+    assert.ok(ok(x).some(e => /from\.kind/.test(e)), 'a module never starts a relation'); }
 
   // each broken slice is refused with the path of the fault
   const cases = [

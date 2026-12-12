@@ -46,7 +46,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
 - `ARCHITECTURE.md` (274 lines): VCF architecture (VibeRounds Context Forms)
-- `CHANGES.md` (45 lines): Changes
+- `CHANGES.md` (46 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
@@ -190,7 +190,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `add-slice.js` (310 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
 - `install.js` (113 lines): S5.16a: what the Marketplace offers VCF, and installing one item. PROTOTYPE. Synthetic data only.
 - `real-market-check.js` (56 lines): S5.12b3: installs the REAL Marketplace relation set core.fever-relations (not a made-up one) and checks the slice VCF reads. PROTOTYPE. Synthetic data only.
-- `to-slice.js` (159 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
+- `to-slice.js` (183 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
 
 ### `src/relationships/`
 - `.gitkeep` (0 lines)
@@ -266,7 +266,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `vendor/vcc/`
 - `matcher.js` (269 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 - `reader.js` (282 lines): VENDORED FILE. DO NOT EDIT BY HAND.
-- `slice.js` (299 lines): VENDORED FILE. DO NOT EDIT BY HAND.
+- `slice.js` (310 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 - `when.js` (165 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 
 <!-- FILEMAP:END -->

@@ -1,19 +1,20 @@
 'use strict';
 // S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
 // that src/slices/source.js can read. PROTOTYPE. Synthetic data only. Pure: no files, no network, no clock.
-//   relationSetToSlice(set, elements, pathways = {}, specs = {}) -> { slice, leftOut: [{ id, reason }] }
+//   relationSetToSlice(set, elements, pathways = {}, specs = {}, modules = {}) -> { slice, leftOut: [{ id, reason }] }
 //     set       the relation set, as installed (checksum already verified by src/market/install.js)
 //     elements  { "<element id>": <vibe-encyclopedia-element/1 document> } for every element the kept relations name; the codes
 //               come ONLY from each element's anchor.codes (a relation set holds no codes, and none are invented here)
 //     pathways  (S5.13a) { "<pathway id>": { version, name } } for the pathways a kept relation points at (from the Marketplace index.json entry); a
 //               pathway only ever ends a `signals` relation from an element, and a slice node holds no codes for it
 //     specs     (S5.12c2c) { "<analytics-spec id>": { version, name } } for the Case analytics a kept `signals` relation points at; like a pathway, a slice node holds no codes for it
+//     modules   (S5.12d3) { "<disease-module id>": { version, name } } for the Cohort disease modules a kept `signals` relation points at; like a spec, a slice node holds no codes for it
 //     slice     sealed with its checksum, id "<set id>.slice", status draft unless the set says reviewed or published
 //     leftOut   relations not kept, never silently: "end-not-element" (an end that is not an element or a given pathway, for example measuredBy a form:
-//               the form is found by concept code, and a form has no version to put in a slice node), "pathway-not-given" (a pathway end with no `pathways` entry), "spec-not-given" (an analytics-spec end with no `specs` entry)
+//               the form is found by concept code, and a form has no version to put in a slice node), "pathway-not-given" (a pathway end with no `pathways` entry), "spec-not-given" (an analytics-spec end with no `specs` entry), "module-not-given" (a module end with no `modules` entry)
 // Relations are kept exactly as written (nothing reworded, no review state changed). A relation the slice format would refuse
 // makes the whole conversion fail with the validator's messages, so nothing half-converted is returned.
-// Throws MarketError: bad-set, no-element, bad-element, bad-pathway, bad-spec, bad-slice.
+// Throws MarketError: bad-set, no-element, bad-element, bad-pathway, bad-spec, bad-module, bad-slice.
 // Self-test:  node src/market/to-slice.js --selftest
 const { MarketError } = require('./install');
 const { validateSlice, sliceChecksum } = require('../../vendor/vcc/slice');
@@ -23,11 +24,12 @@ const ELEMENT_FORMAT = 'vibe-encyclopedia-element/1';
 const fail = (code, message) => { throw new MarketError(code, message); };
 const isObj = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-function relationSetToSlice(set, elements, pathways = {}, specs = {}) {
+function relationSetToSlice(set, elements, pathways = {}, specs = {}, modules = {}) {
   if (!isObj(set) || set.format !== SET_FORMAT || typeof set.id !== 'string' || !Array.isArray(set.relations) || !set.relations.length) fail('bad-set', 'not a Marketplace relation set');
   if (!isObj(elements)) fail('bad-element', 'elements must be an object keyed by element id');
   if (!isObj(pathways)) fail('bad-pathway', 'pathways must be an object keyed by pathway id');
   if (!isObj(specs)) fail('bad-spec', 'specs must be an object keyed by analytics-spec id');
+  if (!isObj(modules)) fail('bad-module', 'modules must be an object keyed by disease-module id');
   const leftOut = [], kept = [];
   for (const r of set.relations) {
     if (!isObj(r) || !isObj(r.from) || !isObj(r.to)) fail('bad-set', 'a relation in the set has no from and to');
@@ -36,6 +38,8 @@ function relationSetToSlice(set, elements, pathways = {}, specs = {}) {
       if (isObj(pathways[r.to.id])) kept.push(JSON.parse(JSON.stringify(r))); else leftOut.push({ id: r.id, reason: 'pathway-not-given' });
     } else if (r.from.kind === 'element' && r.to.kind === 'analytics-spec' && r.relationType === 'signals') {
       if (isObj(specs[r.to.id])) kept.push(JSON.parse(JSON.stringify(r))); else leftOut.push({ id: r.id, reason: 'spec-not-given' });
+    } else if (r.from.kind === 'element' && r.to.kind === 'module' && r.relationType === 'signals') {
+      if (isObj(modules[r.to.id])) kept.push(JSON.parse(JSON.stringify(r))); else leftOut.push({ id: r.id, reason: 'module-not-given' });
     } else leftOut.push({ id: r.id, reason: 'end-not-element' });
   }
   const ends = kept.flatMap(r => [r.from, r.to]);
@@ -50,6 +54,11 @@ function relationSetToSlice(set, elements, pathways = {}, specs = {}) {
     const sp = specs[id];
     if (typeof sp.version !== 'string' || typeof sp.name !== 'string' || !sp.name) fail('bad-spec', `analytics-spec ${id} needs a version and a name`);
     nodes.push({ kind: 'analytics-spec', id, version: sp.version, name: sp.name });
+  }
+  for (const id of [...new Set(ends.filter(e => e.kind === 'module').map(e => e.id))].sort()) {
+    const mo = modules[id];
+    if (typeof mo.version !== 'string' || typeof mo.name !== 'string' || !mo.name) fail('bad-module', `module ${id} needs a version and a name`);
+    nodes.push({ kind: 'module', id, version: mo.version, name: mo.name });
   }
   for (const id of ids) {
     const el = elements[id];
@@ -149,6 +158,21 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.throws(() => relationSetToSlice(spSet, dmEls, {}, { 'dm.hba1c-recency': { version: '0.1.0' } }), { code: 'bad-spec' });
     assert.throws(() => relationSetToSlice(spSet, dmEls, {}, []), { code: 'bad-spec' });
     assert.throws(() => relationSetToSlice({ ...spSet, relations: [{ ...spRel, relationType: 'requires' }] }, dmEls, {}, { 'dm.hba1c-recency': { version: '0.1.0', name: 'x' } }), { code: 'bad-slice' }, 'only signals may end at an analytics-spec');
+    // S5.12d3: an element to module signal is kept when the module is given; the module is a node with no codes
+    const moRel = { ...dmRel, id: 'type-2-diabetes-signals-dm2-module', to: { kind: 'module', id: 'dm2' } };
+    const moSet = { ...dmSet, id: 'dm.module-relations', relations: [moRel] };
+    const mox = relationSetToSlice(moSet, dmEls, {}, {}, { dm2: { version: '0.1.0', name: 'Type 2 diabetes' } });
+    assert.deepStrictEqual(mox.leftOut, []);
+    assert.deepStrictEqual(mox.slice.nodes.map(n => [n.kind, n.id, n.name]), [['module', 'dm2', 'Type 2 diabetes'], ['element', 'dm.type-2-diabetes', 'Type 2 diabetes']]);
+    assert.deepStrictEqual(mox.slice.relations, [moRel]); assert.deepStrictEqual(mox.slice.concepts.map(c => c.element), ['dm.type-2-diabetes']);
+    assert.ok(validateSlice(mox.slice).ok);
+    assert.throws(() => relationSetToSlice(moSet, dmEls), { code: 'bad-slice' }, 'a set whose only relation is left out has nothing to convert');
+    assert.deepStrictEqual(relationSetToSlice({ ...moSet, relations: [moRel, sig] }, { ...dmEls, ...elements }).leftOut, [{ id: moRel.id, reason: 'module-not-given' }]);
+    const three = relationSetToSlice({ ...dmSet, relations: [dmRel, spRel, moRel] }, dmEls, { dm: { version: '0.1.0', name: 'Diabetes pathway' } }, { 'dm.hba1c-recency': { version: '0.1.0', name: 'HbA1c recency' } }, { dm2: { version: '0.1.0', name: 'Type 2 diabetes' } });
+    assert.deepStrictEqual(three.slice.nodes.map(n => n.kind), ['pathway', 'analytics-spec', 'module', 'element'], 'a pathway, a spec and a module in one slice');
+    assert.throws(() => relationSetToSlice(moSet, dmEls, {}, {}, { dm2: { version: '0.1.0' } }), { code: 'bad-module' });
+    assert.throws(() => relationSetToSlice(moSet, dmEls, {}, {}, []), { code: 'bad-module' });
+    assert.throws(() => relationSetToSlice({ ...moSet, relations: [{ ...moRel, relationType: 'requires' }] }, dmEls, {}, {}, { dm2: { version: '0.1.0', name: 'x' } }), { code: 'bad-slice' }, 'only signals may end at a module');
     // an element with no code still converts; the reader then says why it cannot trigger
     const bare = { ...elements, 'core.fever': { ...elements['core.fever'], anchor: { codes: [] } } };
     assert.deepStrictEqual(relationSetToSlice(set, bare).slice.concepts.map(c => c.element), ['core.body-temperature']);
