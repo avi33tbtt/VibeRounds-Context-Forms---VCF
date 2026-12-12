@@ -1,0 +1,103 @@
+{
+  "format": "vcf/form/1",
+  "id": "blood-pressure",
+  "version": 1,
+  "status": "released",
+  "title": "Blood pressure",
+  "contextConcepts": [
+    "http://loinc.org|85354-9",
+    "http://loinc.org|8480-6",
+    "http://loinc.org|8462-4"
+  ],
+  "questionnaire": {
+    "resourceType": "Questionnaire",
+    "meta": {
+      "profile": [
+        "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-extr-obsn"
+      ]
+    },
+    "url": "urn:vcf:questionnaire:blood-pressure",
+    "version": "1",
+    "name": "blood-pressure",
+    "title": "Blood pressure",
+    "status": "active",
+    "item": [
+      {
+        "linkId": "blood-pressure",
+        "text": "Blood pressure",
+        "type": "group",
+        "item": [
+          {
+            "linkId": "systolic",
+            "text": "Systolic blood pressure",
+            "type": "integer",
+            "required": true,
+            "extension": [
+              {
+                "url": "urn:vcf:extension:item-kind",
+                "valueCode": "measurement"
+              },
+              {
+                "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-unit",
+                "valueCoding": {
+                  "system": "http://unitsofmeasure.org",
+                  "code": "mm[Hg]",
+                  "display": "mm[Hg]"
+                }
+              },
+              {
+                "url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-observationExtract",
+                "valueBoolean": true
+              }
+            ],
+            "code": [
+              {
+                "system": "http://loinc.org",
+                "code": "8480-6",
+                "display": "Systolic blood pressure"
+              }
+            ]
+          },
+          {
+            "linkId": "diastolic",
+            "text": "Diastolic blood pressure",
+            "type": "integer",
+            "required": true,
+            "extension": [
+              {
+                "url": "urn:vcf:extension:item-kind",
+                "valueCode": "measurement"
+              },
+              {
+                "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-unit",
+                "valueCoding": {
+                  "system": "http://unitsofmeasure.org",
+                  "code": "mm[Hg]",
+                  "display": "mm[Hg]"
+                }
+              },
+              {
+                "url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-observationExtract",
+                "valueBoolean": true
+              }
+            ],
+            "code": [
+              {
+                "system": "http://loinc.org",
+                "code": "8462-4",
+                "display": "Diastolic blood pressure"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "origin": "human",
+  "provenance": {
+    "source": "VCF starter form (draft, synthetic, concept codes unverified)"
+  },
+  "createdBy": "vcf-starter-forms",
+  "checksum": "sha256:de901deae1cd2c2ce11d5237e1fb26d16559cdd05ee0648cecf1267a80ec86d0",
+  "reviewedBy": "avinash"
+}

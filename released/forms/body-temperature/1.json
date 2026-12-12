@@ -1,0 +1,63 @@
+{
+  "format": "vcf/form/1",
+  "id": "body-temperature",
+  "version": 1,
+  "status": "released",
+  "title": "Body temperature",
+  "contextConcepts": [
+    "http://loinc.org|8310-5"
+  ],
+  "questionnaire": {
+    "resourceType": "Questionnaire",
+    "meta": {
+      "profile": [
+        "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-extr-obsn"
+      ]
+    },
+    "url": "urn:vcf:questionnaire:body-temperature",
+    "version": "1",
+    "name": "body-temperature",
+    "title": "Body temperature",
+    "status": "active",
+    "item": [
+      {
+        "linkId": "body-temperature",
+        "text": "Body temperature",
+        "type": "decimal",
+        "required": true,
+        "extension": [
+          {
+            "url": "urn:vcf:extension:item-kind",
+            "valueCode": "measurement"
+          },
+          {
+            "url": "http://hl7.org/fhir/StructureDefinition/questionnaire-unit",
+            "valueCoding": {
+              "system": "http://unitsofmeasure.org",
+              "code": "Cel",
+              "display": "Cel"
+            }
+          },
+          {
+            "url": "http://hl7.org/fhir/uv/sdc/StructureDefinition/sdc-questionnaire-observationExtract",
+            "valueBoolean": true
+          }
+        ],
+        "code": [
+          {
+            "system": "http://loinc.org",
+            "code": "8310-5",
+            "display": "Body temperature"
+          }
+        ]
+      }
+    ]
+  },
+  "origin": "human",
+  "provenance": {
+    "source": "VCF starter form (draft, synthetic, concept codes unverified)"
+  },
+  "createdBy": "vcf-starter-forms",
+  "checksum": "sha256:a203793141d2e25a7dd7d45126d4c2dc6cd74a829f19d4811ef9a5983b8b1894",
+  "reviewedBy": "avinash"
+}
