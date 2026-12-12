@@ -166,3 +166,12 @@ Scripted: `python3 scripts/ui-check-admin.py [out-dir]` (Python Playwright; star
 1. Open `/ui/admin.html`: the switch "Let draft relations suggest (demo mode)" is unticked, no DEMO banner, status says demo mode is off.
 2. Tick it: the banner "DEMO mode is ON" appears, status says on; draft relations in the list no longer say "hidden unless VCF runs in demo mode". Untick: banner gone.
 3. With it ON, a draft relation that is activated gives a suggestion labelled DEMO on the fill page; with it OFF it gives none. A reviewed relation suggests in both states.
+
+## S12.08d disease packs (admin page, `--allow-admin`)
+Automatic: `python3 scripts/ui-check-admin-packs.py [out-dir]` (Playwright; 1200 and 375 wide; 24 checks, screenshots in the out-dir). By hand, with a Marketplace folder that has a pack (`--market DIR`):
+1. Open `/ui/admin.html`. Under "Disease packs" an empty list says to install one from the Marketplace list.
+2. In the Marketplace list, press "Install" beside the pack. The pack appears under "Disease packs" with its name, version, review state (a draft says "draft, not reviewed") and "not active". Any part VCF cannot install (forms, Case or Cohort parts) is named under "Not installed here", with the reason. Nothing is ticked in Relations.
+3. Press "Activate". The text says how many of its relations can suggest now and how many are hidden. With demo mode OFF a draft pack shows all of them hidden; switch demo ON and they speak. Its relations are ticked in the Relations list.
+4. Press "Deactivate". The pack is "not active" and only the relations it turned on are unticked; one you ticked yourself before stays ticked.
+5. Tick a relation without saving, then press Activate: a message asks you to save first and nothing changes.
+6. Narrow the window to about 375 wide: no sideways scroll, buttons reachable by keyboard.
