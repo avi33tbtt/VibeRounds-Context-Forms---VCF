@@ -12,7 +12,7 @@
   function show(data) {
     dirty = false; slices = data.slices;
     box.replaceChildren(el('legend', 'Relations'));
-    const groups = [['form', 'Form relations', 'Each suggests a form.'], ['pathway', 'Pathway relations', 'Each recommends a pathway from the Marketplace. VCF only names it; it does not run it.']];
+    const groups = [['form', 'Form relations', 'Each suggests a form.'], ['pathway', 'Pathway relations', 'Each recommends a pathway from the Marketplace. VCF only names it; it does not run it.'], ['analytics-spec', 'Case analytic relations', 'Each recommends a Case analytic from the Marketplace. VCF only names it; it does not run it.']];
     for (const [kind, title, help] of groups) {
       const mine = data.relations.filter(r => (r.kind || 'form') === kind);
       if (!mine.length) continue;
@@ -25,6 +25,7 @@
         label.append(tick, ` ${r.rationale || r.id}`);
         const notes = [r.id, r.reviewStatus === 'reviewed' ? 'reviewed' : `${r.reviewStatus}, not reviewed`];
         if (kind === 'pathway') notes.push(`pathway ${r.targetName || r.target}`);
+        if (kind === 'analytics-spec') notes.push(`analytics-spec ${r.targetName || r.target}`);
         if (r.notUsed) notes.push(`not suggested now: ${WHY[r.notUsed] || r.notUsed}`);
         box.append(label, el('p', notes.join('; '), 'vcf-meta'));
       }
