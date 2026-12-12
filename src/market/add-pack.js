@@ -47,7 +47,18 @@ function installPack({ marketDir, dir, slicesDir }, pick = {}, { at } = {}) {
   return M.install({ marketDir, dir }, pick, { at, extra: { relations: relations.map(r => r.id), skipped } });
 }
 
-module.exports = { installPack };
+// S12.15a: what a pack holds, read from its checksum-verified manifest, so the admin page can show it before anyone installs. Reads only; installs nothing.
+//   describePack(marketDir, item) -> { dependsOn: [text], parts: [{ list, count, here }] }  (`here` = VCF installs this list), or null when the manifest cannot be read (the listing still works)
+function describePack(marketDir, item) {
+  try {
+    const pack = parseManifest(M.verifiedBytes(marketDir, item), item);
+    const dep = Array.isArray(pack.dependsOn) ? pack.dependsOn.map(d => (d && typeof d === 'object' ? `${d.id} ${d.version || ''}`.trim() : String(d))) : [];
+    const parts = Object.keys(pack.parts).filter(l => Array.isArray(pack.parts[l]) && pack.parts[l].length).map(list => ({ list, count: pack.parts[list].length, here: list === 'relations' }));
+    return { dependsOn: dep, parts };
+  } catch (e) { return null; }
+}
+
+module.exports = { installPack, describePack };
 
 if (require.main === module && process.argv.includes('--selftest')) {
   const assert = require('assert');
@@ -74,6 +85,15 @@ if (require.main === module && process.argv.includes('--selftest')) {
   const pick = { kind: 'pack', id: 'demo', version: '0.1.0' }, o = { marketDir, dir, slicesDir };
   try {
     let m = manifest(); put('packs/demo/pack.json', m); list(m);
+    // 0. S12.15a: describePack shows the parts before any install, reads only, and gives null for a changed manifest
+    const item0 = M.offered(marketDir).find(x => x.kind === 'pack');
+    assert.deepStrictEqual(describePack(marketDir, item0), { dependsOn: [], parts: [{ list: 'relations', count: 1, here: true }, { list: 'forms', count: 1, here: false }, { list: 'cohortModules', count: 1, here: false }] });
+    assert.ok(!fs.existsSync(dir), 'describing installs nothing');
+    put('packs/demo/pack.json', manifest({ dependsOn: [{ id: 'base', version: '0.1.0' }] })); list(manifest({ dependsOn: [{ id: 'base', version: '0.1.0' }] }));
+    assert.deepStrictEqual(describePack(marketDir, M.offered(marketDir).find(x => x.kind === 'pack')).dependsOn, ['base 0.1.0']);
+    put('packs/demo/pack.json', m); list(m);
+    put('packs/demo/pack.json', m + ' ');
+    assert.strictEqual(describePack(marketDir, item0), null, 'a changed manifest gives no description');
     // 1. a changed manifest is refused and nothing is written
     put('packs/demo/pack.json', m + ' ');
     assert.throws(() => installPack(o, pick), { code: 'checksum-mismatch' });

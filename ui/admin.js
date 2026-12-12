@@ -54,6 +54,19 @@
     save.disabled = false;
   });
 
+  // S12.15a: a pack's parts in words, and which of them this VCF installs. Text only; nothing here marks anything reviewed.
+  const LIST_NAME = { relations: 'relation set', forms: 'form', pathways: 'pathway', caseProfiles: 'Case profile', caseModules: 'Case module', cohortModules: 'Cohort module', elements: 'element' };
+  function packContents(c) {
+    if (!c) return 'Contents could not be read from the Marketplace file.';
+    const name = (l, n) => `${n} ${LIST_NAME[l] || l}${n === 1 ? '' : 's'}`;
+    const here = c.parts.filter(x => x.here), other = c.parts.filter(x => !x.here);
+    const bits = [`Contains ${c.parts.length ? c.parts.map(x => name(x.list, x.count)).join(', ') : 'no parts'}.`];
+    bits.push(here.length ? `VCF installs: ${here.map(x => name(x.list, x.count)).join(', ')}.` : 'VCF installs nothing from it.');
+    if (other.length) bits.push(`Not installed in VCF: ${other.map(x => name(x.list, x.count)).join(', ')}.`);
+    if (c.dependsOn.length) bits.push(`Depends on: ${c.dependsOn.join(', ')}.`);
+    return bits.join(' ');
+  }
+
   function showMarket(data) {
     market.replaceChildren(...data.offered.map(item => {
       const li = document.createElement('li');
@@ -61,6 +74,7 @@
       const current = have && have.checksum === item.checksum && (item.kind === 'pack' || slices.includes(have.slice));   // a pack has no slice of its own (S12.08d)
       const state = current ? 'installed' : have && have.checksum !== item.checksum ? `installed version ${have.version} differs` : 'not installed';
       li.append(el('strong', item.title), el('p', `${item.id}; ${item.kind}; version ${item.version}; ${item.draft ? `${item.status}, not reviewed` : item.status}; ${state}`, 'vcf-meta'));
+      if (item.kind === 'pack') li.append(el('p', packContents(item.contents), 'vcf-meta'));   // S12.15a: what is inside, before installing
       if (!current) {
         const button = el('button', have ? 'Update' : 'Install');
         button.type = 'button';

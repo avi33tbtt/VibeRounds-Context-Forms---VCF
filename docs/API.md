@@ -89,7 +89,7 @@ Only with `--allow-admin` (loopback host) and `--market DIR` (a local Marketplac
 
 | Route | Body | Result |
 |---|---|---|
-| `GET /admin/market` | | `{ offered: [...], installed: [...] }` (offered = entries that fit `vcf`, with `draft` true unless reviewed or published) |
+| `GET /admin/market` | | `{ offered: [...], installed: [...] }` (offered = entries that fit `vcf`, with `draft` true unless reviewed or published; S12.15a: a `pack` entry also carries `contents` `{ dependsOn, parts: [{ list, count, here }] }` read from its checksum-verified manifest, or `null` if unreadable) |
 | `POST /admin/market/install` | `{ kind, id, version }` | `{ installed: [...] }` after the sha256 checks |
 | `POST /admin/market/install` with `kind: "pack"` (S12.08b) | `{ kind: "pack", id, version }` | as above; the pack item carries `relations` (ids installed) and `skipped` (`list`, `id`, `version`, `reason` for every part VCF cannot install). Installed, not activated |
 | `GET /admin/packs` (S12.08c) | none | `{ packs: [{ id, version, status, title, on, relations, speaking, hidden, skipped }] }`: `speaking` relations can suggest now, `hidden` are on but not usable (a draft pack while demo is OFF) |

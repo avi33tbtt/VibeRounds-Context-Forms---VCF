@@ -58,6 +58,8 @@ try:
                 pg.goto(url + '/ui/admin.html')
                 pg.locator('#packs-status').filter(has_text='No pack is installed').wait_for()
                 check(f'{tag} no pack yet, and it says how to get one', 'Install one from the Marketplace' in pg.inner_text('#packs-status') and pg.locator('#packs li').count() == 0)
+                mk = pg.inner_text('#market')   # S12.15a: the contents are shown before anything is installed
+                check(f'{tag} before installing, the Marketplace list says what the pack holds and what VCF installs', 'Contains 1 relation set, 1 Cohort module.' in mk and 'VCF installs: 1 relation set.' in mk and 'Not installed in VCF: 1 Cohort module.' in mk)
                 pg.click('button[aria-label="Install Demo pack"]')
                 pg.locator('#market-status').filter(has_text='Installed Demo pack').wait_for()
                 check(f'{tag} the pack is now listed with its name and draft review state', 'Demo pack' in pg.inner_text('#packs') and 'draft, not reviewed' in pg.inner_text('#packs') and 'not active' in pg.inner_text('#packs'))

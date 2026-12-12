@@ -60,7 +60,7 @@ const AD = require('../slices/admin');
 const PK = require('../slices/packs');   // S12.08c
 const MK = require('../market/install');
 const { installRelation } = require('../market/add-slice');
-const { installPack } = require('../market/add-pack');   // S12.08b
+const { installPack, describePack } = require('../market/add-pack');   // S12.08b
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -324,7 +324,7 @@ function route(method, segs, ctx) {
       const status = ['no-list', 'bad-list', 'bad-record', 'bad-slice-list', 'slice-exists', 'slice-conflict'].includes(e.code) ? 409 : e.code === 'not-offered' ? 404 : 422;
       throw new ApiError(status, e.code, e.message);
     } };
-    if (n === 2) return { status: 200, body: wrap(() => ({ offered: MK.offered(o.marketDir), installed: MK.loadRecord(o.dir).items })) };
+    if (n === 2) return { status: 200, body: wrap(() => ({ offered: MK.offered(o.marketDir).map(x => (x.kind === 'pack' ? { ...x, contents: describePack(o.marketDir, x) } : x)), installed: MK.loadRecord(o.dir).items })) };
     const input = await readJson(req);
     if (!isObj(input)) throw new ApiError(400, 'bad-body', 'the body must be an object { kind, id, version }');
     const record = wrap(() => (input.kind === 'pack' ? installPack : installRelation)({ ...o, slicesDir: ctx.slicesDir }, { kind: input.kind, id: input.id, version: input.version }, { at: ctx.now().toISOString() }));
@@ -1118,6 +1118,9 @@ async function selftest() {
     try {
       const pick = { kind: 'pack', id: 'demo', version: '0.1.0' };
       assert.deepStrictEqual((await call(s, 'GET', '/admin/market')).json.offered.map(x => [x.kind, x.id]), [['relation', 'a.set'], ['pack', 'demo']]);
+      const offeredNow = (await call(s, 'GET', '/admin/market')).json.offered;   // S12.15a: a pack lists its contents; other kinds carry none
+      assert.deepStrictEqual(offeredNow.find(x => x.kind === 'pack').contents.parts.map(x => [x.list, x.here]).slice(0, 1), [['relations', true]]);
+      assert.strictEqual(offeredNow.find(x => x.kind === 'relation').contents, undefined);
       put('packs/demo/pack.json', pack + ' ');   // altered after listing
       const refused = await call(s, 'POST', '/admin/market/install', { body: pick });
       assert.deepStrictEqual([refused.status, errorCode(refused)], [422, 'checksum-mismatch']);
