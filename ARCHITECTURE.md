@@ -140,6 +140,9 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `fixtures/slices/`
 - `fever-dm2.slice.json` (153 lines)
 
+### `forms/`
+- `audit.jsonl` (4 lines)
+
 ### `forms/drafts/`
 - `.gitkeep` (0 lines)
 - `blood-pressure.json` (102 lines)
@@ -153,10 +156,22 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `released/forms/`
 - `.gitkeep` (0 lines)
 
+### `released/forms/blood-pressure/`
+- `1.json` (103 lines)
+
+### `released/forms/body-temperature/`
+- `1.json` (63 lines)
+
+### `released/forms/hba1c/`
+- `1.json` (63 lines)
+
+### `released/packages/vcf-demo/`
+- `1.json` (24 lines)
+
 ### `scripts/`
 - `build-preview.js` (74 lines): Builds ui/preview.html (T-036): ONE self-contained page (no CDN, no network) that previews and fills the three starter forms
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
-- `run-tests.js` (57 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
+- `run-tests.js` (58 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (72 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
@@ -187,7 +202,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `emr-contract.js` (106 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
 
 ### `src/market/`
-- `add-slice.js` (310 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
+- `add-slice.js` (367 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
 - `install.js` (113 lines): S5.16a: what the Marketplace offers VCF, and installing one item. PROTOTYPE. Synthetic data only.
 - `real-market-check.js` (56 lines): S5.12b3: installs the REAL Marketplace relation set core.fever-relations (not a made-up one) and checks the slice VCF reads. PROTOTYPE. Synthetic data only.
 - `to-slice.js` (183 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
@@ -217,11 +232,11 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (1109 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (1145 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
-- `admin.js` (99 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
+- `admin.js` (111 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
 - `pathway-steps.js` (77 lines): S12.09b: the steps of a pathway, so a pathway suggestion can show them. PROTOTYPE. Synthetic data only.
 - `source.js` (177 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
 - `suggest.js` (184 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
@@ -246,7 +261,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `fill.html` (21 lines): VCF fill page
 - `llm.html` (40 lines): VCF AI settings
 - `preview.html` (466 lines): VCF form preview
-- `admin.js` (104 lines): S5.10c: the admin screen over GET and PUT /admin/relations. S5.16d: browse and install over GET /admin/market and POST /admin/market/install. Text is set with textContent
+- `admin.js` (105 lines): S5.10c: the admin screen over GET and PUT /admin/relations. S5.16d: browse and install over GET /admin/market and POST /admin/market/install. Text is set with textContent
 - `builder.js` (151 lines): VCF form builder page (T-034). Plain browser JS; also require-able for tests.
 - `fill.js` (376 lines): VCF fill page (T-072d, decision F-037): plain browser JS, no libraries, no inline code.
 - `llm.js` (361 lines): VCF AI settings (T-100a). Plain browser JS; also require-able for tests.

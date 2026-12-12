@@ -21,7 +21,7 @@
 //   GET  /admin/demo                      S12.03: { demo, initial }: is demo mode on now (initial = the --demo start value)
 //   PUT  /admin/demo                      body: { "demo": true|false } -> switches demo mode at once, no restart; kept in memory only (a restart returns to the start value)
 //   GET  /admin/market                    S5.16b: what the Marketplace offers VCF and what is installed (needs --market DIR, a local Marketplace folder; no network). 409 no-market without it
-//   POST /admin/market/install            body: { kind, id, version } -> checksum-verified install into --installed DIR (default <root>/market-installed, ignored by git). A refusal (altered file, not offered, bad path) changes nothing. S5.16c2: also converted to a slice in the slices folder, elements checksum-verified. Installing is not activating
+//   POST /admin/market/install            (S12.08b: kind "pack" installs the pack's relation sets and lists every other part as `skipped` with a reason) body: { kind, id, version } -> checksum-verified install into --installed DIR (default <root>/market-installed, ignored by git). A refusal (altered file, not offered, bad path) changes nothing. S5.16c2: also converted to a slice in the slices folder, elements checksum-verified. Installing is not activating
 // S12.14b: sign-in and host names for a public deployment (read from the environment by the start-up code, below; none set = nothing changes):
 //   VCF_API_TOKEN       16 to 200 printable characters, no spaces. When set, POST /suggest, /prefill, /extract, GET /forms/:id/questionnaire and /cds-services* need
 //                       `Authorization: Bearer <token>` (compared in constant time); 401 `unauthorized` without it. /health, /forms, /relationships and /ui stay open.
@@ -57,6 +57,7 @@ const SS = require('../slices/suggest');
 const AD = require('../slices/admin');
 const MK = require('../market/install');
 const { installRelation } = require('../market/add-slice');
+const { installPack } = require('../market/add-pack');   // S12.08b
 
 const REPO_ROOT = path.join(__dirname, '..', '..');
 const PKG = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
@@ -309,7 +310,7 @@ function route(method, segs, ctx) {
     if (n === 2) return { status: 200, body: wrap(() => ({ offered: MK.offered(o.marketDir), installed: MK.loadRecord(o.dir).items })) };
     const input = await readJson(req);
     if (!isObj(input)) throw new ApiError(400, 'bad-body', 'the body must be an object { kind, id, version }');
-    const record = wrap(() => installRelation({ ...o, slicesDir: ctx.slicesDir }, { kind: input.kind, id: input.id, version: input.version }, { at: ctx.now().toISOString() }));
+    const record = wrap(() => (input.kind === 'pack' ? installPack : installRelation)({ ...o, slicesDir: ctx.slicesDir }, { kind: input.kind, id: input.id, version: input.version }, { at: ctx.now().toISOString() }));
     return { status: 200, body: { installed: record.items } };
   } };
 
@@ -1077,6 +1078,41 @@ async function selftest() {
     assert.deepStrictEqual(parseArgs(['--market', '/tmp/m', '--installed', '/tmp/i']).marketDir, path.resolve('/tmp/m'));
     assert.throws(() => createServer({ marketDir: 5 }), TypeError);
     assert.throws(() => createServer({ installedDir: '' }), TypeError);
+  }
+
+  // 4d. install a pack over the admin route (S12.08b): its relation set is installed, not activated; every other part is named as skipped
+  {
+    const mk = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-pk-')); tmpDirs.push(mk);
+    const marketDir = path.join(mk, 'market'), installedDir = path.join(mk, 'installed');
+    const sum = b => 'sha256:' + require('crypto').createHash('sha256').update(b).digest('hex');
+    const put = (f, t) => { fs.mkdirSync(path.dirname(path.join(marketDir, f)), { recursive: true }); fs.writeFileSync(path.join(marketDir, f), t); };
+    const element = (id, code) => JSON.stringify({ format: 'vibe-encyclopedia-element/1', id, version: '0.1.0', name: id, anchor: { codes: [{ system: 'http://loinc.org', code, version: 'demo-1' }] } });
+    const set = JSON.stringify({ format: 'vibe-encyclopedia-relation-set/1', id: 'a.set', version: '0.1.0', status: 'draft', relations: [{ id: 'a-signals-b', relationType: 'signals',
+      from: { kind: 'element', id: 'a.el' }, to: { kind: 'element', id: 'b.el' }, rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' }] }) + '\n';
+    const pack = JSON.stringify({ format: 'vibe-disease-pack/1', id: 'demo', version: '0.1.0', name: 'Demo', status: 'draft', parts: { relations: [{ id: 'a.set', version: '0.1.0', checksum: sum(set) }], cohortModules: [{ id: 'm', version: '0.1.0', checksum: sum('y') }] } }) + '\n';
+    put('a.json', set); put('packs/demo/pack.json', pack);
+    for (const [id, code] of [['a.el', '8310-5'], ['b.el', '4548-4']]) put(`encyclopedia/${id}.json`, element(id, code));
+    put('encyclopedia/index.json', JSON.stringify({ entries: [['a.el', '8310-5'], ['b.el', '4548-4']].map(([id, code]) => ({ id, type: 'encyclopedia-element', version: '0.1.0', path: `encyclopedia/${id}.json`, checksum: sum(element(id, code)) })) }));
+    put('install-list.json', JSON.stringify({ format: 'vibe-market-install-list/1', entries: [
+      { id: 'a.set', kind: 'relation', version: '0.1.0', status: 'draft', checksum: sum(set), path: 'a.json', fits: ['vcf'], dataNeeds: [] },
+      { id: 'demo', kind: 'pack', version: '0.1.0', status: 'draft', title: 'Demo', checksum: sum(pack), path: 'packs/demo/pack.json', fits: ['vcf'], dataNeeds: [] }] }));
+    const s = await start({ root: mk, port: 0, now, allowAdmin: true, marketDir, installedDir });
+    s.port = s.address().port;
+    try {
+      const pick = { kind: 'pack', id: 'demo', version: '0.1.0' };
+      assert.deepStrictEqual((await call(s, 'GET', '/admin/market')).json.offered.map(x => [x.kind, x.id]), [['relation', 'a.set'], ['pack', 'demo']]);
+      put('packs/demo/pack.json', pack + ' ');   // altered after listing
+      const refused = await call(s, 'POST', '/admin/market/install', { body: pick });
+      assert.deepStrictEqual([refused.status, errorCode(refused)], [422, 'checksum-mismatch']);
+      assert.ok(!fs.existsSync(installedDir), 'a refusal leaves nothing behind');
+      put('packs/demo/pack.json', pack);
+      const ok = await call(s, 'POST', '/admin/market/install', { body: pick });
+      assert.strictEqual(ok.status, 200);
+      const it = ok.json.installed.find(x => x.kind === 'pack');
+      assert.deepStrictEqual([ok.json.installed.map(x => x.kind).sort(), it.relations, it.skipped.map(x => x.list)], [['pack', 'relation'], ['a.set'], ['cohortModules']]);
+      const listed = JSON.parse(fs.readFileSync(path.join(mk, 'slices', 'installed.json'), 'utf8'));
+      assert.deepStrictEqual([listed.slices, listed.activated], [['a.set.slice'], []], 'installed, not activated');
+    } finally { await new Promise(r => s.close(r)); }
   }
 
   // 5. options and command line

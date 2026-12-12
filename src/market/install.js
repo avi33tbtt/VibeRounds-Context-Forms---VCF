@@ -4,7 +4,7 @@
 //   offered(marketDir) -> [{ kind, id, version, status, draft, title, path, checksum, dataNeeds }]  entries that fit "vcf"
 //   loadRecord(dir)    -> { format, items }   what is installed (<dir>/installed.json)
 //   install({ marketDir, dir }, { kind, id, version }, { at }) -> record. Checks the sha256, keeps a pinned copy, records when.
-// Installing is NOT activating: nothing here is read by /suggest (S5.16c, S5.11); the server installs through add-slice.js (S5.16c2). Only "relation" can be installed today.
+// Installing is NOT activating: nothing here is read by /suggest (S5.16c, S5.11); the server installs through add-slice.js (S5.16c2). Only "relation" and (S12.08b) "pack" can be installed today.
 // Self-test:  node src/market/install.js --selftest
 const fs = require('fs');
 const path = require('path');
@@ -12,7 +12,7 @@ const crypto = require('crypto');
 
 const LIST_FORMAT = 'vibe-market-install-list/1';
 const FORMAT = 'vcf/market-installed/1';
-const INSTALLABLE = ['relation'];
+const INSTALLABLE = ['relation', 'pack'];   // S12.08b: a pack is installed by add-pack.js (its relation parts), never by install() alone
 const ID = /^[a-z0-9][a-z0-9.-]*$/, VERSION = /^[A-Za-z0-9][A-Za-z0-9.+-]*$/, SHA = /^sha256:[0-9a-f]{64}$/;
 
 class MarketError extends Error { constructor(code, message) { super(message); this.code = code; } }

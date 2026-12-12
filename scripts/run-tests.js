@@ -28,6 +28,7 @@ const MODULES = [
   'src/market/install.js',      // S5.16a
   'src/market/to-slice.js',     // S5.16c1
   'src/market/add-slice.js',     // S5.16c2
+  'src/market/add-pack.js',      // S12.08b
   'src/market/real-market-check.js', // S5.12b3 (installs the real Marketplace core.fever-relations; skipped when no Marketplace folder is found)
   'src/runtime/explain.js',     // T-063
   'src/runtime/safety.js',      // T-064
