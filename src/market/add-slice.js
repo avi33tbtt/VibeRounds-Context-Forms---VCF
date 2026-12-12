@@ -9,8 +9,9 @@
 // Everything is checked before anything is written. NOT activated: the set's relation ids are taken off "activated"
 // (also after an update), except those another listed slice already provides.
 // S5.12c2d: each `analytics-spec` a set's signals end at is pinned too (record key `specs`), see pinnedSpecs.
+// S5.12d4: each `module` (Cohort disease module) end is pinned too (record key `modules`), see pinnedModules.
 // S12.09b: the steps of each pinned pathway (`stages` of a pathway file, `steps` of a trajectory) are written beside the slice, see src/slices/pathway-steps.js.
-// Throws MarketError: as install.js and to-slice.js, plus no-pathway, ambiguous-pathway, no-spec, ambiguous-spec, bad-spec, ambiguous-element, bad-slice-list, slice-exists, slice-conflict.
+// Throws MarketError: as install.js and to-slice.js, plus no-pathway, ambiguous-pathway, no-spec, ambiguous-spec, bad-spec, no-module, ambiguous-module, bad-module, ambiguous-element, bad-slice-list, slice-exists, slice-conflict.
 // Self-test:  node src/market/add-slice.js --selftest
 const fs = require('fs');
 const path = require('path');
@@ -25,7 +26,7 @@ const parse = (bytes, code, message) => { try { return JSON.parse(bytes); } catc
 const readOr = (file, missing) => { try { return fs.readFileSync(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return missing; throw e; } };
 
 function pinnedElements(marketDir, set) {
-  const ends = Array.isArray(set && set.relations) ? set.relations.filter(r => r && r.from && r.to && (r.to.kind === 'element' || ((r.to.kind === 'pathway' || r.to.kind === 'analytics-spec') && r.relationType === 'signals')) && r.from.kind === 'element') : [];
+  const ends = Array.isArray(set && set.relations) ? set.relations.filter(r => r && r.from && r.to && (r.to.kind === 'element' || ((r.to.kind === 'pathway' || r.to.kind === 'analytics-spec' || r.to.kind === 'module') && r.relationType === 'signals')) && r.from.kind === 'element') : [];
   const ids = [...new Set(ends.flatMap(r => [r.from, r.to]).filter(e => e.kind === 'element').map(e => e.id))].sort();
   const index = parse(readOr(path.join(marketDir, 'encyclopedia', 'index.json'), ''), 'bad-list', 'the Marketplace encyclopedia index is missing or not JSON');
   if (!index || !Array.isArray(index.entries)) fail('bad-list', 'the Marketplace encyclopedia index has an unknown format');
@@ -95,6 +96,27 @@ function pinnedSpecs(marketDir, set) {
   });
 }
 
+// S5.12d4: a `module` end of a `signals` relation is a `disease-module` entry of the Marketplace's own <marketDir>/install-list.json (not of index.json),
+// checksum of its file verified; exact version when the relation names one; its name is the module file's `title` (else the entry's title, else its id).
+// The entry need not list `vcf` in `fits`: VCF only names the module, it never installs or runs it.
+function pinnedModules(marketDir, set) {
+  const ends = (Array.isArray(set && set.relations) ? set.relations : []).filter(r => r && r.from && r.to && r.from.kind === 'element' && r.to.kind === 'module' && r.relationType === 'signals').map(r => r.to);
+  const ids = [...new Set(ends.map(e => e.id))].sort();
+  if (!ids.length) return [];
+  const versionOf = id => { const v = [...new Set(ends.filter(e => e.id === id && e.version).map(e => e.version))]; return v.length === 1 ? v[0] : null; };
+  const list = parse(readOr(path.join(marketDir, 'install-list.json'), ''), 'bad-list', 'the Marketplace install list is missing or not JSON');
+  if (!list || !Array.isArray(list.entries)) fail('bad-list', 'the Marketplace install list has an unknown format');
+  return ids.map(id => {
+    const found = list.entries.filter(e => e && e.kind === 'disease-module' && e.id === id && (!versionOf(id) || e.version === versionOf(id)));
+    if (!found.length) fail('no-module', `module ${id} is not in the Marketplace install list; nothing installed`);
+    if (found.length > 1) fail('ambiguous-module', `module ${id} is listed more than once and the set names no version; nothing installed`);
+    const bytes = M.verifiedBytes(marketDir, found[0]);
+    const doc = parse(bytes, 'bad-module', `module ${id} is not JSON`);
+    const name = doc && typeof doc.title === 'string' && doc.title ? doc.title : (typeof found[0].title === 'string' && found[0].title ? found[0].title : id);
+    return { id, version: found[0].version, name, pin: { id, version: found[0].version, checksum: found[0].checksum } };
+  });
+}
+
 // What the slices folder would become; reads only.
 function planSlices(slicesDir, slice, ours) {
   const damaged = 'the slices installed.json is damaged; nothing installed';
@@ -130,7 +152,8 @@ function installRelation({ marketDir, dir, slicesDir }, pick = {}, { at } = {}) 
   const elements = pinnedElements(marketDir, set);
   const pathways = pinnedPathways(marketDir, set);
   const specs = pinnedSpecs(marketDir, set);
-  const { slice, leftOut } = relationSetToSlice(set, Object.fromEntries(elements.map(e => [e.id, e.doc])), Object.fromEntries(pathways.map(p => [p.id, { version: p.version, name: p.name }])), Object.fromEntries(specs.map(x => [x.id, { version: x.version, name: x.name }])));
+  const modules = pinnedModules(marketDir, set);
+  const { slice, leftOut } = relationSetToSlice(set, Object.fromEntries(elements.map(e => [e.id, e.doc])), Object.fromEntries(pathways.map(p => [p.id, { version: p.version, name: p.name }])), Object.fromEntries(specs.map(x => [x.id, { version: x.version, name: x.name }])), Object.fromEntries(modules.map(x => [x.id, { version: x.version, name: x.name }])));
   if (set.id !== item.id) fail('bad-set', 'the relation set has another id than the install list says; nothing installed');
   const plan = planSlices(slicesDir, slice, record.items.some(x => x.slice === slice.id));
   // all checks passed; the list goes first, so a changed slice is never read with an old activation
@@ -142,7 +165,7 @@ function installRelation({ marketDir, dir, slicesDir }, pick = {}, { at } = {}) 
   // S12.09b: the steps of each pinned pathway go beside the slice (none: a stale file of an earlier install is removed)
   if (pathways.length) M.write(path.join(slicesDir, PS.sidecarName(slice.id)), PS.buildSidecar(slice.id, pathways));
   else fs.rmSync(path.join(slicesDir, PS.sidecarName(slice.id)), { force: true });
-  return M.install({ marketDir, dir }, pick, { at, extra: { slice: slice.id, elements: elements.map(e => e.pin), ...(pathways.length ? { pathways: pathways.map(p => p.pin) } : {}), ...(specs.length ? { specs: specs.map(x => x.pin) } : {}), leftOut } });
+  return M.install({ marketDir, dir }, pick, { at, extra: { slice: slice.id, elements: elements.map(e => e.pin), ...(pathways.length ? { pathways: pathways.map(p => p.pin) } : {}), ...(specs.length ? { specs: specs.map(x => x.pin) } : {}), ...(modules.length ? { modules: modules.map(x => x.pin) } : {}), leftOut } });
 }
 
 module.exports = { installRelation };
@@ -292,6 +315,40 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.ok(!fs.existsSync(path.join(o.slicesDir, PS.sidecarName(sliceIdNow()))), 'a spec has no steps file');
     assert.deepStrictEqual(list().activated, [], 'not activated');
     put('index.json', JSON.stringify({ entries: [pwEntry] }));
+    // S5.12d4: an element to module signal pins the module in install-list.json (checksum verified) and is kept in the slice
+    fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
+    const mo = JSON.stringify({ schema: 'vibe-disease-module/1', key: 'dm2', title: 'Type 2 diabetes', version: '0.1.0' });
+    const moEntry = { id: 'dm2', kind: 'disease-module', version: '0.1.0', status: 'draft', checksum: sum(mo), path: 'mo.json', fits: ['cohort'] };
+    const mrel = { ...prel, id: 'fever-signals-module', to: { kind: 'module', id: 'dm2' } };
+    const publishWith = (relations, extra) => {
+      const body = JSON.stringify(setOf('a.set', relations));
+      put('set.json', body);
+      put('install-list.json', JSON.stringify({ format: 'vibe-market-install-list/1', entries: [{ id: 'a.set', kind: 'relation', version: '0.1.0', status: 'draft', checksum: sum(body), path: 'set.json', fits: ['vcf'] }, ...extra] }));
+    };
+    put('mo.json', mo); index(Object.keys(docs).map(entry));
+    publishWith([mrel], []);
+    assert.throws(go, { code: 'no-module' }, 'a module that is not listed'); nothing();
+    publishWith([mrel], [moEntry]);
+    put('mo.json', mo + ' ');
+    assert.throws(go, { code: 'checksum-mismatch' }, 'an altered module is refused'); nothing();
+    put('mo.json', mo);
+    publishWith([mrel], [moEntry, { ...moEntry, version: '0.2.0' }]);
+    assert.throws(go, { code: 'ambiguous-module' }); nothing();
+    publishWith([{ ...mrel, to: { ...mrel.to, version: '9.9.9' } }], [moEntry]);
+    assert.throws(go, { code: 'no-module' }, 'a version that is not listed'); nothing();
+    publishWith([{ ...mrel, to: { ...mrel.to, version: '0.1.0' } }], [moEntry, { ...moEntry, version: '0.2.0' }]);
+    assert.deepStrictEqual(go().items[0].modules, [{ id: 'dm2', version: '0.1.0', checksum: sum(mo) }], 'named version picks one of two');
+    fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
+    publishWith([rel, mrel], [moEntry]);
+    const withMod = go();
+    assert.deepStrictEqual([withMod.items[0].modules, withMod.items[0].leftOut, withMod.items[0].pathways, withMod.items[0].specs], [[{ id: 'dm2', version: '0.1.0', checksum: sum(mo) }], [], undefined, undefined]);
+    assert.deepStrictEqual(withMod.items[0].elements.map(e => e.id), ['core.body-temperature', 'core.fever'], 'the element it starts from is pinned');
+    const gotMod = JSON.parse(fs.readFileSync(sliceFile, 'utf8'));
+    assert.deepStrictEqual(gotMod.nodes.filter(n => n.kind === 'module').map(n => [n.id, n.version, n.name]), [['dm2', '0.1.0', 'Type 2 diabetes']]);
+    assert.deepStrictEqual(gotMod.relations.map(r => r.id).sort(), ['fever-signals-body-temperature', 'fever-signals-module']);
+    assert.ok(!fs.existsSync(path.join(o.slicesDir, PS.sidecarName(sliceIdNow()))), 'a module has no steps file');
+    assert.deepStrictEqual(list().activated, [], 'not activated');
+    publish([rel]);   // back to the plain list for the tests below
     // a set whose only relation ends at a pathway still pins the element it starts from
     fs.rmSync(o.dir, { recursive: true, force: true }); fs.rmSync(o.slicesDir, { recursive: true, force: true });
     publish([prel]);

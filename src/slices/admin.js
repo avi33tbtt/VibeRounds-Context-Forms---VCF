@@ -1,7 +1,7 @@
 'use strict';
 // S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
 //   listChoice({ dir, forms, demo })      -> { slices, relations: [{ id, rationale, reviewStatus, on, notUsed, kind, target, targetName }], problems }
-//        kind (S5.13d): "pathway" when the relation points at a pathway, (S5.12c2d) "analytics-spec" when it points at a Case analytic, else "form"; target: the id it points at; targetName: that node's name (pathways and analytics-specs only, else null)
+//        kind (S5.13d): "pathway" when the relation points at a pathway, (S5.12c2d) "analytics-spec" when it points at a Case analytic, (S5.12d4) "module" when it points at a Cohort disease module, else "form"; target: the id it points at; targetName: that node's name (pathways, analytics-specs and modules only, else null)
 //        on: activated. notUsed: why an activated relation still cannot suggest (for example "draft-hidden", "no-form"), or null
 //   saveActivated({ dir, forms, demo }, activated) -> listChoice after writing "activated" to installed.json (nothing else in it changes)
 // S5.11: a relation is suggested only when the admin has activated it; installing one does not activate it.
@@ -21,8 +21,8 @@ function listChoice(o) {
   const relations = loaded.merged.relations.filter(r => r.relationType === 'signals').map(r => ({
     id: r.id, rationale: r.rationale, reviewStatus: r.reviewStatus, on: activated.has(r.id),
     notUsed: activated.has(r.id) ? why.get(r.id) || null : null,
-    kind: r.to.kind === 'pathway' || r.to.kind === 'analytics-spec' ? r.to.kind : 'form', target: r.to.id,
-    targetName: r.to.kind === 'pathway' || r.to.kind === 'analytics-spec' ? ((loaded.merged.nodes.find(n => n.kind === r.to.kind && n.id === r.to.id) || {}).name || null) : null })).sort((a, b) => (a.id < b.id ? -1 : 1));
+    kind: ['pathway', 'analytics-spec', 'module'].includes(r.to.kind) ? r.to.kind : 'form', target: r.to.id,
+    targetName: ['pathway', 'analytics-spec', 'module'].includes(r.to.kind) ? ((loaded.merged.nodes.find(n => n.kind === r.to.kind && n.id === r.to.id) || {}).name || null) : null })).sort((a, b) => (a.id < b.id ? -1 : 1));
   return { slices: list ? list.slices : [], relations, problems: loaded.leftOut.filter(x => !['not-activated', 'draft-hidden', 'not-installed'].includes(x.reason)) };
 }
 
@@ -94,6 +94,18 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepStrictEqual([sr.kind, sr.target, sr.targetName, sr.on], ['analytics-spec', 'dm.hba1c-recency', 'Days since the last HbA1c (draft)', false]);
     assert.ok(listChoice(o).relations.filter(r => r.kind === 'form').every(r => r.targetName === null), 'form relations still have no name');
     assert.strictEqual(saveActivated(o, ['dm2-signals-hba1c-recency']).relations.find(r => r.id === 'dm2-signals-hba1c-recency').on, true, 'activating works');
+    // S5.12d4: a relation to a Cohort disease module is listed as kind "module" with the module's name, not as a form
+    const ms = JSON.parse(JSON.stringify(as)); ms.id = 'm.slice'; delete ms.checksum;
+    ms.nodes = ms.nodes.filter(n => n.kind !== 'analytics-spec'); ms.relations = ms.relations.filter(r => r.to.kind !== 'analytics-spec');
+    ms.nodes.push({ kind: 'module', id: 'dm2', version: '0.1.0', name: 'Type 2 diabetes' });
+    ms.relations.push({ id: 'dm2-signals-dm2-module', relationType: 'signals', from: { kind: 'element', id: 'dm.type-2-diabetes' }, to: { kind: 'module', id: 'dm2' }, rationale: 'Demo.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' });
+    ms.checksum = VS.sliceChecksum(ms);
+    fs.rmSync(path.join(dir, 's.slice.json')); fs.writeFileSync(path.join(dir, 'm.slice.json'), JSON.stringify(ms));
+    fs.writeFileSync(file, JSON.stringify({ format: INSTALLED, slices: [ms.id] }));
+    const mr = listChoice(o).relations.find(r => r.id === 'dm2-signals-dm2-module');
+    assert.deepStrictEqual([mr.kind, mr.target, mr.targetName, mr.on], ['module', 'dm2', 'Type 2 diabetes', false]);
+    assert.ok(listChoice(o).relations.filter(r => r.kind === 'form').every(r => r.targetName === null), 'form relations still have no name');
+    assert.strictEqual(saveActivated(o, ['dm2-signals-dm2-module']).relations.find(r => r.id === 'dm2-signals-dm2-module').on, true, 'activating works');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   console.log('src/slices/admin.js selftest: ok');
 }
