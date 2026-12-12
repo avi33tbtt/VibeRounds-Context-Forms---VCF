@@ -92,6 +92,8 @@ Only with `--allow-admin` (loopback host) and `--market DIR` (a local Marketplac
 | `GET /admin/market` | | `{ offered: [...], installed: [...] }` (offered = entries that fit `vcf`, with `draft` true unless reviewed or published) |
 | `POST /admin/market/install` | `{ kind, id, version }` | `{ installed: [...] }` after the sha256 checks |
 | `POST /admin/market/install` with `kind: "pack"` (S12.08b) | `{ kind: "pack", id, version }` | as above; the pack item carries `relations` (ids installed) and `skipped` (`list`, `id`, `version`, `reason` for every part VCF cannot install). Installed, not activated |
+| `GET /admin/packs` (S12.08c) | none | `{ packs: [{ id, version, status, title, on, relations, speaking, hidden, skipped }] }`: `speaking` relations can suggest now, `hidden` are on but not usable (a draft pack while demo is OFF) |
+| `PUT /admin/packs` (S12.08c) | `{ pack, on }` | the same list after the change; switching a pack on or off moves its relations together, and off removes only what the pack turned on. Same-origin guard as the other admin routes |
 
 Refusals change nothing: `409 no-market` (no folder given), `409 no-list` / `bad-list` / `bad-record`, `404 not-offered`, `422 checksum-mismatch` / `bad-path` / `no-file` / `not-installable`. Installing is not activating. Activate with `PUT /admin/relations` `{ "activated": ["<relation id>"] }` (the whole list: ids left out are switched off); the next `/suggest` uses it, no restart. Draft relations still need demo mode: switch it on the admin page or with `GET/PUT /admin/demo` (`{ "demo": true|false }`, S12.03; default off, `--demo` is only the start value; held in memory, no restart needed).
 

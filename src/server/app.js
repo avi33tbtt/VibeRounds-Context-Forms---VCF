@@ -20,6 +20,8 @@
 //   PUT  /admin/relations                 body: { "activated": ["<relation id>"] } -> saved to slices/installed.json (S5.11: only activated relations are suggested)
 //   GET  /admin/demo                      S12.03: { demo, initial }: is demo mode on now (initial = the --demo start value)
 //   PUT  /admin/demo                      body: { "demo": true|false } -> switches demo mode at once, no restart; kept in memory only (a restart returns to the start value)
+//   GET  /admin/packs                     S12.08c: installed packs with name, version, review state, on or off, how many relations speak or are hidden, and the parts skipped at install
+//   PUT  /admin/packs                     body: { "pack": "<id>", "on": true|false } -> switches the pack's relations on or off together (only what the pack turned on is turned off again)
 //   GET  /admin/market                    S5.16b: what the Marketplace offers VCF and what is installed (needs --market DIR, a local Marketplace folder; no network). 409 no-market without it
 //   POST /admin/market/install            (S12.08b: kind "pack" installs the pack's relation sets and lists every other part as `skipped` with a reason) body: { kind, id, version } -> checksum-verified install into --installed DIR (default <root>/market-installed, ignored by git). A refusal (altered file, not offered, bad path) changes nothing. S5.16c2: also converted to a slice in the slices folder, elements checksum-verified. Installing is not activating
 // S12.14b: sign-in and host names for a public deployment (read from the environment by the start-up code, below; none set = nothing changes):
@@ -55,6 +57,7 @@ const LL = require('../llm-log');
 const SL = require('../slices/source');
 const SS = require('../slices/suggest');
 const AD = require('../slices/admin');
+const PK = require('../slices/packs');   // S12.08c
 const MK = require('../market/install');
 const { installRelation } = require('../market/add-slice');
 const { installPack } = require('../market/add-pack');   // S12.08b
@@ -297,6 +300,20 @@ function route(method, segs, ctx) {
     const input = await readJson(req);
     try { return { status: 200, body: AD.saveActivated(o, input.activated) }; }
     catch (e) { if (e instanceof AD.AdminError) throw new ApiError(e.code === 'no-install-list' ? 409 : 422, e.code, e.message); throw e; }
+  } };
+
+  if (ctx.allowAdmin && n === 2 && a === 'admin' && b === 'packs') return { allow: ['GET', 'PUT'], authoring: true, run: async req => {   // S12.08c
+    const o = { dir: ctx.slicesDir, installedDir: ctx.installedDir, forms: loadForms(root, demo).entries.map(e => e.form), demo };
+    const wrap = fn => { try { return fn(); } catch (e) {
+      if (e instanceof PK.PackError) throw new ApiError(422, e.code, e.message);
+      if (e instanceof AD.AdminError) throw new ApiError(e.code === 'no-install-list' ? 409 : 422, e.code, e.message);
+      if (e instanceof MK.MarketError) throw new ApiError(e.code === 'bad-record' ? 409 : 422, e.code, e.message);
+      throw e;
+    } };
+    if (req.method === 'GET') return { status: 200, body: { packs: wrap(() => PK.listPacks(o)) } };
+    const input = await readJson(req);
+    if (!isObj(input) || typeof input.pack !== 'string') throw new ApiError(422, 'bad-body', 'body must be { "pack": "<pack id>", "on": true or false }');
+    return { status: 200, body: { packs: wrap(() => PK.savePack(o, input.pack, input.on)) } };
   } };
 
   if (ctx.allowAdmin && a === 'admin' && b === 'market' && (n === 2 || (n === 3 && c === 'install'))) return { allow: n === 2 ? ['GET'] : ['POST'], authoring: true, run: async req => {   // S5.16b
@@ -1112,6 +1129,21 @@ async function selftest() {
       assert.deepStrictEqual([ok.json.installed.map(x => x.kind).sort(), it.relations, it.skipped.map(x => x.list)], [['pack', 'relation'], ['a.set'], ['cohortModules']]);
       const listed = JSON.parse(fs.readFileSync(path.join(mk, 'slices', 'installed.json'), 'utf8'));
       assert.deepStrictEqual([listed.slices, listed.activated], [['a.set.slice'], []], 'installed, not activated');
+      // S12.08c: activate and deactivate the pack in one step
+      const pk = (b, extra) => call(s, 'PUT', '/admin/packs', { body: b, ...extra });
+      let g = (await call(s, 'GET', '/admin/packs')).json.packs;
+      assert.deepStrictEqual([g.length, g[0].id, g[0].status, g[0].on, g[0].relations], [1, 'demo', 'draft', false, 1]);
+      assert.strictEqual((await pk({ pack: 'demo', on: true }, { headers: { Origin: 'http://evil.example' } })).status, 403);
+      assert.strictEqual((await pk({ pack: 'demo', on: true }, { type: 'text/plain' })).status, 415);
+      assert.strictEqual(errorCode(await pk({ pack: 'nope', on: true })), 'unknown-pack');
+      assert.strictEqual(errorCode(await pk({ pack: 'demo', on: 'yes' })), 'bad-on');
+      assert.strictEqual(errorCode(await pk({ on: true })), 'bad-body');
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(mk, 'slices', 'installed.json'), 'utf8')).activated, [], 'refusals changed nothing');
+      g = (await pk({ pack: 'demo', on: true })).json.packs;
+      assert.deepStrictEqual([g[0].on, g[0].speaking, g[0].hidden], [true, 0, 1], 'draft pack, demo OFF: on but hidden');
+      assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(mk, 'slices', 'installed.json'), 'utf8')).activated, ['a-signals-b']);
+      g = (await pk({ pack: 'demo', on: false })).json.packs;
+      assert.deepStrictEqual([g[0].on, JSON.parse(fs.readFileSync(path.join(mk, 'slices', 'installed.json'), 'utf8')).activated], [false, []]);
     } finally { await new Promise(r => s.close(r)); }
   }
 
