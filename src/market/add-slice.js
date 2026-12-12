@@ -72,7 +72,9 @@ function pinnedPathways(marketDir, set) {
     let name = id, doc = null;
     if (kind === 'trajectory-definition') { doc = parse(bytes, 'bad-pathway', `trajectory ${id} is not JSON`); if (doc && typeof doc.name === 'string' && doc.name) name = doc.name; }
     else { try { doc = JSON.parse(bytes); } catch (e) { doc = null; } }   // S12.09b: a pathway file that is not JSON still installs; it has no steps
-    return { id, version: found.version, name, steps: PS.stepsOf(doc), pin: { id, version: found.version, checksum: found.checksum, ...(kind === 'pathway' ? {} : { kind }) } };
+    let steps = null;
+    try { steps = PS.stepsOf(doc); } catch (e) { fail('bad-pathway', `pathway ${id}: ${e.message}; nothing installed`); }   // S12.10d1: a bad step code
+    return { id, version: found.version, name, steps, pin: { id, version: found.version, checksum: found.checksum, ...(kind === 'pathway' ? {} : { kind }) } };
   });
 }
 

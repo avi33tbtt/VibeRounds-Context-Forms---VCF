@@ -68,7 +68,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `REUSE-MAP.md` (162 lines): Reuse map (T-002)
 - `SDC-NOTES.md` (62 lines): SDC notes (T-011)
 - `TERMINOLOGY.md` (62 lines): Terminology (T-020)
-- `UI-CHECK.md` (168 lines): UI-CHECK: hand checks for the screens
+- `UI-CHECK.md` (177 lines): UI-CHECK: hand checks for the screens
 
 ### `docs/examples/`
 - `concept.json` (8 lines)
@@ -175,6 +175,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (72 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
+- `ui-check-admin-packs.py` (95 lines)
 - `ui-check-admin.py` (71 lines)
 - `ui-check-shared.py` (75 lines)
 
@@ -202,7 +203,8 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `emr-contract.js` (106 lines): S5.04 / EMR-2: contract test for /suggest, /prefill and /extract with the EMR's own synthetic Bundles
 
 ### `src/market/`
-- `add-slice.js` (367 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
+- `add-pack.js` (124 lines): S12.08b: installs a Marketplace disease pack (install-list kind `pack`, manifest packs/<id>/pack.json, format vibe-disease-pack/1). PROTOTYPE. Synthetic data only.
+- `add-slice.js` (369 lines): S5.16c2: installs a Marketplace relation set so VCF can read it: verifies the set and the encyclopedia elements it names,
 - `install.js` (113 lines): S5.16a: what the Marketplace offers VCF, and installing one item. PROTOTYPE. Synthetic data only.
 - `real-market-check.js` (56 lines): S5.12b3: installs the REAL Marketplace relation set core.fever-relations (not a made-up one) and checks the slice VCF reads. PROTOTYPE. Synthetic data only.
 - `to-slice.js` (183 lines): S5.16c1: turns an installed Marketplace relation set (vibe-encyclopedia-relation-set/1) into a connectome slice (connectome-slice/1)
@@ -232,12 +234,13 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (1177 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (1180 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 
 ### `src/slices/`
 - `admin.js` (111 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
-- `pathway-steps.js` (77 lines): S12.09b: the steps of a pathway, so a pathway suggestion can show them. PROTOTYPE. Synthetic data only.
+- `packs.js` (140 lines): S12.08c: activate and deactivate an installed disease pack in one step. PROTOTYPE. Synthetic data only.
+- `pathway-steps.js` (96 lines): S12.09b: the steps of a pathway, so a pathway suggestion can show them. PROTOTYPE. Synthetic data only.
 - `source.js` (177 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
 - `suggest.js` (184 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
 
@@ -256,12 +259,12 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `ui/`
 - `vcf-ui.css` (52 lines): VCF shared look (S5.05a, EMR-1). PROTOTYPE. Synthetic data only. Not for clinical use. Colour, radius, spacing and shadow tokens are VENDORED: the block between the BEGIN
 - `.gitkeep` (0 lines)
-- `admin.html` (29 lines): VCF admin: what VCF suggests
+- `admin.html` (33 lines): VCF admin: what VCF suggests
 - `builder.html` (52 lines): VCF form builder
 - `fill.html` (21 lines): VCF fill page
 - `llm.html` (40 lines): VCF AI settings
 - `preview.html` (466 lines): VCF form preview
-- `admin.js` (105 lines): S5.10c: the admin screen over GET and PUT /admin/relations. S5.16d: browse and install over GET /admin/market and POST /admin/market/install. Text is set with textContent
+- `admin.js` (155 lines): S12.08d: disease packs section. S5.10c: the admin screen over GET and PUT /admin/relations. S5.16d: browse and install over GET /admin/market and POST /admin/market/insta
 - `builder.js` (151 lines): VCF form builder page (T-034). Plain browser JS; also require-able for tests.
 - `fill.js` (376 lines): VCF fill page (T-072d, decision F-037): plain browser JS, no libraries, no inline code.
 - `llm.js` (361 lines): VCF AI settings (T-100a). Plain browser JS; also require-able for tests.

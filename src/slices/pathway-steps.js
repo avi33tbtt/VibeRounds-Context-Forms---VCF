@@ -2,7 +2,9 @@
 // S12.09b: the steps of a pathway, so a pathway suggestion can show them. PROTOTYPE. Synthetic data only.
 // The Marketplace pathway file is checksum-verified when a relation set is installed (src/market/add-slice.js). The steps are read from those
 // verified bytes then and written beside the slice as <slice id>.pathways.json, so the suggestion never needs the Marketplace folder.
-//   stepsOf(doc)                      -> [{ id, label, dueWithinHours? }] or null   (a pathway artefact: `stages`; a trajectory definition: `steps`)
+//   stepsOf(doc)                      -> [{ id, label, dueWithinHours?, code? }] or null   (a pathway artefact: `stages`; a trajectory definition: `steps`)
+//     S12.10d1: a step may carry `code` { system, code, display? } in SNOMED CT or LOINC. Any other system (ICD, RxNorm, ...) or a malformed code
+//     throws: a code is never silently dropped, changed or guessed. The installer refuses such a pathway. The code is not checked against a release.
 //   buildSidecar(sliceId, pathways)   -> text of the file; pathways: [{ id, version, steps }]
 //   readSidecar(dir, sliceId)         -> { steps: Map("id@version" -> steps), problem: null | 'unreadable' | 'altered' }   (no file: no steps, no problem)
 // A damaged or altered file gives no steps (the suggestion still works, without them); the loader reports it.
@@ -13,6 +15,17 @@ const crypto = require('crypto');
 
 const FORMAT = 'vcf/pathway-steps/1';
 const MAX_STEPS = 30, MAX_LABEL = 200;
+const STEP_SYSTEMS = ['http://snomed.info/sct', 'http://loinc.org'];
+const CODE = /^[A-Za-z0-9.-]{1,64}$/;
+
+function codeOf(c, stepId) {
+  const bad = why => { throw new Error(`step ${stepId}: ${why}`); };
+  if (!c || typeof c !== 'object' || Array.isArray(c)) bad('code must be { system, code, display? }');
+  if (!STEP_SYSTEMS.includes(c.system)) bad(`code system ${String(c.system).slice(0, 100)} is not allowed (SNOMED CT or LOINC only)`);
+  if (typeof c.code !== 'string' || !CODE.test(c.code)) bad('code.code is not a usable code');
+  const display = typeof c.display === 'string' && c.display.trim() ? { display: c.display.trim().slice(0, MAX_LABEL) } : {};
+  return { system: c.system, code: c.code, ...display };
+}
 const sum = text => 'sha256:' + crypto.createHash('sha256').update(text).digest('hex');
 const sidecarName = sliceId => `${sliceId}.pathways.json`;
 const key = (id, version) => `${id}@${version}`;
@@ -26,6 +39,7 @@ function stepsOf(doc) {
     if (!s || typeof s !== 'object' || typeof s.id !== 'string' || !s.id || typeof s.label !== 'string' || !s.label.trim()) continue;
     const step = { id: s.id.slice(0, 64), label: s.label.trim().slice(0, MAX_LABEL) };
     if (Number.isInteger(s.dueWithinHours) && s.dueWithinHours > 0) step.dueWithinHours = s.dueWithinHours;
+    if (s.code !== undefined) step.code = codeOf(s.code, step.id);
     out.push(step);
   }
   return out;
@@ -58,6 +72,11 @@ function selftest() {
     [{ id: 'measure', label: 'Measure' }, { id: 'recheck', label: 'Recheck', dueWithinHours: 6 }, { id: 'h', label: 'x' }], 'a trajectory: steps; entries without id or label dropped; only a positive whole number of hours kept');
   assert.deepStrictEqual([stepsOf(null), stepsOf({}), stepsOf({ stages: 'x' }), stepsOf({ stages: [] })], [null, null, null, []], 'no list: null; an empty list: empty');
   assert.strictEqual(stepsOf({ steps: Array.from({ length: 40 }, (_, i) => ({ id: 's' + i, label: 'L' })) }).length, MAX_STEPS);
+  const withCode = code => stepsOf({ steps: [{ id: 'a', label: 'A', code }] });
+  assert.deepStrictEqual(withCode({ system: 'http://loinc.org', code: '8310-5', display: ' Body temperature ', extra: 1 })[0].code, { system: 'http://loinc.org', code: '8310-5', display: 'Body temperature' }, 'S12.10d1: a LOINC code is kept');
+  assert.deepStrictEqual(withCode({ system: 'http://snomed.info/sct', code: '386725007' })[0].code, { system: 'http://snomed.info/sct', code: '386725007' }, 'a SNOMED CT code without display is kept');
+  for (const c of [{ system: 'http://hl7.org/fhir/sid/icd-10', code: 'R50.9' }, { system: 'http://www.nlm.nih.gov/research/umls/rxnorm', code: '161' }, { code: '1' }]) assert.throws(() => withCode(c), /step a: code system .* is not allowed/);
+  for (const c of [null, 'x', [], { system: 'http://loinc.org' }, { system: 'http://loinc.org', code: 'a b' }]) assert.throws(() => withCode(c), /step a: code/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-pws-'));
   try {
     assert.deepStrictEqual([readSidecar(dir, 'a.slice').problem, readSidecar(dir, 'a.slice').steps.size], [null, 0], 'no file: no steps, no problem');
