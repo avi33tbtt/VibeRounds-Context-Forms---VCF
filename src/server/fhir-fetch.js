@@ -3,7 +3,8 @@
 // S19.06 (W12): fill a CDS Hooks request's missing prefetch from the caller's FHIR server. PROTOTYPE. Synthetic data only. Not for clinical use.
 //   fillPrefetch(request, { servers, fetch }) -> the request, with each missing (or null) prefetch key read from request.fhirServer
 // `fhirServer` comes from the caller, so it is used ONLY when it is exactly one of `servers` (VCF_FHIR_SERVERS, none by default): VCF can never be pointed at another address.
-// The caller's fhirAuthorization token goes only there. No redirects, a time limit, a size limit, next pages only under the same base. Reads only; nothing is stored or logged.
+// The caller's fhirAuthorization token goes only there. No redirects, a time limit, a size limit, next pages only under the same base. Reads only (fillPrefetch, bundleForPopulate); nothing is stored or logged.
+// S20.04c: `writeTransaction` is the one write: it POSTs a transaction Bundle to a listed server, only when the caller of `$extract` gave `fhirServer`. Same list, same limits, same token rule.
 // Any failure throws FetchError with words and no token; a partly read search is never used ("not read" must not become "not on file").
 // Self-test:  node src/server/fhir-fetch.js --selftest
 const CDS = require('./cds-hooks');
@@ -101,7 +102,33 @@ async function bundleForPopulate(body, { servers = [], fetch: fetchImpl = fetch 
   return { ...body, parameter: [...body.parameter.filter(p => !(isObj(p) && (p.name === 'fhirServer' || p.name === 'fhirAuthorization'))), { name: 'bundle', resource: bundle }] };
 }
 
-module.exports = { fillPrefetch, bundleForPopulate, serverList, FetchError };
+// S20.04c (W19): SDC $extract with `fhirServer`: POST the transaction Bundle (PUT Observation/<id>, deterministic ids) to the base of a listed FHIR server.
+//   target = { server, token? } (from sdc-ops.extract `write`), bundle = the transaction Bundle. Returns the server's transaction-response Bundle.
+// Used ONLY when target.server is exactly one of `servers`; the token goes only there; no redirects, a time limit, a size limit. The server answers a transaction all or nothing, so a failure leaves nothing half written.
+// Any failure throws FetchError with words (and never the token). Nothing is stored or logged here.
+async function writeTransaction(target, bundle, { servers = [], fetch: fetchImpl = fetch } = {}) {
+  if (!servers.length) throw new FetchError('no FHIR server is configured (VCF_FHIR_SERVERS)');
+  const base = isObj(target) && typeof target.server === 'string' ? trim(target.server) : '';
+  if (!servers.includes(base)) throw new FetchError('fhirServer is not one this service is allowed to write to');
+  if (!isObj(bundle) || bundle.type !== 'transaction' || !Array.isArray(bundle.entry) || !bundle.entry.length) throw new TypeError('a transaction Bundle with entries is required');
+  const headers = { accept: 'application/fhir+json', 'content-type': 'application/fhir+json' };
+  if (target.token !== undefined) {
+    if (typeof target.token !== 'string' || !/^[\x21-\x7e]{1,8000}$/.test(target.token)) throw new FetchError('fhirAuthorization has no usable access_token');
+    headers.authorization = `Bearer ${target.token}`;
+  }
+  let r, text;
+  try {
+    r = await fetchImpl(base, { method: 'POST', headers, body: JSON.stringify(bundle), redirect: 'error', signal: AbortSignal.timeout(TIMEOUT_MS) });
+    text = await r.text();
+  } catch { throw new FetchError('the FHIR server could not be reached, redirected or did not answer in time'); }
+  if (!r.ok) throw new FetchError(`the FHIR server refused the write (answered ${r.status}); nothing was written`);
+  if (text.length > MAX_BYTES) throw new FetchError('the FHIR server sent too much data');
+  let out; try { out = JSON.parse(text); } catch { throw new FetchError('the FHIR server answer is not JSON'); }
+  if (!isObj(out) || out.resourceType !== 'Bundle' || out.type !== 'transaction-response') throw new FetchError('the FHIR server did not answer with a transaction-response Bundle');
+  return out;
+}
+
+module.exports = { fillPrefetch, bundleForPopulate, writeTransaction, serverList, FetchError };
 
 async function selftest() {
   const assert = require('assert');
@@ -197,6 +224,39 @@ async function selftest() {
     asked.length = 0;
     await bad(P(sub, { name: 'fhirServer', valueUri: 'http://169.254.169.254/latest' }), /not one this service is allowed/); assert.strictEqual(asked.length, 0, 'an unlisted address is never asked');
     await assert.rejects(bundleForPopulate(P(sub, srv), { servers: [base], fetch: server({ [`${base}/Patient/p1`]: { ok: false, status: 404 } }) }), /answered 404/);
+  }
+  // S20.04c: writeTransaction
+  {
+    const store = new Map(), seen = [], bundleOf = ids => ({ resourceType: 'Bundle', type: 'transaction', entry: ids.map(id => ({ resource: { resourceType: 'Observation', id }, request: { method: 'PUT', url: `Observation/${id}` } })) });
+    const srv = http.createServer((rq, rs) => {
+      let raw = ''; rq.on('data', c => { raw += c; }); rq.on('end', () => {
+        seen.push([rq.method, rq.url, rq.headers.authorization]);
+        rs.setHeader('content-type', 'application/fhir+json');
+        if (rq.method === 'POST' && rq.url === '/fhir') {
+          const b = JSON.parse(raw); b.entry.forEach(e => store.set(e.request.url, e.resource));
+          return rs.end(JSON.stringify({ resourceType: 'Bundle', type: 'transaction-response', entry: b.entry.map(() => ({ response: { status: '201 Created' } })) }));
+        }
+        const hit = store.get(rq.url.replace(/^\/fhir\//, '')); rs.statusCode = hit ? 200 : 404; rs.end(JSON.stringify(hit || { resourceType: 'OperationOutcome', issue: [] }));
+      });
+    });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${srv.address().port}/fhir`;
+    try {
+      const tx = bundleOf(['vcf-aaaaaaaaaaaa-1', 'vcf-aaaaaaaaaaaa-2']);
+      const out = await writeTransaction({ server: url + '/', token: 'tok' }, tx, { servers: [url] });
+      assert.strictEqual(out.type, 'transaction-response'); assert.deepStrictEqual(seen[0], ['POST', '/fhir', 'Bearer tok']);
+      const back = await (await fetch(`${url}/Observation/vcf-aaaaaaaaaaaa-2`)).json();
+      assert.deepStrictEqual(back, tx.entry[1].resource, 'written and read back');
+      await writeTransaction({ server: url }, tx, { servers: [url] }); assert.strictEqual(store.size, 2, 'the same Bundle twice changes nothing (PUT, same ids)');
+      seen.length = 0;
+      const no = (target, b, re, servers = [url]) => assert.rejects(writeTransaction(target, b, { servers }), re);
+      await no({ server: 'http://169.254.169.254/fhir' }, tx, /not one this service is allowed to write to/); await no({ server: url }, tx, /no FHIR server is configured/, []);
+      assert.strictEqual(seen.length, 0, 'an unlisted address is never written to');
+      await no({ server: url, token: 'a b' }, tx, /access_token/); await no({ server: url }, { ...tx, type: 'collection' }, TypeError); await no({ server: url }, { ...tx, entry: [] }, TypeError);
+      await assert.rejects(writeTransaction({ server: url }, tx, { servers: [url], fetch: async () => ({ ok: false, status: 422, text: async () => '{}' }) }), /refused the write \(answered 422\); nothing was written/);
+      await assert.rejects(writeTransaction({ server: url, token: 'sekret-tok' }, tx, { servers: [url], fetch: async () => { throw new Error('boom sekret-tok'); } }), e => e instanceof FetchError && !/sekret/.test(e.message));
+      await assert.rejects(writeTransaction({ server: url }, tx, { servers: [url], fetch: async () => ({ ok: true, status: 200, text: async () => JSON.stringify({ resourceType: 'Bundle', type: 'searchset' }) }) }), /transaction-response/);
+    } finally { await new Promise(r => srv.close(r)); }
   }
   console.log('fhir-fetch selftest OK');
 }

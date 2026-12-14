@@ -6,9 +6,10 @@
 //     in : subject (valueReference "Patient/<id>", optional), bundle (resource: a FHIR Bundle with the patient's data), asOf (valueDate, optional); over HTTP also fhirServer + fhirAuthorization instead of bundle (S20.04b)
 //     out: response (a QuestionnaireResponse, always in-progress; with no known value it is empty), issues (OperationOutcome: one information issue per item left empty, with the reason)
 //   extract(questionnaire, parameters) -> { status: 'ok' | 'nothing-to-extract' | 'refused', parameters?, outcome? }
-//     in : questionnaire-response (resource), subject (valueReference "Patient/<id>", optional)
-//     out: return (a Bundle of Observations, type collection), issues (OperationOutcome: one information issue per item skipped)
-// The data comes in the request (`bundle`). Reading it from a FHIR server is S20.04b (fhir-fetch.js `bundleForPopulate`, run by the HTTP layer before this); writing the result to one is S20.04c.
+//     in : questionnaire-response (resource), subject (valueReference "Patient/<id>", optional); S20.04c: transaction (valueBoolean), fhirServer (valueUri), fhirAuthorization (valueString)
+//     out: return (a Bundle of Observations, type collection; type transaction with PUT Observation/<id> entries when `transaction` is true or `fhirServer` is given), issues (OperationOutcome: one information issue per item skipped)
+//          with `fhirServer` the result also has `write: { server, token }`: the HTTP layer writes the transaction there (fhir-fetch.js `writeTransaction`) and adds the server's answer as `written`. Nothing is written unless the caller gives `fhirServer`.
+// The data comes in the request (`bundle`). Reading it from a FHIR server is S20.04b (fhir-fetch.js `bundleForPopulate`, run by the HTTP layer before this); writing the result to one is S20.04c (`writeTransaction`, run by the HTTP layer after this).
 // Self-test:  node src/server/sdc-ops.js --selftest
 const CX = require('../runtime/context');
 const PF = require('../runtime/prefill');
@@ -72,9 +73,20 @@ function populate(questionnaire, body, options) {
   return { response, filled: r.prefilled.length, parameters: { resourceType: 'Parameters', parameter } };
 }
 
+// S20.04c: the collection Bundle as a transaction. PUT with the deterministic id (vcf-<hash>-<n>), so writing the same response twice changes nothing.
+function toTransaction(bundle) {
+  return { resourceType: 'Bundle', type: 'transaction', entry: bundle.entry.map(e => ({ resource: e.resource, request: { method: 'PUT', url: `Observation/${e.resource.id}` } })) };
+}
+
 function extract(questionnaire, body) {
-  const p = readParameters(body, ['questionnaire-response', 'subject']);
+  const p = readParameters(body, ['questionnaire-response', 'subject', 'transaction', 'fhirServer', 'fhirAuthorization']);
   const subject = subjectOf(p.subject);
+  if (p.transaction && typeof p.transaction.valueBoolean !== 'boolean') throw new OpError('bad-parameters', 'transaction must be a valueBoolean');
+  if (p.fhirAuthorization && !p.fhirServer) throw new OpError('bad-parameters', 'parameter "fhirAuthorization" needs "fhirServer"');
+  if (p.fhirServer && (typeof p.fhirServer.valueUri !== 'string' || !p.fhirServer.valueUri)) throw new OpError('bad-parameters', 'fhirServer must be a valueUri');
+  if (p.fhirAuthorization && (typeof p.fhirAuthorization.valueString !== 'string' || !p.fhirAuthorization.valueString)) throw new OpError('bad-parameters', 'fhirAuthorization must be a valueString (the access token)');
+  if (p.fhirServer && p.transaction && p.transaction.valueBoolean === false) throw new OpError('bad-parameters', 'writing to "fhirServer" needs a transaction Bundle: "transaction" cannot be false');
+  const asTransaction = Boolean(p.fhirServer) || Boolean(p.transaction && p.transaction.valueBoolean);
   if (!p['questionnaire-response'] || !isObj(p['questionnaire-response'].resource)) throw new OpError('bad-parameters', 'parameter "questionnaire-response" (a QuestionnaireResponse as resource) is required');
   const r = EX.extract(questionnaire, p['questionnaire-response'].resource, subject !== undefined ? { subject } : {});
   if (r.status === 'refused') {
@@ -84,9 +96,11 @@ function extract(questionnaire, body) {
   }
   const issues = (r.skipped || []).map(s => info('informational', `${s.linkId}: ${s.message}`, `QuestionnaireResponse.item.where(linkId='${s.linkId}')`));
   const parameter = [];
-  if (r.bundle) parameter.push({ name: 'return', resource: r.bundle });
+  const bundle = r.bundle && asTransaction ? toTransaction(r.bundle) : r.bundle;
+  if (bundle) parameter.push({ name: 'return', resource: bundle });
   if (issues.length) parameter.push({ name: 'issues', resource: outcome(issues) });
-  return { status: r.status, observations: r.observations, parameters: { resourceType: 'Parameters', parameter } };
+  const write = bundle && p.fhirServer ? { server: p.fhirServer.valueUri, ...(p.fhirAuthorization ? { token: p.fhirAuthorization.valueString } : {}) } : undefined;   // nothing to extract: nothing to write
+  return { status: r.status, observations: r.observations, parameters: { resourceType: 'Parameters', parameter }, ...(write ? { write } : {}) };
 }
 
 module.exports = { populate, extract, OpError };
@@ -133,6 +147,21 @@ function selftest() {
   assert.strictEqual(x.status, 'refused'); assert.strictEqual(x.code, 'not-final'); assert.strictEqual(x.outcome.resourceType, 'OperationOutcome'); assert.strictEqual(x.outcome.issue[0].severity, 'error');
   assert.throws(() => extract(q, P()), e2 => e2 instanceof OpError);
   assert.throws(() => extract(q, P({ name: 'questionnaire-response', resource: filled }, { name: 'subject', valueReference: { reference: 'x' } })), e2 => e2 instanceof OpError);
+  // S20.04c: transaction form: PUT with the same deterministic ids; the resources are the same; writing is only asked for with fhirServer
+  const qrP = { name: 'questionnaire-response', resource: filled };
+  const tx = extract(q, P(qrP, { name: 'transaction', valueBoolean: true }));
+  const txb = tx.parameters.parameter.find(y => y.name === 'return').resource, plain = e.parameters.parameter.find(y => y.name === 'return').resource;
+  assert.strictEqual(txb.type, 'transaction'); assert.strictEqual(tx.write, undefined, 'transaction alone writes nothing');
+  assert.deepStrictEqual(txb.entry.map(y => y.resource), plain.entry.map(y => y.resource));
+  assert.ok(txb.entry.every(y => y.request.method === 'PUT' && y.request.url === `Observation/${y.resource.id}`));
+  assert.deepStrictEqual(extract(q, P(qrP, { name: 'transaction', valueBoolean: true })), tx, 'same input, same ids');
+  assert.strictEqual(extract(q, P(qrP, { name: 'transaction', valueBoolean: false })).parameters.parameter.find(y => y.name === 'return').resource.type, 'collection');
+  const wr = extract(q, P(qrP, { name: 'fhirServer', valueUri: 'http://h/fhir' }, { name: 'fhirAuthorization', valueString: 'tok' }));
+  assert.deepStrictEqual(wr.write, { server: 'http://h/fhir', token: 'tok' }); assert.strictEqual(wr.parameters.parameter.find(y => y.name === 'return').resource.type, 'transaction');
+  for (const [label, ps] of [['token alone', [{ name: 'fhirAuthorization', valueString: 'x' }]], ['transaction not boolean', [{ name: 'transaction', valueString: 'yes' }]], ['server not uri', [{ name: 'fhirServer', valueUri: 5 }]],
+    ['server and transaction false', [{ name: 'fhirServer', valueUri: 'http://h/fhir' }, { name: 'transaction', valueBoolean: false }]], ['server twice', [{ name: 'fhirServer', valueUri: 'http://h/fhir' }, { name: 'fhirServer', valueUri: 'http://h/fhir' }]]]) {
+    assert.throws(() => extract(q, P(qrP, ...ps)), e2 => e2 instanceof OpError && e2.code === 'bad-parameters', label);
+  }
   console.log('sdc-ops selftest: all passed');
 }
 if (require.main === module && process.argv.includes('--selftest')) selftest();

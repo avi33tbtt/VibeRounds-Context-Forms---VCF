@@ -13,7 +13,7 @@
 //   POST /suggest[?asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle (application/json or application/fhir+json) -> the T-062 result
 //   POST /prefill?formId=ID[&version=N&asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle -> the T-071 prefill result for that form (simple prefill, nothing stored, F-035)
 //   POST /Questionnaire/ID/$populate[?version=N]   body: FHIR Parameters (subject?, bundle, asOf?; or fhirServer + subject, S20.04b) -> Parameters (response, issues) (S20.04a, SDC; same rules as /prefill)
-//   POST /Questionnaire/ID/$extract[?version=N]    body: FHIR Parameters (questionnaire-response, subject?) -> Parameters (return, issues); a refusal is a 422 OperationOutcome (S20.04a)
+//   POST /Questionnaire/ID/$extract[?version=N]    body: FHIR Parameters (questionnaire-response, subject?, transaction?; fhirServer + fhirAuthorization? to write it, S20.04c) -> Parameters (return, issues, written?); a refusal is a 422 OperationOutcome (S20.04a)
 //   POST /extract?formId=ID[&version=N&subject=Patient/ID]   body: a completed QuestionnaireResponse -> Bundle of Observations (T-073b, F-044; simple extraction, nothing stored)
 //   GET  /cds-services, POST /cds-services/vcf-form-suggestions   CDS Hooks patient-view -> link cards only (T-074, F-053; prefetch only, nothing stored)
 //   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js, vcf-ui.css and the other pages), with a strict Content-Security-Policy (F-036)
@@ -266,7 +266,7 @@ function route(method, segs, ctx) {
     return { status: 200, body: { ...info, ...result } };
   } };
 
-  // S20.04a (W19): SDC operations, FHIR Parameters in and out; same rules as /prefill and /extract (see src/server/sdc-ops.js). Read-only, nothing stored.
+  // S20.04a (W19): SDC operations, FHIR Parameters in and out; same rules as /prefill and /extract (see src/server/sdc-ops.js). Nothing stored here; the one write is $extract with `fhirServer` to a listed FHIR server (S20.04c).
   if (n === 3 && a === 'Questionnaire' && (c === '$populate' || c === '$extract')) return { allow: ['POST'], run: async (req, url) => {
     const pick = pickForm(root, demo, b, url.searchParams.get('version'));            // the form is checked before the body is read
     const body = await readJson(req);
@@ -277,6 +277,10 @@ function route(method, segs, ctx) {
       else {
         out = SDC.extract(pick.form.questionnaire, body);
         if (out.status === 'refused') return { status: 422, body: out.outcome, headers: info };
+        if (out.write) {   // S20.04c: the only write, and only because the caller gave fhirServer; the server must be one of VCF_FHIR_SERVERS
+          const sent = out.parameters.parameter.find(x => x.name === 'return').resource;
+          out.parameters.parameter.push({ name: 'written', resource: await FF.writeTransaction(out.write, sent, { servers: ctx.fhirServers }) });
+        }
       }
     } catch (e) {
       if (e instanceof FF.FetchError) throw new ApiError(412, 'fhir-server', e.message);   // S20.04b: same answer as the CDS Hooks route
@@ -756,6 +760,38 @@ async function selftest() {
             }
             o = await call(srv, 'POST', '/Questionnaire/body-temperature/$populate', { body: PR([sub, { name: 'fhirServer', valueUri: url }]), type: 'application/fhir+json' });
             assert.strictEqual(o.status, 412, 'a server with no list reads nothing'); assert.strictEqual(errorCode(o), 'fhir-server');
+          } finally { await new Promise(r => s2.close(r)); await new Promise(r => fhir.close(r)); }
+        }
+        {   // S20.04c: $extract as a transaction Bundle, written to a listed FHIR server only when the caller asks, then read back
+          const store = new Map(), seen = [];
+          const fhir = require('http').createServer((rq, rs) => {
+            let raw = ''; rq.on('data', c => { raw += c; }); rq.on('end', () => {
+              seen.push([rq.method, rq.url, rq.headers.authorization]); rs.setHeader('content-type', 'application/fhir+json');
+              if (rq.method === 'POST' && rq.url === '/fhir') { const b = JSON.parse(raw); b.entry.forEach(e => store.set(e.request.url, e.resource)); return rs.end(JSON.stringify({ resourceType: 'Bundle', type: 'transaction-response', entry: b.entry.map(() => ({ response: { status: '201 Created' } })) })); }
+              const hit = store.get(rq.url.replace(/^\/fhir\//, '')); rs.statusCode = hit ? 200 : 404; rs.end(JSON.stringify(hit || { resourceType: 'OperationOutcome', issue: [] }));
+            });
+          });
+          await new Promise(r => fhir.listen(0, '127.0.0.1', r));
+          const url = `http://127.0.0.1:${fhir.address().port}/fhir`, s2 = await open({ fhirServers: [url] });
+          try {
+            const ex = (server, ps) => call(server, 'POST', '/Questionnaire/body-temperature/$extract', { body: PR([{ name: 'questionnaire-response', resource: done }, ...ps]), type: 'application/fhir+json' });
+            o = await ex(s2, [{ name: 'transaction', valueBoolean: true }]);   // asked for the transaction form only: nothing is written
+            assert.strictEqual(o.status, 200); const tx = o.json.parameter.find(x => x.name === 'return').resource; assert.strictEqual(tx.type, 'transaction');
+            assert.ok(!o.json.parameter.some(x => x.name === 'written') && seen.length === 0, 'no fhirServer: nothing is written');
+            o = await ex(s2, [{ name: 'fhirServer', valueUri: url }, { name: 'fhirAuthorization', valueString: 'tok-1234' }]);
+            assert.strictEqual(o.status, 200, o.text); assert.deepStrictEqual(o.json.parameter.find(x => x.name === 'return').resource, tx, 'the same transaction Bundle');
+            assert.strictEqual(o.json.parameter.find(x => x.name === 'written').resource.type, 'transaction-response');
+            assert.deepStrictEqual(seen[0], ['POST', '/fhir', 'Bearer tok-1234'], 'the token goes only to the listed server');
+            const obs = tx.entry[0].resource, back = await (await fetch(`${url}/Observation/${obs.id}`)).json();
+            assert.deepStrictEqual(back, obs, 'the extracted Observation is written and read back');
+            await ex(s2, [{ name: 'fhirServer', valueUri: url }]); assert.strictEqual(store.size, tx.entry.length, 'writing again changes nothing (same ids)');
+            seen.length = 0;
+            for (const [label, server, ps, st, code] of [['not listed', s2, [{ name: 'fhirServer', valueUri: 'http://127.0.0.1:9/fhir' }], 412, 'fhir-server'], ['no list', srv, [{ name: 'fhirServer', valueUri: url }], 412, 'fhir-server'],
+              ['listed base plus a path', s2, [{ name: 'fhirServer', valueUri: url + '/nope' }], 412, 'fhir-server'], ['token alone', s2, [{ name: 'fhirAuthorization', valueString: 'x' }], 400, 'bad-parameters'], ['transaction false', s2, [{ name: 'fhirServer', valueUri: url }, { name: 'transaction', valueBoolean: false }], 400, 'bad-parameters']]) {
+              r = await ex(server, ps); assert.strictEqual(r.status, st, label); assert.strictEqual(errorCode(r), code, label);
+            }
+            o = await call(s2, 'POST', '/Questionnaire/body-temperature/$extract', { body: PR([{ name: 'questionnaire-response', resource: qr }, { name: 'fhirServer', valueUri: url }]), type: 'application/fhir+json' });
+            assert.strictEqual(o.status, 422, 'a refused response is never written'); assert.ok(!seen.some(x => x[0] === 'POST'), 'nothing was posted for a refusal or a bad parameter');
           } finally { await new Promise(r => s2.close(r)); await new Promise(r => fhir.close(r)); }
         }
         o = await call(srv, 'POST', `/Questionnaire/body-temperature/$extract`, { body: PR([{ name: 'questionnaire-response', resource: qr }]) });
