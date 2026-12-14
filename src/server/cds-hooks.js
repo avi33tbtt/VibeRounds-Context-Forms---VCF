@@ -3,7 +3,7 @@
 // VCF CDS Hooks wrapper (T-074): patient-view or encounter-start (S20.05b) request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 //   discovery()                         -> the GET /cds-services body
 //   bundleFromRequest(request, hook)    -> { bundle, patientId }   (hook: the called service's, patient-view by default; throws CdsError with status 400 or 412)
-//   cardsFor(result, { baseUrl, titles }) -> { cards }            (result is the T-062 suggestion result; form cards, then S20.05c pathway cards)
+//   cardsFor(result, { baseUrl, titles }) -> { cards, extension }  (S20.05e1: extension says status, so no cards is never read as "nothing to suggest"; result is the T-062 suggestion result; form cards, then S20.05c pathway cards)
 //   checkResponse(response)             -> list of problems with the CDS Hooks card shape used here (empty = clean)
 // Rules (F-053): cards only link; there are never `suggestions`, `systemActions` or any write action. Only `prefetch` is read here:
 // this module fetches nothing (S19.06: fhir-fetch.js fills missing prefetch first, from a listed fhirServer only). A missing, null or paged search result is 412,
@@ -74,7 +74,7 @@ function pathwayCard(p) {
     summary: label + head + cut(p.pathwayName, MAX_SUMMARY - label.length - head.length - tail.length) + tail,
     indicator: 'info',
     extension: { [EXT]: { kind: 'pathway', pathwayId: p.pathwayId, pathwayVersion: p.pathwayVersion, pathwayName: p.pathwayName, relationshipId: p.relationshipId,
-      reviewState: p.reviewState, demo: p.demo, ...(p.reason === undefined ? {} : { reason: p.reason }), steps: p.steps } },
+      reviewState: p.reviewState, demo: p.demo, text: p.text, matched: p.matched, missing: p.missing, ...(p.reason === undefined ? {} : { reason: p.reason }), steps: p.steps } },
     source: { label: SOURCE_LABEL },
     detail: [md(p.text), ...(p.reason === undefined ? [] : [`Reason: ${md(p.reason)}`]), `Relationship ${md(p.relationshipId)} (${md(p.reviewState)}). Pathway version ${md(p.pathwayVersion)}.`,
       steps ? `Steps:\n${steps}` : 'Steps: not known.'].join('\n\n')
@@ -91,7 +91,7 @@ function cardsFor(result, { baseUrl, titles = new Map() }) {
       summary: label + head + cut(title, MAX_SUMMARY - label.length - head.length - tail.length) + tail,
       indicator: 'info',
       extension: { [EXT]: { kind: 'form', formId: s.formId, formVersion: s.formVersion, relationshipId: s.relationshipId, relationshipVersion: s.relationshipVersion,
-        reviewState: s.reviewState, demo: s.demo, evidence: s.evidence.map(e => ({ type: e.type, ref: e.ref })) } },
+        reviewState: s.reviewState, demo: s.demo, text: s.text, matched: s.matched, missing: s.missing, evidence: s.evidence.map(e => ({ type: e.type, ref: e.ref })) } },
       source: { label: SOURCE_LABEL },
       detail: [md(s.text), `Relationship ${md(s.relationshipId)} version ${s.relationshipVersion} (${md(s.reviewState)}). Form version ${s.formVersion}.`, `Evidence: ${evidence}.`].join('\n\n'),
       links: [
@@ -99,13 +99,18 @@ function cardsFor(result, { baseUrl, titles = new Map() }) {
         { label: 'Questionnaire (JSON)', url: `${baseUrl}/forms/${encodeURIComponent(s.formId)}/questionnaire?version=${s.formVersion}`, type: 'absolute' }
       ]
     };
-  }), ...(result.pathways || []).map(pathwayCard)] };
+  }), ...(result.pathways || []).map(pathwayCard)],
+    // S20.05e1: what a card list cannot say, as /suggest says it
+    extension: { [EXT]: { status: result.status, ...(result.reason === undefined ? {} : { reason: result.reason }), asOf: result.asOf, demo: result.demo,
+      gaps: result.gaps || [], suppressed: result.suppressed || [] } } };
 }
 
 function checkResponse(response) {
   const out = [];
   if (!isObj(response) || !Array.isArray(response.cards)) return ['cards must be a list'];
-  for (const k of Object.keys(response)) if (k !== 'cards') out.push(`unexpected field ${k}`);
+  for (const k of Object.keys(response)) if (k !== 'cards' && k !== 'extension') out.push(`unexpected field ${k}`);
+  const all = isObj(response.extension) ? response.extension[EXT] : null;
+  if (!isObj(all) || !['ok', 'insufficient-context'].includes(all.status) || !Array.isArray(all.gaps) || !Array.isArray(all.suppressed)) out.push(`response extension ${EXT} is missing or incomplete`);
   response.cards.forEach((c, i) => {
     const p = m => out.push(`cards[${i}]: ${m}`);
     if (!isObj(c)) return p('not an object');
@@ -157,23 +162,28 @@ async function selftest() {
   for (const k of Object.keys(SEARCHES)) { refused(r => { delete r.prefetch[k]; }, 412); refused(r => { r.prefetch[k] = null; }, 412); }
   refused(r => { r.prefetch.observations.link = [{ relation: 'next', url: 'x' }]; }, 412);
 
-  const long = cardsFor({ suggestions: [{ formId: 'f', formVersion: 1, relationshipId: 'r', relationshipVersion: 1, reviewState: 'proposed', demo: true, text: '[x](http://evil)', evidence: [] }] },
+  const long = cardsFor({ status: 'ok', asOf: null, demo: true, suggestions: [{ formId: 'f', formVersion: 1, relationshipId: 'r', relationshipVersion: 1, reviewState: 'proposed', demo: true, text: '[x](http://evil)', evidence: [] }] },
     { baseUrl: 'http://127.0.0.1:1', titles: new Map([['f@1', 'T'.repeat(300)]]) });
   assert.deepStrictEqual(checkResponse(long), []);
   assert.ok(long.cards[0].summary.startsWith(R.DEMO_LABEL));
   assert.ok(!long.cards[0].detail.includes('](http'), 'authored text cannot make a link');
-  assert.ok(checkResponse({ cards: [{ ...long.cards[0], suggestions: [] }] }).length, 'an action is reported');
-  assert.deepStrictEqual(long.cards[0].extension[EXT], { kind: 'form', formId: 'f', formVersion: 1, relationshipId: 'r', relationshipVersion: 1, reviewState: 'proposed', demo: true, evidence: [] });
+  assert.ok(checkResponse({ ...long, cards: [{ ...long.cards[0], suggestions: [] }] }).length, 'an action is reported');
+  assert.deepStrictEqual(long.cards[0].extension[EXT], { kind: 'form', formId: 'f', formVersion: 1, relationshipId: 'r', relationshipVersion: 1, reviewState: 'proposed', demo: true, text: '[x](http://evil)', matched: undefined, missing: undefined, evidence: [] });
   const bare = { ...long.cards[0] }; delete bare.extension;
-  assert.deepStrictEqual(checkResponse({ cards: [bare] }), [`cards[0]: extension ${EXT} is missing or incomplete`]);
+  assert.deepStrictEqual(checkResponse({ ...long, cards: [bare] }), [`cards[0]: extension ${EXT} is missing or incomplete`]);
 
+  const unsure = cardsFor({ status: 'insufficient-context', reason: 'why', asOf: '2026-12-15', demo: false, suggestions: [], gaps: [{ source: 's', code: 'c', message: 'm' }] }, { baseUrl: 'http://127.0.0.1:1' });
+  assert.deepStrictEqual(checkResponse(unsure), []);
+  assert.deepStrictEqual([unsure.cards, unsure.extension[EXT].status, unsure.extension[EXT].reason, unsure.extension[EXT].gaps.length], [[], 'insufficient-context', 'why', 1]);
+  assert.ok(checkResponse({ cards: [] }).length, 'an answer that does not say its status is reported');
   const pw = { pathwayId: 'dm', pathwayVersion: '0.1.0', pathwayName: 'P'.repeat(300), relationshipId: 'r', reviewState: 'draft', demo: true, text: 't', steps: [{ id: 'a', label: '[x](http://evil)' }] };
-  const pc = cardsFor({ suggestions: [], pathways: [pw] }, { baseUrl: 'http://127.0.0.1:1' });
-  assert.deepStrictEqual(checkResponse(pc), []);
+  const pc = cardsFor({ status: 'ok', asOf: null, demo: true, suggestions: [], pathways: [pw] }, { baseUrl: 'http://127.0.0.1:1' });
+  assert.deepStrictEqual(pc.cards.length, 1);
+  assert.deepStrictEqual(checkResponse({ ...pc, extension: unsure.extension }), []);
   assert.ok(pc.cards[0].summary.length <= MAX_SUMMARY && pc.cards[0].summary.startsWith(R.DEMO_LABEL));
   assert.ok(!pc.cards[0].detail.includes('](http'), 'a step label cannot make a link');
   assert.deepStrictEqual([pc.cards[0].extension[EXT].steps, 'links' in pc.cards[0]], [pw.steps, false]);
-  assert.ok(checkResponse({ cards: [{ ...pc.cards[0], suggestions: [] }] }).length);
+  assert.ok(checkResponse({ ...unsure, cards: [{ ...pc.cards[0], suggestions: [] }] }).length);
 
   // the real server, demo mode, a starter draft and the demo slice (draft relations) in a temp folder
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-cds-'));
@@ -209,12 +219,12 @@ async function selftest() {
     assert.deepStrictEqual([started.status, started.json], [200, res.json], 'the same patient gets the same cards from both hooks');
     assert.strictEqual((await call(port, 'POST', startUrl, sample())).status, 400, 'each service takes its own hook only');
     const none = sample(); none.prefetch.conditions.entry = [];
-    assert.deepStrictEqual((await call(port, 'POST', url, none)).json, { cards: [] });
+    assert.deepStrictEqual((await call(port, 'POST', url, none)).json.cards, []);
     const partial = sample(); delete partial.prefetch.observations;
     assert.strictEqual((await call(port, 'POST', url, partial)).status, 412);
     assert.strictEqual((await call(port, 'POST', '/cds-services/other', sample())).status, 404);
     assert.strictEqual((await call(port, 'GET', url)).status, 405);
-    assert.deepStrictEqual((await call(await open(false), 'POST', url, sample())).json, { cards: [] }, 'a draft relation never fires without demo');
+    assert.deepStrictEqual((await call(await open(false), 'POST', url, sample())).json.cards, [], 'a draft relation never fires without demo');
   } finally {
     for (const s of servers) s.close();
     fs.rmSync(root, { recursive: true, force: true });
