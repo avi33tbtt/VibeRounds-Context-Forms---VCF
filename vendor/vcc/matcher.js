@@ -1,12 +1,13 @@
 // VENDORED FILE. DO NOT EDIT BY HAND.
 // Source repo: https://github.com/avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR
 // Source path: src/connectome/matcher.js
-// Source commit: d9bc11c57b0fa166d88bb6b63dfa3506121a67f8
-// Source sha256: 7e9862bc1e1a602c1e30254f9bcc196e9a92b610ca2053c0117a217005f167fd
+// Source commit: 38cc396c7886f8838445adec65597bf02493b04c
+// Source sha256: 02b05573dd2d0314024832dfcefa282dde4947c644fb0623347bd69ffecca768
 // Its own --selftest needs VCC fixtures and is not run here. Prototype, synthetic data only. See vendor/PROVENANCE.json.
 // ---- end of vendored header ----
 'use strict';
 // Shared matcher, S6.14 (program/CONNECTOME_SLICES.md in the EMR repo, docs/SLICES.md). Pure, no dependencies, no clock, no network. By code, no LLM.
+//   (items of type Observation also carry `value`: { number, comparator, unit } or null; the latest one per code is what a `value` condition reads)
 //   match(merged, items, { demo, asOf, responses })  -> { format, demo, status, results, suppressed, gaps, matchedElements }
 //     merged  the result of mergeSlices (nodes, relations, concepts, requirements)
 //     items   patient items as from src/fhir/extract.js extractBundle().items: { type, concepts: ["system|code"], date }. Nothing else is read; nothing is kept.
@@ -24,7 +25,7 @@
 // all met -> suggested, else not-enough-data. `requires` from an element the patient has: checked too (one reading is enough).
 // A package's requires (from a pathway, rule or analytics-spec) use the slice's `requirements` for that element: minReadings, and maxIntervalHours between
 // the newest minReadings readings.
-// `when` on a signals relation (S5.09c3, judged by ./when.js; only items of type Observation count for recency): it REPLACES "the patient lacks the element",
+// `when` on a signals relation (S5.09c3, judged by ./when.js; only items of type Observation count for recency and value): it REPLACES "the patient lacks the element",
 // so an old reading can be asked for again. true: as above (a pathway's requires still apply). false: listed in `suppressed`. unknown: listed in `gaps`, never guessed.
 // Self-test:  node src/connectome/matcher.js --selftest
 
@@ -32,6 +33,13 @@ const { evaluateWhen } = require('./when');
 
 const FORMAT = 'vcc-fhir/match/1';
 const PACKAGE_KINDS = ['pathway', 'rule', 'analytics-spec'];
+
+// value and unit of an item for the `value` leaf of `when` (S20.04b2). Only a plain number counts; a coded or missing value gives no number (unknown, never guessed).
+// A panel's parts are items of their own with componentOf set; the panel's own item has no value, so a limit on the panel code is unknown.
+function numberOf(v) {
+  if (!v || typeof v.number !== 'number' || !Number.isFinite(v.number)) return { value: null, unit: null };
+  return { value: v.number, unit: typeof v.unit === 'string' && v.unit ? v.unit : null, ...(v.comparator ? { comparator: v.comparator } : {}) };
+}
 
 function match(merged, items, opts = {}) {
   const demo = opts.demo === true;
@@ -53,7 +61,7 @@ function match(merged, items, opts = {}) {
   const observations = {};
   const time = d => { const t = Date.parse(d); return Number.isNaN(t) ? -Infinity : t; };
   for (const it of items || []) if (it.type === 'Observation') for (const code of it.concepts || []) {
-    if (!observations[code] || time(it.date) > time(observations[code].date)) observations[code] = { date: it.date || null };
+    if (!observations[code] || time(it.date) > time(observations[code].date)) observations[code] = { date: it.date || null, ...numberOf(it.value) };
   }
   const context = { asOf: opts.asOf, observations, responses: opts.responses === undefined ? [] : opts.responses };
   const suppressed = [], gaps = [];
@@ -225,6 +233,35 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepStrictEqual(out(go('pt-dm2-a', { demo: false })), ['no-match', [], [], []]);
     assert.ok(go('pt-dm2-missing-a1c').results[0].draft);
   }
+  // `value` (S20.04b2): the latest result against a limit in a stated unit, on the real fixture Bundles; outcomes as VCF's value leaf
+  {
+    const ws = JSON.parse(fs.readFileSync(path.join(root, 'fixtures', 'when', 'fever-dm2.slice.json'), 'utf8'));
+    const vm = when => { const c = JSON.parse(JSON.stringify(ws)); c.relations.find(r => r.id === 'type-2-diabetes-signals-hba1c').when = when; c.checksum = sliceChecksum(c); assert.deepStrictEqual(validateSlice(c).errors, [], JSON.stringify(when)); return mergeSlices([c]); };
+    const items = n => extractBundle(JSON.parse(fs.readFileSync(path.join(root, 'fixtures', `${n}.json`), 'utf8'))).items;
+    const A1C = 'http://loinc.org|4548-4', A1CEL = 'element:dm.hba1c';
+    const lim = (cmp, value, unit = '%', concept = A1C) => ({ op: 'value', concept, cmp, value, unit });
+    const out = (when, n, extra) => { const r = match(vm(when), items(n), { demo: true, asOf: '2026-12-07', ...extra }); return [r.status, r.results.map(x => x.target), r.suppressed.map(x => x.target), r.gaps.map(x => x.target)]; };
+    // pt-dm2-a: HbA1c 8.2 % on 2026-08-20 is the latest (an older 8.9 is ignored)
+    assert.deepStrictEqual(out(lim('gt', 8), 'pt-dm2-a'), ['suggested', [A1CEL], [], []]);
+    assert.deepStrictEqual(out(lim('gt', 8.2), 'pt-dm2-a'), ['no-match', [], [A1CEL], []]);
+    assert.deepStrictEqual(out(lim('gte', 8.2), 'pt-dm2-a'), ['suggested', [A1CEL], [], []]);
+    assert.deepStrictEqual(out(lim('lt', 8), 'pt-dm2-a'), ['no-match', [], [A1CEL], []]);
+    // another unit is never compared: a gap, not a guess
+    const g = match(vm(lim('gt', 8, 'mmol/mol')), items('pt-dm2-a'), { demo: true, asOf: '2026-12-07' });
+    assert.deepStrictEqual([g.status, g.results, g.suppressed.length, g.gaps.map(x => x.target)], ['not-enough-data', [], 0, [A1CEL]]);
+    assert.match(g.gaps[0].trace[0].detail, /in "%", not "mmol\/mol" \(no conversion\)/);
+    // no HbA1c on file is false (suppressed); the value test does not need asOf
+    assert.deepStrictEqual(out(lim('gt', 8), 'pt-dm2-missing-a1c'), ['no-match', [], [A1CEL], []]);
+    assert.deepStrictEqual(out(lim('gt', 8), 'pt-dm2-a', { asOf: undefined }), ['suggested', [A1CEL], [], []]);
+    // a blood pressure panel's own item has no number: unknown
+    assert.deepStrictEqual(out(lim('gt', 140, 'mm[Hg]', 'http://loinc.org|85354-9'), 'pt-dm2htn-c'), ['not-enough-data', [], [], [A1CEL]]);
+    // the latest value of one code only: pt-dm2htn-c has 7.4 %
+    assert.deepStrictEqual(out(lim('lte', 7.4), 'pt-dm2htn-c'), ['suggested', [A1CEL], [], []]);
+    // an inexact result (a comparator) is unknown, and a draft relation is still hidden outside demo mode
+    const cmpItems = [{ type: 'Observation', concepts: ['http://snomed.info/sct|44054006'], date: '2026-01-01' }, { type: 'Observation', concepts: [A1C], date: '2026-12-01', value: { number: 9.5, comparator: '>', unit: '%' } }];
+    assert.deepStrictEqual(match(vm(lim('gt', 9)), cmpItems, { demo: true, asOf: '2026-12-07' }).gaps.map(x => x.target), [A1CEL]);
+    assert.strictEqual(match(vm(lim('gt', 8)), items('pt-dm2-a'), { demo: false, asOf: '2026-12-07' }).status, 'no-match');
+  }
   // matchSpecs: which analytics profiles suit the data (S3.08a)
   {
     const { matchSpecs } = module.exports;
@@ -265,5 +302,15 @@ if (require.main === module && process.argv.includes('--selftest')) {
     for (const n of ['pt-fever-d', 'pt-empty']) assert.deepStrictEqual([sp(n, true).status, sp(n, true).specs], ['no-matching-profile', []], n);
     for (const n of ['pt-dm2-a', 'pt-dm2htn-c', 'pt-htn-b']) assert.strictEqual(sp(n, false).status, 'no-matching-profile', n);
   }
+  // S5.12c2a: an element's signal to an analytics-spec is knowledge for the Case app, never a suggestion here; the patient's result is unchanged
+  { const sig = { id: 'dm2-signals-hba1c-recency', relationType: 'signals', from: { kind: 'element', id: 'dm.type-2-diabetes' }, to: { kind: 'analytics-spec', id: 'dm.hba1c-recency' }, rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' };
+    const withSpec = { ...merged, nodes: [...merged.nodes, { kind: 'analytics-spec', id: 'dm.hba1c-recency', version: '0.1.0', name: 'HbA1c recency' }], relations: [...merged.relations, sig] };
+    const items = extractBundle(JSON.parse(fs.readFileSync(path.join(root, 'fixtures', 'pt-dm2-a.json'), 'utf8'))).items;
+    assert.deepStrictEqual(match(withSpec, items, { demo: true }), run('pt-dm2-a', true)); }
+  // S5.12d2: likewise an element's signal to a Cohort disease module (kind module) gives no suggestion here
+  { const sig = { id: 'dm2-signals-dm2-module', relationType: 'signals', from: { kind: 'element', id: 'dm.type-2-diabetes' }, to: { kind: 'module', id: 'dm2' }, rationale: 'Demo only.', source: 'authored', reviewStatus: 'draft', version: '0.1.0' };
+    const withMod = { ...merged, nodes: [...merged.nodes, { kind: 'module', id: 'dm2', version: '0.1.0', name: 'Type 2 diabetes' }], relations: [...merged.relations, sig] };
+    const items = extractBundle(JSON.parse(fs.readFileSync(path.join(root, 'fixtures', 'pt-dm2-a.json'), 'utf8'))).items;
+    assert.deepStrictEqual(match(withMod, items, { demo: true }), run('pt-dm2-a', true)); }
   console.log('matcher selftest passed');
 }

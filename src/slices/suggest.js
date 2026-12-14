@@ -17,6 +17,9 @@ const { evaluateWhen } = require('../../vendor/vcc/when');
 
 const T = require('../terminology'), SC = require('../forms/schema');
 const displayOf = id => { const c = SC.parseConceptId(id) ? T.lookup(id) : null; return c ? c.display : String(id); };
+// S20.04b3: the matcher's value shape ({ number, comparator?, unit }) from a context observation. Only a plain quantity gives a number; a coded, text or panel value gives null (unknown, never guessed).
+const valueOf = o => (o && (o.valueType === 'quantity' || o.valueType === 'integer') && typeof o.value === 'number' && Number.isFinite(o.value)
+  ? { number: o.value, unit: typeof o.unit === 'string' && o.unit ? o.unit : null, ...(o.comparator ? { comparator: o.comparator } : {}) } : null);
 const versionNumber = v => { const m = /^(\d+)\.(\d{1,2})\.(\d{1,2})$/.exec(v); return m ? +m[1] * 10000 + +m[2] * 100 + +m[3] : null; };
 const cmp = (...keys) => (a, b) => { for (const k of keys) if (a[k] !== b[k]) return String(a[k]) < String(b[k]) ? -1 : 1; return 0; };
 
@@ -27,7 +30,7 @@ function suggestFromSlices(context, loaded, { forms, demo = false } = {}) {
   if (!context || context.status !== 'ok') return insufficient((context && context.reason) || 'the context is insufficient');
 
   const items = [...context.triggers.map(id => ({ type: 'Condition', concepts: [id] })),
-    ...Object.entries(context.observations).map(([id, o]) => ({ type: 'Observation', concepts: [id], date: o.date }))];
+    ...Object.entries(context.observations).map(([id, o]) => ({ type: 'Observation', concepts: [id], date: o.date, value: valueOf(o) }))];
   const m = match(loaded.merged, items, { demo, asOf: context.asOf, responses: context.responses });
   const rels = new Map(loaded.relationships.map(r => [r.id, r]));
   const triggered = r => r.triggers.filter(id => context.triggers.includes(id));
@@ -151,6 +154,26 @@ if (require.main === module && process.argv.includes('--selftest')) {
     assert.deepStrictEqual(fromComplaint({ valueBoolean: false }).suggestions, []);
     assert.deepStrictEqual(fromComplaint({ status: 'entered-in-error' }).suggestions, []);
     assert.deepStrictEqual(suggestFromSlices(resolveContext(fb, { asOf: '2026-12-07' }), loadSlices({ dir, forms }), { forms }).suggestions, [], 'nothing before activation or outside demo');
+    // S20.04b3: a `value` condition on the slice path (value and unit passed to the matcher); outcomes as VCF's own value leaf. pt-dm2-a: HbA1c 8.2 %
+    {
+      const A1C = 'http://loinc.org|4548-4', sl2 = require('../../vendor/vcc/slice');
+      const vdir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-val-'));
+      try {
+        const vctx = resolveContext(read('fixtures/emr/pt-dm2-a.json'), { asOf: '2026-12-07' });
+        const run = lim => {
+          const c = JSON.parse(JSON.stringify(slice)); c.relations.find(r => r.id === 'type-2-diabetes-signals-hba1c').when = { op: 'value', concept: A1C, ...lim }; c.checksum = sl2.sliceChecksum(c);
+          fs.writeFileSync(path.join(vdir, 'a.slice.json'), JSON.stringify(c));
+          fs.writeFileSync(path.join(vdir, 'installed.json'), JSON.stringify({ format: INSTALLED, slices: [c.id], activated: ['type-2-diabetes-signals-hba1c'] }));
+          return suggestFromSlices(vctx, loadSlices({ dir: vdir, forms, demo: true }), { forms, demo: true });
+        };
+        assert.strictEqual(run({ cmp: 'gt', value: 8, unit: '%' }).suggestions.length, 1, 'above the limit: suggested');
+        const below = run({ cmp: 'gt', value: 8.2, unit: '%' });
+        assert.deepStrictEqual([below.suggestions.length, below.suppressed.map(x => x.code)], [0, ['when-false']], 'not above the limit: suppressed');
+        const wrong = run({ cmp: 'gt', value: 8, unit: 'mmol/mol' });
+        assert.deepStrictEqual([wrong.suggestions.length, wrong.suppressed.length, wrong.gaps.map(x => x.code)], [0, 0, ['when-undecided']], 'wrong unit: a gap, never a guess');
+        assert.match(wrong.gaps[0].message, /no conversion/);
+      } finally { fs.rmSync(vdir, { recursive: true, force: true }); }
+    }
     // S5.13c2: pathway recommendations: only after activation, only on an active condition, never a form; fever gives none
     const pdir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-pw-'));
     try {

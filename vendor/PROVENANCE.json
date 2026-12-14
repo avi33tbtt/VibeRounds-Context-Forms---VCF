@@ -68,11 +68,11 @@
       "path": "vendor/vcc/matcher.js",
       "repo": "avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR",
       "sourcePath": "src/connectome/matcher.js",
-      "commit": "d9bc11c57b0fa166d88bb6b63dfa3506121a67f8",
-      "sourceSha256": "7e9862bc1e1a602c1e30254f9bcc196e9a92b610ca2053c0117a217005f167fd",
-      "vendoredSha256": "a8b0c98e4d12134b557b0d664ff4fb1b9932137eb999da9ae8ac6792ac356002",
-      "bytes": 20083,
-      "why": "S5.09d1 the shared matcher that judges slice relations, including `when`"
+      "commit": "38cc396c7886f8838445adec65597bf02493b04c",
+      "sourceSha256": "02b05573dd2d0314024832dfcefa282dde4947c644fb0623347bd69ffecca768",
+      "vendoredSha256": "7a4e9fadf111c532e0ea0f224d3aa1baeb29d0c431582b1f21a945aeed163f83",
+      "bytes": 25581,
+      "why": "S5.09d1 matcher"
     },
     {
       "path": "vendor/vcc/slice.js",
@@ -88,11 +88,11 @@
       "path": "vendor/vcc/when.js",
       "repo": "avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR",
       "sourcePath": "src/connectome/when.js",
-      "commit": "d9bc11c57b0fa166d88bb6b63dfa3506121a67f8",
-      "sourceSha256": "ed7bc8741b9aa667e82d326f80ef087d522e3931bd68ccd98d052d186b77ae17",
-      "vendoredSha256": "599260fa76b636d8a5e8bd60ac0aefb9a073b19300fe9d0f12c273b156849c38",
-      "bytes": 13127,
-      "why": "S5.09d1 `when` check and evaluator, used by matcher.js and slice.js"
+      "commit": "38cc396c7886f8838445adec65597bf02493b04c",
+      "sourceSha256": "7885b83417f587fb4bdd9a39750f7e6436147de4898311a247d243cc1a24207e",
+      "vendoredSha256": "aed33f06ade6a2363cfcda16f97a5f84a0780eaea9f1cb54a1947e6ac397fb6c",
+      "bytes": 18397,
+      "why": "S5.09d1 when conditions"
     },
     {
       "path": "vendor/market/package-v2-schema.js",
