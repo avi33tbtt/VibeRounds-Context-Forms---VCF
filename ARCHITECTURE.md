@@ -237,7 +237,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `src/server/`
 - `.gitkeep` (0 lines)
 - `app.js` (1296 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
-- `cds-hooks.js` (235 lines): VCF CDS Hooks wrapper (T-074): patient-view or encounter-start (S20.05b) request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
+- `cds-hooks.js` (247 lines): VCF CDS Hooks wrapper (T-074): patient-view or encounter-start (S20.05b) request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 - `fhir-fetch.js` (264 lines): S19.06 (W12): fill a CDS Hooks request's missing prefetch from the caller's FHIR server. PROTOTYPE. Synthetic data only. Not for clinical use.
 - `sdc-ops.js` (167 lines): S20.04a (W19): SDC operations `Questionnaire/{id}/$populate` and `$extract` as FHIR Parameters in and out. PROTOTYPE. Synthetic data only. Not for clinical use.
 

@@ -301,7 +301,7 @@ function route(method, segs, ctx) {
     try { input = CDS.bundleFromRequest(await FF.fillPrefetch(request, { servers: ctx.fhirServers }), CDS.SERVICES[b]); }   // S19.06: reads only from a listed fhirServer
     catch (e) { if (e instanceof FF.FetchError) throw new ApiError(412, 'fhir-server', e.message); if (e instanceof CDS.CdsError) throw new ApiError(e.status, e.code, e.message); throw e; }
     const f = loadForms(root, demo);
-    const options = { asOf: ctx.now().toISOString().slice(0, 10), patientId: input.patientId, forms: f.entries.map(e => ({ id: e.form.id, version: e.form.version, status: e.form.status })), demo };
+    const options = { asOf: input.asOf || ctx.now().toISOString().slice(0, 10), patientId: input.patientId, forms: f.entries.map(e => ({ id: e.form.id, version: e.form.version, status: e.form.status })), demo };
     const result = suggestFor(ctx, input.bundle, f, options);
     const titles = new Map(f.entries.map(e => [`${e.form.id}@${e.form.version}`, e.form.title]));
     return { status: 200, body: CDS.cardsFor(result, { baseUrl: `http://${host}`, titles }) };

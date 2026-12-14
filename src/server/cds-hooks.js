@@ -2,7 +2,7 @@
 'use strict';
 // VCF CDS Hooks wrapper (T-074): patient-view or encounter-start (S20.05b) request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 //   discovery()                         -> the GET /cds-services body
-//   bundleFromRequest(request, hook)    -> { bundle, patientId }   (hook: the called service's, patient-view by default; throws CdsError with status 400 or 412)
+//   bundleFromRequest(request, hook)    -> { bundle, patientId, asOf? }   (asOf: S20.05e3a, the caller's date from extension[EXT].asOf; hook: the called service's, patient-view by default; throws CdsError with status 400 or 412)
 //   cardsFor(result, { baseUrl, titles }) -> { cards, extension }  (S20.05e1: extension says status, so no cards is never read as "nothing to suggest"; result is the T-062 suggestion result; form cards, then S20.05c pathway cards)
 //   checkResponse(response)             -> list of problems with the CDS Hooks card shape used here (empty = clean)
 // Rules (F-053): cards only link; there are never `suggestions`, `systemActions` or any write action. Only `prefetch` is read here:
@@ -25,6 +25,7 @@ class CdsError extends Error {
 }
 const isObj = x => x !== null && typeof x === 'object' && !Array.isArray(x);
 const isStr = x => typeof x === 'string' && x.length > 0;
+const isDay = x => { if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x)) return false; const d = new Date(`${x}T00:00:00Z`); return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === x; };
 
 function discovery() {
   const prefetch = { patient: 'Patient/{{context.patientId}}' };
@@ -42,6 +43,10 @@ function bundleFromRequest(request, hook = 'patient-view') {
   const context = request.context;
   if (!isObj(context) || !isStr(context.userId) || typeof context.patientId !== 'string' || !FHIR_ID.test(context.patientId)) bad('bad-context', 'context needs userId and a patientId that is a FHIR id');
   if (hook === 'encounter-start' && (typeof context.encounterId !== 'string' || !FHIR_ID.test(context.encounterId))) bad('bad-context', 'encounter-start context needs an encounterId that is a FHIR id');
+  // S20.05e3a: a CDS Hooks call has no date; a caller in another time zone may name its own. A date that is wrong is refused, never replaced by ours.
+  const own = isObj(request.extension) ? request.extension[EXT] : undefined;
+  if (own !== undefined && (!isObj(own) || (own.asOf !== undefined && !isDay(own.asOf)))) bad('bad-as-of', `extension ${EXT}.asOf must be a real date like 2026-12-08`);
+  const asOf = own && own.asOf;
   const patientId = context.patientId, prefetch = request.prefetch;
   if (!isObj(prefetch)) missing('prefetch is required; this service does not fetch from a FHIR server');
 
@@ -59,7 +64,7 @@ function bundleFromRequest(request, hook = 'patient-view') {
     if (set.entry !== undefined && !Array.isArray(set.entry)) bad('bad-prefetch', `prefetch.${key}.entry must be a list`);
     for (const e of set.entry || []) if (isObj(e) && isObj(e.resource) && e.resource.resourceType === type) entry.push({ resource: e.resource });
   }
-  return { bundle: { resourceType: 'Bundle', type: 'collection', entry }, patientId };
+  return { bundle: { resourceType: 'Bundle', type: 'collection', entry }, patientId, ...(asOf === undefined ? {} : { asOf }) };
 }
 
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
@@ -155,6 +160,11 @@ async function selftest() {
   for (const bad of [undefined, '../x']) { const r = atStart(); r.context.encounterId = bad; assert.throws(() => bundleFromRequest(r, 'encounter-start'), e => e.code === 'bad-context'); }
   assert.deepStrictEqual(discovery().services.map(s => s.hook), ['patient-view', 'encounter-start']);
   refused(r => { delete r.hookInstance; }, 400);
+  for (const asOf of ['2026-02-30', 'today', 5, null]) refused(r => { r.extension = { [EXT]: { asOf } }; }, 400);
+  refused(r => { r.extension = { [EXT]: 'x' }; }, 400);
+  const dated = () => { const r = sample(); r.extension = { [EXT]: { asOf: '2026-12-08' } }; return r; };
+  assert.strictEqual(bundleFromRequest(dated()).asOf, '2026-12-08');
+  assert.ok(!('asOf' in bundleFromRequest(sample())));
   refused(r => { delete r.context.userId; }, 400);
   refused(r => { r.context.patientId = '../x'; }, 400);
   refused(r => { r.prefetch.patient.id = 'someone-else'; }, 400);
@@ -214,6 +224,8 @@ async function selftest() {
     assert.ok(card.links[1].url.includes(`/forms/${card.extension[EXT].formId}/`), 'the data and the link name the same form');
     assert.strictEqual(card.links[0].url, `http://127.0.0.1:${port}/ui/fill.html`);
     assert.deepStrictEqual(orderLikeWords([card.summary, card.source.label, ...card.links.map(l => l.label)].join(' ')), []);
+    const onDate = await call(port, 'POST', url, dated());
+    assert.deepStrictEqual([onDate.status, onDate.json.extension[EXT].asOf], [200, '2026-12-08'], 'the caller\'s date is the one used');
     const startUrl = `${url}-encounter-start`;
     const started = await call(port, 'POST', startUrl, atStart());
     assert.deepStrictEqual([started.status, started.json], [200, res.json], 'the same patient gets the same cards from both hooks');
