@@ -3,7 +3,7 @@
 // VCF CDS Hooks wrapper (T-074): patient-view or encounter-start (S20.05b) request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 //   discovery()                         -> the GET /cds-services body
 //   bundleFromRequest(request, hook)    -> { bundle, patientId }   (hook: the called service's, patient-view by default; throws CdsError with status 400 or 412)
-//   cardsFor(result, { baseUrl, titles }) -> { cards }            (result is the T-062 suggestion result)
+//   cardsFor(result, { baseUrl, titles }) -> { cards }            (result is the T-062 suggestion result; form cards, then S20.05c pathway cards)
 //   checkResponse(response)             -> list of problems with the CDS Hooks card shape used here (empty = clean)
 // Rules (F-053): cards only link; there are never `suggestions`, `systemActions` or any write action. Only `prefetch` is read here:
 // this module fetches nothing (S19.06: fhir-fetch.js fills missing prefetch first, from a listed fhirServer only). A missing, null or paged search result is 412,
@@ -30,7 +30,7 @@ function discovery() {
   const prefetch = { patient: 'Patient/{{context.patientId}}' };
   for (const [k, type] of Object.entries(SEARCHES)) prefetch[k] = `${type}?patient={{context.patientId}}`;
   return { services: Object.entries(SERVICES).map(([id, hook]) => ({ hook, id, title: 'VCF form suggestions (prototype)',
-    description: 'Prototype, synthetic data only, not for clinical use. Links to forms that are available for the recorded conditions.', prefetch: { ...prefetch } })) };
+    description: 'Prototype, synthetic data only, not for clinical use. Links to forms, and names of pathways, that are available for the recorded conditions.', prefetch: { ...prefetch } })) };
 }
 
 function bundleFromRequest(request, hook = 'patient-view') {
@@ -65,8 +65,24 @@ function bundleFromRequest(request, hook = 'patient-view') {
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 3)}...` : s);
 const md = s => String(s).replace(/[\r\n]+/g, ' ').replace(/[\\`*_{}[\]()<>#+!|~-]/g, '\\$&');   // authored text must not become markup or links
 
+// S20.05c: a pathway card names a Marketplace pathway and carries its steps as data. VCF does not serve the pathway itself, so there is no link, and no action.
+function pathwayCard(p) {
+  const head = 'Consider the pathway "', tail = '" (available).';
+  const label = p.demo ? R.DEMO_LABEL : '';
+  const steps = p.steps ? p.steps.map((s, i) => `${i + 1}. ${md(s.label)}`).join('\n') : null;
+  return {
+    summary: label + head + cut(p.pathwayName, MAX_SUMMARY - label.length - head.length - tail.length) + tail,
+    indicator: 'info',
+    extension: { [EXT]: { kind: 'pathway', pathwayId: p.pathwayId, pathwayVersion: p.pathwayVersion, pathwayName: p.pathwayName, relationshipId: p.relationshipId,
+      reviewState: p.reviewState, demo: p.demo, ...(p.reason === undefined ? {} : { reason: p.reason }), steps: p.steps } },
+    source: { label: SOURCE_LABEL },
+    detail: [md(p.text), ...(p.reason === undefined ? [] : [`Reason: ${md(p.reason)}`]), `Relationship ${md(p.relationshipId)} (${md(p.reviewState)}). Pathway version ${md(p.pathwayVersion)}.`,
+      steps ? `Steps:\n${steps}` : 'Steps: not known.'].join('\n\n')
+  };
+}
+
 function cardsFor(result, { baseUrl, titles = new Map() }) {
-  return { cards: result.suggestions.map(s => {
+  return { cards: [...result.suggestions.map(s => {
     const title = titles.get(`${s.formId}@${s.formVersion}`) || s.formId;
     const label = s.demo ? R.DEMO_LABEL : '';
     const head = 'Consider the form "', tail = '" (available).';
@@ -83,7 +99,7 @@ function cardsFor(result, { baseUrl, titles = new Map() }) {
         { label: 'Questionnaire (JSON)', url: `${baseUrl}/forms/${encodeURIComponent(s.formId)}/questionnaire?version=${s.formVersion}`, type: 'absolute' }
       ]
     };
-  }) };
+  }), ...(result.pathways || []).map(pathwayCard)] };
 }
 
 function checkResponse(response) {
@@ -98,8 +114,13 @@ function checkResponse(response) {
     if (!isObj(c.source) || !isStr(c.source.label)) p('source.label is required');
     if ('suggestions' in c || 'selectionBehavior' in c) p('a card must not carry actions');
     const x = isObj(c.extension) ? c.extension[EXT] : null;
-    if (!isObj(x) || x.kind !== 'form' || !isStr(x.formId) || !Number.isInteger(x.formVersion) || !isStr(x.relationshipId) || !Number.isInteger(x.relationshipVersion)
-      || !isStr(x.reviewState) || typeof x.demo !== 'boolean' || !Array.isArray(x.evidence)) p(`extension ${EXT} is missing or incomplete`);
+    const common = isObj(x) && isStr(x.relationshipId) && isStr(x.reviewState) && typeof x.demo === 'boolean';
+    if (common && x.kind === 'pathway') {
+      if (!isStr(x.pathwayId) || !isStr(x.pathwayVersion) || !isStr(x.pathwayName) || !(x.steps === null || Array.isArray(x.steps))) p(`extension ${EXT} is missing or incomplete`);
+      if (c.links !== undefined) p('a pathway card has no links');
+      return;
+    }
+    if (!common || x.kind !== 'form' || !isStr(x.formId) || !Number.isInteger(x.formVersion) || !Number.isInteger(x.relationshipVersion) || !Array.isArray(x.evidence)) p(`extension ${EXT} is missing or incomplete`);
     if (!Array.isArray(c.links) || !c.links.length) p('links are required');
     else for (const l of c.links) if (!isObj(l) || !isStr(l.label) || !/^https?:\/\//.test(l.url || '') || !['absolute', 'smart'].includes(l.type)) p('bad link');
   });
@@ -145,6 +166,14 @@ async function selftest() {
   assert.deepStrictEqual(long.cards[0].extension[EXT], { kind: 'form', formId: 'f', formVersion: 1, relationshipId: 'r', relationshipVersion: 1, reviewState: 'proposed', demo: true, evidence: [] });
   const bare = { ...long.cards[0] }; delete bare.extension;
   assert.deepStrictEqual(checkResponse({ cards: [bare] }), [`cards[0]: extension ${EXT} is missing or incomplete`]);
+
+  const pw = { pathwayId: 'dm', pathwayVersion: '0.1.0', pathwayName: 'P'.repeat(300), relationshipId: 'r', reviewState: 'draft', demo: true, text: 't', steps: [{ id: 'a', label: '[x](http://evil)' }] };
+  const pc = cardsFor({ suggestions: [], pathways: [pw] }, { baseUrl: 'http://127.0.0.1:1' });
+  assert.deepStrictEqual(checkResponse(pc), []);
+  assert.ok(pc.cards[0].summary.length <= MAX_SUMMARY && pc.cards[0].summary.startsWith(R.DEMO_LABEL));
+  assert.ok(!pc.cards[0].detail.includes('](http'), 'a step label cannot make a link');
+  assert.deepStrictEqual([pc.cards[0].extension[EXT].steps, 'links' in pc.cards[0]], [pw.steps, false]);
+  assert.ok(checkResponse({ cards: [{ ...pc.cards[0], suggestions: [] }] }).length);
 
   // the real server, demo mode, a starter draft and the demo slice (draft relations) in a temp folder
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-cds-'));

@@ -60,7 +60,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `ARTEFACT-PROPOSAL.md` (40 lines): Proposal: VCF content in the Marketplace (T-090)
 - `CONTRACTS.md` (219 lines): VCF contracts (T-010)
 - `DM2-WALKTHROUGH.md` (36 lines): Walk-through: DM2 -> HbA1c form -> case analytics (T-082)
-- `EMR-INTEGRATION.md` (69 lines): Connecting a FHIR EMR (T-075)
+- `EMR-INTEGRATION.md` (71 lines): Connecting a FHIR EMR (T-075)
 - `EXTRACT.md` (85 lines): Extract (T-073a)
 - `FHIR-VERSIONS.md` (32 lines): FHIR versions (T-061)
 - `KNOWN-LIMITS.md` (49 lines): Known limits
@@ -236,8 +236,8 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (1290 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
-- `cds-hooks.js` (196 lines): VCF CDS Hooks wrapper (T-074): patient-view or encounter-start (S20.05b) request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
+- `app.js` (1296 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `cds-hooks.js` (225 lines): VCF CDS Hooks wrapper (T-074): patient-view or encounter-start (S20.05b) request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 - `fhir-fetch.js` (264 lines): S19.06 (W12): fill a CDS Hooks request's missing prefetch from the caller's FHIR server. PROTOTYPE. Synthetic data only. Not for clinical use.
 - `sdc-ops.js` (167 lines): S20.04a (W19): SDC operations `Questionnaire/{id}/$populate` and `$extract` as FHIR Parameters in and out. PROTOTYPE. Synthetic data only. Not for clinical use.
 

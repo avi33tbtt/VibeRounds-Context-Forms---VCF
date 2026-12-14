@@ -640,7 +640,7 @@ async function selftest() {
     r = await sg(srv, 'fever-no-temperature'); assert.deepStrictEqual(r.json.suggestions.map(s => s.relationshipId), ['fever-signals-body-temperature'], 'the draft rule never fires');
     r = await sg(srv, 'fever-recent-temperature'); assert.strictEqual(r.json.suppressed.length, 1, 'suppression is reported, not hidden');
 
-    // 1c. S5.13c3: pathway recommendations through the API (a separate list; never a form; CDS Hooks cards unchanged)
+    // 1c. S5.13c3: pathway recommendations through the API (a separate list; never a form; S20.05c: one CDS Hooks card each)
     {
       const proot = releasedRoot(), sdir = path.join(proot, 'slices'), base = testSlice('reviewed', ['type-2-diabetes-signals-hba1c']);
       const pslice = sealSlice({ ...base, id: 'dm-pathway.slice', nodes: [...base.nodes, { kind: 'pathway', id: 'dm', version: '0.1.0', name: 'dm' }],
@@ -671,10 +671,16 @@ async function selftest() {
         assert.deepStrictEqual((await sg(ps, 'empty')).json.pathways, [], 'an empty record gives none');
         const ins = await call(ps, 'POST', '/suggest', { body: {} });
         assert.deepStrictEqual([ins.status, ins.json.status, ins.json.pathways], [200, 'insufficient-context', []], 'insufficient context carries an empty list');
-        // CDS Hooks: the cards are for forms only, so a pathway adds no card
-        const cdsReq = read('fixtures/cds/fever-patient-view.json');
-        const cds = await call(ps, 'POST', '/cds-services/vcf-form-suggestions', { body: cdsReq });
-        assert.strictEqual(cds.status, 200); assert.ok(cds.json.cards.every(c => !/pathway/i.test(JSON.stringify(c))), 'no pathway card');
+        // S20.05c: CDS Hooks gives one card for an activated pathway relation and none for an inactive one
+        const dmRecord = bundleOf('dm2-no-hba1c').entry.map(e => e.resource), dmPatient = dmRecord.find(x => x.resourceType === 'Patient');
+        const set = type => ({ resourceType: 'Bundle', type: 'searchset', entry: dmRecord.filter(x => x.resourceType === type).map(resource => ({ resource })) });
+        const cdsReq = { hook: 'patient-view', hookInstance: 'x', context: { userId: 'Practitioner/1', patientId: dmPatient.id },
+          prefetch: { patient: dmPatient, conditions: set('Condition'), observations: set('Observation'), responses: set('QuestionnaireResponse') } };
+        const cardKinds = async () => { const c = await call(ps, 'POST', '/cds-services/vcf-form-suggestions', { body: cdsReq }); assert.strictEqual(c.status, 200);
+          assert.deepStrictEqual(require('./cds-hooks').checkResponse(c.json), []); return c.json.cards.map(x => x.extension['com.viberounds.recommendation'].kind); };
+        assert.deepStrictEqual(await cardKinds(), ['form', 'pathway']);
+        setList(base0);
+        assert.deepStrictEqual(await cardKinds(), ['form'], 'not activated: no pathway card');
       } finally { await new Promise(res => ps.close(res)); }
     }
     r = await sg(srv, 'dm2-htn', `?asOf=${ASOF}&patientId=nobody`); assert.strictEqual(r.status, 200); assert.strictEqual(r.json.status, 'insufficient-context'); assert.deepStrictEqual(r.json.suggestions, []);

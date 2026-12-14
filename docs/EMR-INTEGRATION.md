@@ -30,6 +30,8 @@ VCF never writes to an EMR and never reads from one. The EMR (or a person) sends
 
 ### B. CDS Hooks `patient-view`
 
+Read `extension["com.viberounds.recommendation"].kind` on each card: `form` cards have links, `pathway` cards have none.
+
 Register `GET /cds-services`; the services are `vcf-form-suggestions` (`patient-view`) and `vcf-form-suggestions-encounter-start` (`encounter-start`, needs `context.encounterId`). The client must send `conditions`, `observations` and `responses` as complete search Bundles in `prefetch` (otherwise 412). Cards only link to the form page and the Questionnaire. See the CDS Hooks section of [`API.md`](API.md) and the sample `fixtures/cds/fever-patient-view.json`.
 
 An EHR that calls from a browser (no CORS headers), requires HTTPS, or requires its JWT to be checked cannot use this service as it is. A server-side proxy would have to add those, and VCF does not provide one.
