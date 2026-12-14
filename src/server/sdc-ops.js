@@ -3,12 +3,12 @@
 // S20.04a (W19): SDC operations `Questionnaire/{id}/$populate` and `$extract` as FHIR Parameters in and out. PROTOTYPE. Synthetic data only. Not for clinical use.
 // A thin adapter over the existing runtime (prefill.js, extract.js, context.js): same rules, same refusals, no new clinical logic. Pure: no clock, no network, nothing stored.
 //   populate(questionnaire, parameters, { authored, asOf }) -> { response, issues }       (Parameters out, see below)
-//     in : subject (valueReference "Patient/<id>", optional), bundle (resource: a FHIR Bundle with the patient's data), asOf (valueDate, optional)
+//     in : subject (valueReference "Patient/<id>", optional), bundle (resource: a FHIR Bundle with the patient's data), asOf (valueDate, optional); over HTTP also fhirServer + fhirAuthorization instead of bundle (S20.04b)
 //     out: response (a QuestionnaireResponse, always in-progress; with no known value it is empty), issues (OperationOutcome: one information issue per item left empty, with the reason)
 //   extract(questionnaire, parameters) -> { status: 'ok' | 'nothing-to-extract' | 'refused', parameters?, outcome? }
 //     in : questionnaire-response (resource), subject (valueReference "Patient/<id>", optional)
 //     out: return (a Bundle of Observations, type collection), issues (OperationOutcome: one information issue per item skipped)
-// The data comes in the request (`bundle`). Reading it from a FHIR server (S20.04b) and writing the result to one (S20.04c) are separate steps.
+// The data comes in the request (`bundle`). Reading it from a FHIR server is S20.04b (fhir-fetch.js `bundleForPopulate`, run by the HTTP layer before this); writing the result to one is S20.04c.
 // Self-test:  node src/server/sdc-ops.js --selftest
 const CX = require('../runtime/context');
 const PF = require('../runtime/prefill');
@@ -46,12 +46,13 @@ const info = (code, text, expr) => ({ severity: 'information', code, details: { 
 function populate(questionnaire, body, options) {
   const opts = options || {};
   if (typeof opts.authored !== 'string') throw new TypeError('authored is required');
-  const p = readParameters(body, ['subject', 'bundle', 'asOf']);
+  const p = readParameters(body, ['subject', 'bundle', 'asOf', 'fhirServer', 'fhirAuthorization']);
   const subject = subjectOf(p.subject);
   let asOf = opts.asOf;
   if (p.asOf) { if (typeof p.asOf.valueDate !== 'string' || !DATE_RE.test(p.asOf.valueDate)) throw new OpError('bad-parameters', 'asOf must be a valueDate (YYYY-MM-DD)'); asOf = p.asOf.valueDate; }
   if (typeof asOf !== 'string' || !DATE_RE.test(asOf)) throw new TypeError('asOf must be YYYY-MM-DD');
-  if (!p.bundle || !isObj(p.bundle.resource)) throw new OpError('bad-parameters', 'parameter "bundle" (a FHIR Bundle as resource) is required');
+  if (!p.bundle && (p.fhirServer || p.fhirAuthorization)) throw new OpError('bad-parameters', '"fhirServer" is read by the HTTP layer (fhir-fetch.js bundleForPopulate); here a "bundle" is required');
+  if (!p.bundle || !isObj(p.bundle.resource)) throw new OpError('bad-parameters', 'parameter "bundle" (a FHIR Bundle as resource) is required, or "fhirServer" with "subject" over HTTP');
 
   const copts = { asOf }; if (subject !== undefined) copts.patientId = subject.slice('Patient/'.length);
   const context = CX.resolveContext(p.bundle.resource, copts);

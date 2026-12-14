@@ -7,6 +7,7 @@
 // Any failure throws FetchError with words and no token; a partly read search is never used ("not read" must not become "not on file").
 // Self-test:  node src/server/fhir-fetch.js --selftest
 const CDS = require('./cds-hooks');
+const SDC = require('./sdc-ops');
 
 const MAX_PAGES = 20, MAX_BYTES = 5000000, TIMEOUT_MS = 10000;
 const FHIR_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$/;
@@ -76,7 +77,31 @@ async function fillPrefetch(request, { servers = [], fetch: fetchImpl = fetch } 
   return { ...request, prefetch };
 }
 
-module.exports = { fillPrefetch, serverList, FetchError };
+// S20.04b (W19): SDC $populate with no `bundle`: the patient is read from a listed FHIR server. Parameters in (extra to S20.04a):
+//   fhirServer (valueUri, must be exactly one of `servers`), fhirAuthorization (valueString, a bearer token, sent only to that server), subject (valueReference Patient/<id>, required then).
+// Returns the Parameters with `bundle` filled in and the two extra parameters removed (so sdc-ops.populate sees the same input as in S20.04a). Reads only, the same limits as fillPrefetch.
+// A body without `fhirServer` is returned unchanged. `bundle` together with `fhirServer` is refused: no guessing which one is meant.
+async function bundleForPopulate(body, { servers = [], fetch: fetchImpl = fetch } = {}) {
+  if (!isObj(body) || body.resourceType !== 'Parameters' || !Array.isArray(body.parameter)) return body;
+  const named = n => body.parameter.filter(p => isObj(p) && p.name === n);
+  const [srv, auth, subj, bnd] = ['fhirServer', 'fhirAuthorization', 'subject', 'bundle'].map(named);
+  if (!srv.length && !auth.length) return body;
+  const bad = m => new SDC.OpError('bad-parameters', m);
+  if (srv.length !== 1) throw bad(srv.length ? 'parameter "fhirServer" is given twice' : 'parameter "fhirAuthorization" needs "fhirServer"');
+  if (bnd.length) throw bad('give either "bundle" or "fhirServer", not both');
+  if (auth.length > 1 || subj.length > 1) throw bad('parameter given twice');
+  if (typeof srv[0].valueUri !== 'string' || !srv[0].valueUri) throw bad('fhirServer must be a valueUri');
+  const ref = subj.length && isObj(subj[0].valueReference) ? subj[0].valueReference.reference : undefined;
+  if (typeof ref !== 'string' || !/^Patient\//.test(ref) || !FHIR_ID.test(ref.slice(8))) throw bad('with fhirServer, subject must be a valueReference "Patient/<id>"');
+  if (auth.length && (typeof auth[0].valueString !== 'string' || !auth[0].valueString)) throw bad('fhirAuthorization must be a valueString (the access token)');
+  if (!servers.length) throw new FetchError('no FHIR server is configured (VCF_FHIR_SERVERS)');
+  const request = { hook: 'patient-view', hookInstance: 'sdc-populate', fhirServer: srv[0].valueUri, context: { userId: 'Practitioner/sdc-populate', patientId: ref.slice(8) }, ...(auth.length ? { fhirAuthorization: { access_token: auth[0].valueString } } : {}) };
+  const filled = await fillPrefetch(request, { servers, fetch: fetchImpl });
+  const bundle = CDS.bundleFromRequest(filled).bundle;
+  return { ...body, parameter: [...body.parameter.filter(p => !(isObj(p) && (p.name === 'fhirServer' || p.name === 'fhirAuthorization'))), { name: 'bundle', resource: bundle }] };
+}
+
+module.exports = { fillPrefetch, bundleForPopulate, serverList, FetchError };
 
 async function selftest() {
   const assert = require('assert');
@@ -154,6 +179,25 @@ async function selftest() {
     assert.deepStrictEqual(fetched, withData);
     assert.strictEqual((await post({ ...bare, fhirServer: 'http://127.0.0.1:1/fhir' })).status, 412);
   } finally { vcf.close(); mock.close(); fs.rmSync(slicesDir, { recursive: true, force: true }); }
+  // S20.04b: bundleForPopulate
+  {
+    const P = (...parameter) => ({ resourceType: 'Parameters', parameter }), sub = { name: 'subject', valueReference: { reference: 'Patient/p1' } }, srv = { name: 'fhirServer', valueUri: base };
+    asked.length = 0;
+    const out = await bundleForPopulate(P(sub, srv, { name: 'fhirAuthorization', valueString: 'tok' }, { name: 'asOf', valueDate: '2026-12-14' }), { servers: [base], fetch: server() });
+    assert.deepStrictEqual(out.parameter.map(x => x.name), ['subject', 'asOf', 'bundle'], 'server and token parameters are removed, bundle added');
+    assert.deepStrictEqual(out.parameter[2].resource.entry.map(e => e.resource.id), ['p1', 'a', 'b'], 'patient and both condition pages');
+    assert.ok(asked.length === 5 && asked.every(a => a[1] === 'Bearer tok'), 'token goes only as a bearer header');
+    const plain = P({ name: 'bundle', resource: { resourceType: 'Bundle' } }); asked.length = 0;
+    assert.strictEqual(await bundleForPopulate(plain, { servers: [base], fetch: server() }), plain, 'no fhirServer: unchanged'); assert.strictEqual(asked.length, 0);
+    const bad = (body, re, servers = [base]) => assert.rejects(bundleForPopulate(body, { servers, fetch: server() }), re);
+    await bad(P(sub, srv, { name: 'bundle', resource: { resourceType: 'Bundle' } }), /either "bundle" or "fhirServer"/);
+    await bad(P(srv), /subject must be/); await bad(P({ name: 'subject', valueReference: { reference: 'Patient/a b' } }, srv), /subject must be/);
+    await bad(P(sub, srv, srv), /twice/); await bad(P(sub, { name: 'fhirAuthorization', valueString: 'x' }), /needs "fhirServer"/); await bad(P(sub, { name: 'fhirServer', valueUri: 5 }), /valueUri/);
+    await bad(P(sub, srv), /no FHIR server is configured/, []);
+    asked.length = 0;
+    await bad(P(sub, { name: 'fhirServer', valueUri: 'http://169.254.169.254/latest' }), /not one this service is allowed/); assert.strictEqual(asked.length, 0, 'an unlisted address is never asked');
+    await assert.rejects(bundleForPopulate(P(sub, srv), { servers: [base], fetch: server({ [`${base}/Patient/p1`]: { ok: false, status: 404 } }) }), /answered 404/);
+  }
   console.log('fhir-fetch selftest OK');
 }
 

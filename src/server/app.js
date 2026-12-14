@@ -12,7 +12,7 @@
 //   GET  /relationships                   the relationships that may produce suggestions (reviewed, latest version, verified)
 //   POST /suggest[?asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle (application/json or application/fhir+json) -> the T-062 result
 //   POST /prefill?formId=ID[&version=N&asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle -> the T-071 prefill result for that form (simple prefill, nothing stored, F-035)
-//   POST /Questionnaire/ID/$populate[?version=N]   body: FHIR Parameters (subject?, bundle, asOf?) -> Parameters (response, issues) (S20.04a, SDC; same rules as /prefill)
+//   POST /Questionnaire/ID/$populate[?version=N]   body: FHIR Parameters (subject?, bundle, asOf?; or fhirServer + subject, S20.04b) -> Parameters (response, issues) (S20.04a, SDC; same rules as /prefill)
 //   POST /Questionnaire/ID/$extract[?version=N]    body: FHIR Parameters (questionnaire-response, subject?) -> Parameters (return, issues); a refusal is a 422 OperationOutcome (S20.04a)
 //   POST /extract?formId=ID[&version=N&subject=Patient/ID]   body: a completed QuestionnaireResponse -> Bundle of Observations (T-073b, F-044; simple extraction, nothing stored)
 //   GET  /cds-services, POST /cds-services/vcf-form-suggestions   CDS Hooks patient-view -> link cards only (T-074, F-053; prefetch only, nothing stored)
@@ -273,12 +273,13 @@ function route(method, segs, ctx) {
     const now = ctx.now(), info = { 'X-VCF-Status': pick.source === 'draft' ? 'draft (demo)' : 'released', 'X-VCF-Form-Version': String(pick.form.version), 'Content-Type': 'application/fhir+json; charset=utf-8' };
     let out;
     try {
-      if (c === '$populate') out = SDC.populate(pick.form.questionnaire, body, { authored: now.toISOString(), asOf: now.toISOString().slice(0, 10) });
+      if (c === '$populate') out = SDC.populate(pick.form.questionnaire, await FF.bundleForPopulate(body, { servers: ctx.fhirServers }), { authored: now.toISOString(), asOf: now.toISOString().slice(0, 10) });
       else {
         out = SDC.extract(pick.form.questionnaire, body);
         if (out.status === 'refused') return { status: 422, body: out.outcome, headers: info };
       }
     } catch (e) {
+      if (e instanceof FF.FetchError) throw new ApiError(412, 'fhir-server', e.message);   // S20.04b: same answer as the CDS Hooks route
       if (e instanceof SDC.OpError) throw new ApiError(400, e.code, e.message);
       if (e instanceof TypeError) throw new ApiError(400, 'bad-option', e.message);
       throw e;
@@ -732,6 +733,31 @@ async function selftest() {
         o = await call(srv, 'POST', `/Questionnaire/body-temperature/$extract`, { body: PR([{ name: 'questionnaire-response', resource: done }]) });
         assert.strictEqual(o.status, 200); const bnd = o.json.parameter.find(x => x.name === 'return').resource; assert.strictEqual(bnd.resourceType, 'Bundle');
         assert.deepStrictEqual(bnd, (await call(srv, 'POST', `/extract?formId=body-temperature`, { body: done })).json.bundle, '$extract returns the same Bundle as /extract');
+        {   // S20.04b: no bundle, the patient is read from a listed FHIR server (a real loopback server here; the token goes only there)
+          const feverRes = fever.entry.map(e => e.resource), seen = [];
+          const fhir = require('http').createServer((rq, rs) => {
+            seen.push([rq.url, rq.headers.authorization]);
+            const u = new URL(rq.url, 'http://x'), m = /^\/fhir\/(\w+)(?:\/([\w-]+))?$/.exec(u.pathname); let body = { resourceType: 'Bundle', type: 'searchset', entry: [] };
+            if (m && m[2]) body = feverRes.find(r => r.resourceType === m[1] && r.id === m[2]) || { resourceType: 'OperationOutcome', issue: [] };
+            else if (m) body.entry = feverRes.filter(r => r.resourceType === m[1]).map(resource => ({ resource }));
+            rs.setHeader('content-type', 'application/fhir+json'); rs.end(JSON.stringify(body));
+          });
+          await new Promise(r => fhir.listen(0, '127.0.0.1', r));
+          const url = `http://127.0.0.1:${fhir.address().port}/fhir`, s2 = await open({ fhirServers: [url] });
+          try {
+            const sub = { name: 'subject', valueReference: { reference: 'Patient/pt-fever-b' } }, via = ps => call(s2, 'POST', '/Questionnaire/body-temperature/$populate', { body: PR(ps), type: 'application/fhir+json' });
+            o = await via([sub, { name: 'fhirServer', valueUri: url }, { name: 'fhirAuthorization', valueString: 'tok-1234' }]);
+            assert.strictEqual(o.status, 200, o.text); const got = o.json.parameter.find(x => x.name === 'response').resource;
+            assert.deepStrictEqual(got.item, qr.item, 'read from the server gives the same items as the bundle in the request');
+            assert.ok(seen.length >= 3 && seen.every(x => x[1] === 'Bearer tok-1234'), 'the token is sent to the listed server');
+            for (const [label, ps, st, code] of [['both', [sub, { name: 'fhirServer', valueUri: url }, { name: 'bundle', resource: fever }], 400, 'bad-parameters'], ['no subject', [{ name: 'fhirServer', valueUri: url }], 400, 'bad-parameters'],
+              ['not listed', [sub, { name: 'fhirServer', valueUri: 'http://127.0.0.1:9/fhir' }], 412, 'fhir-server'], ['server says 404', [{ name: 'subject', valueReference: { reference: 'Patient/pt-fever-b' } }, { name: 'fhirServer', valueUri: url + '/nope' }], 412, 'fhir-server']]) {
+              seen.length = 0; r = await via(ps); assert.strictEqual(r.status, st, label); assert.strictEqual(errorCode(r), code, label); if (label === 'not listed') assert.strictEqual(seen.length, 0, 'an unlisted server is never asked');
+            }
+            o = await call(srv, 'POST', '/Questionnaire/body-temperature/$populate', { body: PR([sub, { name: 'fhirServer', valueUri: url }]), type: 'application/fhir+json' });
+            assert.strictEqual(o.status, 412, 'a server with no list reads nothing'); assert.strictEqual(errorCode(o), 'fhir-server');
+          } finally { await new Promise(r => s2.close(r)); await new Promise(r => fhir.close(r)); }
+        }
         o = await call(srv, 'POST', `/Questionnaire/body-temperature/$extract`, { body: PR([{ name: 'questionnaire-response', resource: qr }]) });
         assert.strictEqual(o.status, 422); assert.strictEqual(o.json.resourceType, 'OperationOutcome'); assert.strictEqual(o.json.issue[0].diagnostics, 'not-final');
         for (const [label, m, pth, body, st, code] of [
