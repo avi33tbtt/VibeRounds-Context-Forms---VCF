@@ -14,7 +14,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/runtime/` | context from Bundle, suggestion, prefill, extract |
 | `src/slices/` | connectome slice reader (installed slices only, checksum checked); the only relationship source for `/suggest`, `/relationships` and CDS Hooks (no install list: no relationships, said in `/health`) |
 | `src/market/` | what the Marketplace install list offers VCF; checksum-verified install of a pinned copy (S5.16a; served by `/admin/market` since S5.16b; suggests nothing until activated); `to-slice.js` turns an installed relation set plus its encyclopedia elements into a slice (S5.16c1; pure); `add-slice.js` (S5.16c2) is what the server installs with: verifies elements, converts, writes and lists the slice |
-| `src/release/` | `releasePackage` (forms only, since D-11) and verify; export to a Marketplace-shaped folder (forms only) |
+| `src/release/` | `releasePackage` (forms only, since D-11) and verify; export to a Marketplace-shaped folder (forms only); `package-v2.js` validates and exports a format v2 package as an unreviewed draft, using the Marketplace schema in `vendor/market` (S28.03) |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo` (start value; switch on the admin page), `--allow-authoring` |
 | `src/ui/`, `ui/` | static screens (fill, builder, llm, preview) on the shared sheet `ui/vcf-ui.css` |
@@ -45,8 +45,8 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `.gitignore` (12 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (292 lines): VCF architecture (VibeRounds Context Forms)
-- `CHANGES.md` (46 lines): Changes
+- `ARCHITECTURE.md` (293 lines): VCF architecture (VibeRounds Context Forms)
+- `CHANGES.md` (49 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
@@ -170,10 +170,11 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 
 ### `scripts/`
 - `build-preview.js` (74 lines): Builds ui/preview.html (T-036): ONE self-contained page (no CDN, no network) that previews and fills the three starter forms
+- `fixture-dates.js` (9 lines): Sample bundles were written for 2026-12-07. Rules look back a few days, so the checks move every date (not birthDate) by the days since then.
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
-- `run-tests.js` (59 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
+- `run-tests.js` (60 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (217 lines): VCF: Fill page browser check (T-072e, optional).
-- `vendor-copy.js` (72 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
+- `vendor-copy.js` (75 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
 - `ui-check-admin-packs.py` (95 lines)
 - `ui-check-admin.py` (71 lines)
@@ -217,6 +218,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `src/release/`
 - `export.js` (103 lines): VCF export (T-091): one released package -> a Marketplace-SHAPED folder. Local files only; nothing is published anywhere.
 - `llm-gate.js` (44 lines): Test-only module (T-102, F-057): LLM output never reaches a release without human review. Exports nothing, changes no behaviour.
+- `package-v2.js` (96 lines): S28.03 (W101): validate and export one package in format v2 (clinical-rule, agentic-workflow, hybrid). Data only: nothing is ever run.
 - `package.js` (253 lines): VCF package release (T-053): forms released as one immutable, checksummed vcf/package/1 (forms only since D-11; relationships come from Marketplace slices).
 
 ### `src/render/`
@@ -272,7 +274,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 
 ### `vendor/`
 - `.gitkeep` (0 lines)
-- `PROVENANCE.json` (98 lines)
+- `PROVENANCE.json` (108 lines)
 
 ### `vendor/case-app/`
 - `import-core.js` (348 lines): VENDORED FILE. DO NOT EDIT BY HAND.
@@ -280,6 +282,9 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 
 ### `vendor/cohort-app/`
 - `observation-case.snippet.js` (36 lines): VENDORED FILE. DO NOT EDIT BY HAND.
+
+### `vendor/market/`
+- `package-v2-schema.js` (238 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 
 ### `vendor/vcc/`
 - `matcher.js` (269 lines): VENDORED FILE. DO NOT EDIT BY HAND.

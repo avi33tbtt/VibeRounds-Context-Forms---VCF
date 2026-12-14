@@ -93,6 +93,16 @@
       "vendoredSha256": "599260fa76b636d8a5e8bd60ac0aefb9a073b19300fe9d0f12c273b156849c38",
       "bytes": 13127,
       "why": "S5.09d1 `when` check and evaluator, used by matcher.js and slice.js"
+    },
+    {
+      "path": "vendor/market/package-v2-schema.js",
+      "repo": "avi33tbtt/Vibe-Rounds---Marketplace",
+      "sourcePath": "scripts/package-v2-schema.js",
+      "commit": "f7dbee73476c5416c3d8f5a89ae33b7d88a8f4b5",
+      "sourceSha256": "c857e6866e313dff32fb30923e910d6053223c3975cd075267be96c55631af03",
+      "vendoredSha256": "ac986cf54e7dfb5827d23e4e729ef4acac3c1ba0cc0a5d12e16cbccf13687328",
+      "bytes": 16669,
+      "why": "S28.03 validate a v2 package the same way the Marketplace does"
     }
   ]
 }

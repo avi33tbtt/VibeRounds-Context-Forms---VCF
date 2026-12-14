@@ -44,3 +44,6 @@
 - T-002: docs/REUSE-MAP.md (what to reuse from the three analytics repos).
 
 - T-001: repo scaffold (package.json, test runner, folders, README, NOTICE, DECISIONS, ignore/attributes files).
+
+## 2026-12-14 S28.03 (W101)
+`node src/release/package-v2.js FILE` validates a format v2 package and exports it, unchanged, as an unreviewed draft in the Marketplace folder layout. Nothing is run or published. The Marketplace checks dependencies.

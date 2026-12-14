@@ -14,7 +14,8 @@ const FORMAT = 'vcf/vendor-provenance/1';
 const REPOS = {
   case: { name: 'VibeRounds-Case-Based-Clinical-Analytics-App', slug: 'avi33tbtt/VibeRounds-Case-Based-Clinical-Analytics-App' },
   cohort: { name: 'VibeRounds-Clinical-Analytics-App', slug: 'avi33tbtt/VibeRounds-Clinical-Analytics-App' },
-  vcc: { name: 'VibeRounds-Clinical-Connectome-VCC-FHIR', slug: 'avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR' }
+  vcc: { name: 'VibeRounds-Clinical-Connectome-VCC-FHIR', slug: 'avi33tbtt/VibeRounds-Clinical-Connectome-VCC-FHIR' },
+  market: { name: 'Vibe-Rounds---Marketplace', slug: 'avi33tbtt/Vibe-Rounds---Marketplace' }
 };
 const FILES = [
   { repo: 'case', src: 'import-core.js', dest: 'vendor/case-app/import-core.js', why: 'T-061/T-080 Bundle, array and single-resource parsing (docs/REUSE-MAP.md section 3a)' },
@@ -26,6 +27,8 @@ const FILES = [
   { repo: 'vcc', src: 'src/connectome/matcher.js', dest: 'vendor/vcc/matcher.js', selftestNote: true, why: 'S5.09d1 matcher' },
   { repo: 'vcc', src: 'src/connectome/slice.js', dest: 'vendor/vcc/slice.js', selftestNote: true, why: 'S5.09d1 slice validation, checksum and merge' },
   { repo: 'vcc', src: 'src/connectome/when.js', dest: 'vendor/vcc/when.js', selftestNote: true, why: 'S5.09d1 when conditions' },
+  // S28.03: the one schema of package format v2. No governance-policy.json is copied, so here the policy reads as 0 = unclear.
+  { repo: 'market', src: 'scripts/package-v2-schema.js', dest: 'vendor/market/package-v2-schema.js', why: 'S28.03 validate a v2 package the same way the Marketplace does' },
   { repo: 'vcc', src: 'src/marketplace/reader.js', dest: 'vendor/vcc/reader.js', why: 'T-091 verifies the Marketplace-shaped export (sha256 of every listed file)' }
 ];
 const sha = b => crypto.createHash('sha256').update(b).digest('hex');
@@ -63,7 +66,7 @@ function main(base, only) {
   if (only) {
     if (!out.files.length) throw new Error('--only: ' + only + ' is not a file this script vendors');
     const old = JSON.parse(fs.readFileSync(path.join(root, 'vendor', 'PROVENANCE.json'), 'utf8'));
-    out.files = old.files.map(x => x.path === only ? out.files[0] : x);
+    out.files = old.files.some(x => x.path === only) ? old.files.map(x => x.path === only ? out.files[0] : x) : [...old.files, out.files[0]];
   }
   fs.writeFileSync(path.join(root, 'vendor', 'PROVENANCE.json'), JSON.stringify(out, null, 2) + '\n');
   console.log('vendored ' + out.files.length + ' file(s)');

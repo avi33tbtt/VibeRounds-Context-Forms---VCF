@@ -20,6 +20,7 @@ const MODULES = [
   'src/forms/versions.js',      // T-033 (new version of a released form, diff summary)
   'src/release/package.js',     // T-053
   'src/release/export.js',      // T-091 (release -> Marketplace-shaped folder, checked by the vendored reader)
+  'src/release/package-v2.js',  // S28.03 (validate and export a format v2 package)
   'src/runtime/bundle-check.js',// T-060
   'src/runtime/context.js',     // T-061
   'src/runtime/suggest.js',     // T-062
