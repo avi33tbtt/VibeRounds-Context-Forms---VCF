@@ -45,7 +45,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `.gitignore` (12 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (299 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (300 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (52 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -56,7 +56,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `docs/`
 - `.gitkeep` (0 lines)
 - `ANALYTICS-BRIDGE.md` (44 lines): Analytics bridge (T-081)
-- `API.md` (102 lines): VCF HTTP API (T-070)
+- `API.md` (103 lines): VCF HTTP API (T-070)
 - `ARTEFACT-PROPOSAL.md` (40 lines): Proposal: VCF content in the Marketplace (T-090)
 - `CONTRACTS.md` (219 lines): VCF contracts (T-010)
 - `DM2-WALKTHROUGH.md` (36 lines): Walk-through: DM2 -> HbA1c form -> case analytics (T-082)
@@ -237,7 +237,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `src/server/`
 - `.gitkeep` (0 lines)
 - `app.js` (1290 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
-- `cds-hooks.js` (184 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
+- `cds-hooks.js` (196 lines): VCF CDS Hooks wrapper (T-074): patient-view or encounter-start (S20.05b) request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 - `fhir-fetch.js` (264 lines): S19.06 (W12): fill a CDS Hooks request's missing prefetch from the caller's FHIR server. PROTOTYPE. Synthetic data only. Not for clinical use.
 - `sdc-ops.js` (167 lines): S20.04a (W19): SDC operations `Questionnaire/{id}/$populate` and `$extract` as FHIR Parameters in and out. PROTOTYPE. Synthetic data only. Not for clinical use.
 

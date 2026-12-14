@@ -15,7 +15,7 @@
 //   POST /Questionnaire/ID/$populate[?version=N]   body: FHIR Parameters (subject?, bundle, asOf?; or fhirServer + subject, S20.04b) -> Parameters (response, issues) (S20.04a, SDC; same rules as /prefill)
 //   POST /Questionnaire/ID/$extract[?version=N]    body: FHIR Parameters (questionnaire-response, subject?, transaction?; fhirServer + fhirAuthorization? to write it, S20.04c) -> Parameters (return, issues, written?); a refusal is a 422 OperationOutcome (S20.04a)
 //   POST /extract?formId=ID[&version=N&subject=Patient/ID]   body: a completed QuestionnaireResponse -> Bundle of Observations (T-073b, F-044; simple extraction, nothing stored)
-//   GET  /cds-services, POST /cds-services/vcf-form-suggestions   CDS Hooks patient-view -> link cards only (T-074, F-053; prefetch only, nothing stored)
+//   GET  /cds-services, POST /cds-services/vcf-form-suggestions[-encounter-start]   CDS Hooks patient-view, encounter-start -> link cards only (T-074, F-053; prefetch only, nothing stored)
 //   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js, vcf-ui.css and the other pages), with a strict Content-Security-Policy (F-036)
 // Admin routes (S5.10b; exist ONLY with --allow-admin, which also requires a loopback --host; no login: whoever uses the machine is admin):
 //   GET  /admin/relations                 installed slices and their relations, on or off
@@ -293,12 +293,12 @@ function route(method, segs, ctx) {
 
   if (n === 1 && a === 'cds-services') return { allow: ['GET'], run: async () => ({ status: 200, body: CDS.discovery() }) };
 
-  if (n === 2 && a === 'cds-services' && b === CDS.SERVICE_ID) return { allow: ['POST'], run: async req => {   // T-074, F-053
+  if (n === 2 && a === 'cds-services' && Object.prototype.hasOwnProperty.call(CDS.SERVICES, b)) return { allow: ['POST'], run: async req => {   // T-074, F-053
     const request = await readJson(req);
     const host = String(req.headers.host || '');
     if (!/^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?$/.test(host)) throw new ApiError(400, 'bad-host', 'unexpected Host header');   // it goes into the card links
     let input;
-    try { input = CDS.bundleFromRequest(await FF.fillPrefetch(request, { servers: ctx.fhirServers })); }   // S19.06: reads only from a listed fhirServer
+    try { input = CDS.bundleFromRequest(await FF.fillPrefetch(request, { servers: ctx.fhirServers }), CDS.SERVICES[b]); }   // S19.06: reads only from a listed fhirServer
     catch (e) { if (e instanceof FF.FetchError) throw new ApiError(412, 'fhir-server', e.message); if (e instanceof CDS.CdsError) throw new ApiError(e.status, e.code, e.message); throw e; }
     const f = loadForms(root, demo);
     const options = { asOf: ctx.now().toISOString().slice(0, 10), patientId: input.patientId, forms: f.entries.map(e => ({ id: e.form.id, version: e.form.version, status: e.form.status })), demo };

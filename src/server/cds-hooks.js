@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 'use strict';
-// VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
+// VCF CDS Hooks wrapper (T-074): patient-view or encounter-start (S20.05b) request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 //   discovery()                         -> the GET /cds-services body
-//   bundleFromRequest(request)          -> { bundle, patientId }   (throws CdsError with status 400 or 412)
+//   bundleFromRequest(request, hook)    -> { bundle, patientId }   (hook: the called service's, patient-view by default; throws CdsError with status 400 or 412)
 //   cardsFor(result, { baseUrl, titles }) -> { cards }            (result is the T-062 suggestion result)
 //   checkResponse(response)             -> list of problems with the CDS Hooks card shape used here (empty = clean)
 // Rules (F-053): cards only link; there are never `suggestions`, `systemActions` or any write action. Only `prefetch` is read here:
@@ -12,6 +12,8 @@
 const R = require('../relationships/schema');
 
 const SERVICE_ID = 'vcf-form-suggestions';
+// a CDS Hooks service has one hook, so each hook is its own service (S20.05b); same prefetch and same cards
+const SERVICES = { [SERVICE_ID]: 'patient-view', [`${SERVICE_ID}-encounter-start`]: 'encounter-start' };
 const SEARCHES = { conditions: 'Condition', observations: 'Observation', responses: 'QuestionnaireResponse' };
 const SOURCE_LABEL = 'VCF prototype (synthetic data only)';
 const EXT = 'com.viberounds.recommendation';   // S20.05a: the card's facts for a client that is a program
@@ -27,18 +29,19 @@ const isStr = x => typeof x === 'string' && x.length > 0;
 function discovery() {
   const prefetch = { patient: 'Patient/{{context.patientId}}' };
   for (const [k, type] of Object.entries(SEARCHES)) prefetch[k] = `${type}?patient={{context.patientId}}`;
-  return { services: [{ hook: 'patient-view', id: SERVICE_ID, title: 'VCF form suggestions (prototype)',
-    description: 'Prototype, synthetic data only, not for clinical use. Links to forms that are available for the recorded conditions.', prefetch }] };
+  return { services: Object.entries(SERVICES).map(([id, hook]) => ({ hook, id, title: 'VCF form suggestions (prototype)',
+    description: 'Prototype, synthetic data only, not for clinical use. Links to forms that are available for the recorded conditions.', prefetch: { ...prefetch } })) };
 }
 
-function bundleFromRequest(request) {
+function bundleFromRequest(request, hook = 'patient-view') {
   const bad = (code, message) => { throw new CdsError(400, code, message); };
   const missing = message => { throw new CdsError(412, 'missing-prefetch', message); };
   if (!isObj(request)) bad('bad-body', 'the request must be a JSON object');
-  if (request.hook !== 'patient-view') bad('wrong-hook', 'hook must be "patient-view"');
+  if (request.hook !== hook) bad('wrong-hook', `hook must be "${hook}"`);
   if (!isStr(request.hookInstance)) bad('bad-hook-instance', 'hookInstance is required');
   const context = request.context;
   if (!isObj(context) || !isStr(context.userId) || typeof context.patientId !== 'string' || !FHIR_ID.test(context.patientId)) bad('bad-context', 'context needs userId and a patientId that is a FHIR id');
+  if (hook === 'encounter-start' && (typeof context.encounterId !== 'string' || !FHIR_ID.test(context.encounterId))) bad('bad-context', 'encounter-start context needs an encounterId that is a FHIR id');
   const patientId = context.patientId, prefetch = request.prefetch;
   if (!isObj(prefetch)) missing('prefetch is required; this service does not fetch from a FHIR server');
 
@@ -103,7 +106,7 @@ function checkResponse(response) {
   return out;
 }
 
-module.exports = { SERVICE_ID, EXT, CdsError, discovery, bundleFromRequest, cardsFor, checkResponse };
+module.exports = { SERVICE_ID, SERVICES, EXT, CdsError, discovery, bundleFromRequest, cardsFor, checkResponse };
 
 async function selftest() {
   const assert = require('assert');
@@ -120,6 +123,11 @@ async function selftest() {
   const refused = (change, status) => { const r = sample(); change(r); assert.throws(() => bundleFromRequest(r), e => e instanceof CdsError && e.status === status, String(change)); };
 
   refused(r => { r.hook = 'order-select'; }, 400);
+  refused(r => { r.hook = 'encounter-start'; r.context.encounterId = 'e1'; }, 400);   // not on the patient-view service
+  const atStart = () => { const r = sample(); r.hook = 'encounter-start'; r.context.encounterId = 'enc-1'; return r; };
+  assert.deepStrictEqual(bundleFromRequest(atStart(), 'encounter-start'), bundleFromRequest(sample()));
+  for (const bad of [undefined, '../x']) { const r = atStart(); r.context.encounterId = bad; assert.throws(() => bundleFromRequest(r, 'encounter-start'), e => e.code === 'bad-context'); }
+  assert.deepStrictEqual(discovery().services.map(s => s.hook), ['patient-view', 'encounter-start']);
   refused(r => { delete r.hookInstance; }, 400);
   refused(r => { delete r.context.userId; }, 400);
   refused(r => { r.context.patientId = '../x'; }, 400);
@@ -167,6 +175,10 @@ async function selftest() {
     assert.ok(card.links[1].url.includes(`/forms/${card.extension[EXT].formId}/`), 'the data and the link name the same form');
     assert.strictEqual(card.links[0].url, `http://127.0.0.1:${port}/ui/fill.html`);
     assert.deepStrictEqual(orderLikeWords([card.summary, card.source.label, ...card.links.map(l => l.label)].join(' ')), []);
+    const startUrl = `${url}-encounter-start`;
+    const started = await call(port, 'POST', startUrl, atStart());
+    assert.deepStrictEqual([started.status, started.json], [200, res.json], 'the same patient gets the same cards from both hooks');
+    assert.strictEqual((await call(port, 'POST', startUrl, sample())).status, 400, 'each service takes its own hook only');
     const none = sample(); none.prefetch.conditions.entry = [];
     assert.deepStrictEqual((await call(port, 'POST', url, none)).json, { cards: [] });
     const partial = sample(); delete partial.prefetch.observations;

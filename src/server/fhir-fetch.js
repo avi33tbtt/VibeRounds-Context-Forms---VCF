@@ -55,7 +55,7 @@ async function search(base, query, headers, fetchImpl, budget) {
 
 // A request that is wrong in some other way is returned unchanged: bundleFromRequest says what is wrong with it.
 async function fillPrefetch(request, { servers = [], fetch: fetchImpl = fetch } = {}) {
-  if (!servers.length || !isObj(request) || request.hook !== 'patient-view' || request.fhirServer === undefined) return request;
+  if (!servers.length || !isObj(request) || !Object.values(CDS.SERVICES).includes(request.hook) || request.fhirServer === undefined) return request;
   const patientId = isObj(request.context) ? request.context.patientId : undefined;
   if (typeof patientId !== 'string' || !FHIR_ID.test(patientId)) return request;
   const given = request.prefetch === undefined || request.prefetch === null ? {} : request.prefetch;

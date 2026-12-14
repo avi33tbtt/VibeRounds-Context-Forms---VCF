@@ -30,7 +30,7 @@ VCF never writes to an EMR and never reads from one. The EMR (or a person) sends
 
 ### B. CDS Hooks `patient-view`
 
-Register `GET /cds-services`; the service is `vcf-form-suggestions`. The client must send `conditions`, `observations` and `responses` as complete search Bundles in `prefetch` (otherwise 412). Cards only link to the form page and the Questionnaire. See the CDS Hooks section of [`API.md`](API.md) and the sample `fixtures/cds/fever-patient-view.json`.
+Register `GET /cds-services`; the services are `vcf-form-suggestions` (`patient-view`) and `vcf-form-suggestions-encounter-start` (`encounter-start`, needs `context.encounterId`). The client must send `conditions`, `observations` and `responses` as complete search Bundles in `prefetch` (otherwise 412). Cards only link to the form page and the Questionnaire. See the CDS Hooks section of [`API.md`](API.md) and the sample `fixtures/cds/fever-patient-view.json`.
 
 An EHR that calls from a browser (no CORS headers), requires HTTPS, or requires its JWT to be checked cannot use this service as it is. A server-side proxy would have to add those, and VCF does not provide one.
 
@@ -61,7 +61,7 @@ The exact elements read are listed in [`FHIR-VERSIONS.md`](FHIR-VERSIONS.md).
 
 - Writing to the EMR, or reading from its FHIR server.
 - SMART on FHIR launch, OAuth, user identity or any access control.
-- Hooks other than `patient-view`; card suggestions and actions.
+- Hooks other than `patient-view` and `encounter-start`; card suggestions and actions.
 - FHIR operations (`$populate`, `$extract`, adaptive forms) and being a FHIR server.
 - Expressions (`calculatedExpression`, FHIRPath, CQL), external ValueSets, repeating items.
 - Medication or abnormal-result triggers, and sequencing of several forms (`next-form` is stored only).

@@ -48,8 +48,9 @@ curl -s -X POST -H 'Content-Type: application/json' \
 
 | Route | Returns |
 | --- | --- |
-| `GET /cds-services` | One service, `vcf-form-suggestions` (hook `patient-view`), with prefetch templates `patient`, `conditions`, `observations`, `responses`. |
+| `GET /cds-services` | Two services, `vcf-form-suggestions` (hook `patient-view`) and `vcf-form-suggestions-encounter-start` (hook `encounter-start`), each with prefetch templates `patient`, `conditions`, `observations`, `responses`. |
 | `POST /cds-services/vcf-form-suggestions` | Body: a patient-view request. `{ cards }`: one `info` card per suggestion, with two links (the Fill page and the Questionnaire JSON). No suggestion or "insufficient context" gives `{ cards: [] }`. Each card also has `extension["com.viberounds.recommendation"]` for a client that is a program (S20.05a): `kind` (`form`), `formId`, `formVersion`, `relationshipId`, `relationshipVersion`, `reviewState`, `demo`, `evidence` (`type`, `ref`). |
+| `POST /cds-services/vcf-form-suggestions-encounter-start` | The same for an encounter-start request: `context.encounterId` (a FHIR id) is also required; same prefetch, same cards. Each service accepts only its own hook. |
 
 400 for a wrong hook, a bad context or a `prefetch.patient` that is not the patient in context; **412** when `conditions`, `observations` or `responses` is missing, `null`, not a Bundle or only one page. Errors use the API's `{ error }` shape.
 
