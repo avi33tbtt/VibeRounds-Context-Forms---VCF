@@ -17,7 +17,7 @@ Node >= 18, **no dependencies**, no database. Builds FHIR SDC forms bound to cod
 | `src/release/` | `releasePackage` (forms only, since D-11) and verify; export to a Marketplace-shaped folder (forms only); `package-v2.js` validates and exports a format v2 package as an unreviewed draft, using the Marketplace schema in `vendor/market` (S28.03) |
 | `src/integration/` | EMR contract test against the EMR fixture Bundles |
 | `src/server/` | tiny HTTP server (`app.js`); flags `--demo` (start value; switch on the admin page), `--allow-authoring` |
-| `src/ui/`, `ui/` | static screens (fill, builder, llm, preview) on the shared sheet `ui/vcf-ui.css` |
+| `src/ui/`, `ui/` | static screens (home, fill, builder, llm, admin, preview) on the shared sheet `ui/vcf-ui.css` |
 | `forms/drafts/`, `slices/`, `released/`, `mappings/`, `fixtures/` | content and fixtures |
 
 ## HTTP API (docs/API.md)
@@ -46,7 +46,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
 - `ARCHITECTURE.md` (297 lines): VCF architecture (VibeRounds Context Forms)
-- `CHANGES.md` (49 lines): Changes
+- `CHANGES.md` (52 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
 - `NOTICE.md` (13 lines): NOTICE
@@ -56,7 +56,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `docs/`
 - `.gitkeep` (0 lines)
 - `ANALYTICS-BRIDGE.md` (44 lines): Analytics bridge (T-081)
-- `API.md` (100 lines): VCF HTTP API (T-070)
+- `API.md` (102 lines): VCF HTTP API (T-070)
 - `ARTEFACT-PROPOSAL.md` (40 lines): Proposal: VCF content in the Marketplace (T-090)
 - `CONTRACTS.md` (219 lines): VCF contracts (T-010)
 - `DM2-WALKTHROUGH.md` (36 lines): Walk-through: DM2 -> HbA1c form -> case analytics (T-082)
@@ -172,7 +172,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `build-preview.js` (74 lines): Builds ui/preview.html (T-036): ONE self-contained page (no CDN, no network) that previews and fills the three starter forms
 - `fixture-dates.js` (9 lines): Sample bundles were written for 2026-12-07. Rules look back a few days, so the checks move every date (not birthDate) by the days since then.
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
-- `run-tests.js` (61 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
+- `run-tests.js` (62 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
 - `ui-check-fill.js` (217 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (75 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
@@ -236,15 +236,17 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 
 ### `src/server/`
 - `.gitkeep` (0 lines)
-- `app.js` (1184 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
+- `app.js` (1290 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
 - `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
+- `fhir-fetch.js` (264 lines): S19.06 (W12): fill a CDS Hooks request's missing prefetch from the caller's FHIR server. PROTOTYPE. Synthetic data only. Not for clinical use.
+- `sdc-ops.js` (167 lines): S20.04a (W19): SDC operations `Questionnaire/{id}/$populate` and `$extract` as FHIR Parameters in and out. PROTOTYPE. Synthetic data only. Not for clinical use.
 
 ### `src/slices/`
 - `admin.js` (111 lines): S5.10b: the admin's choice of what VCF takes from the installed slices. Served by src/server/app.js only with --allow-admin.
 - `packs.js` (140 lines): S12.08c: activate and deactivate an installed disease pack in one step. PROTOTYPE. Synthetic data only.
 - `pathway-steps.js` (96 lines): S12.09b: the steps of a pathway, so a pathway suggestion can show them. PROTOTYPE. Synthetic data only.
 - `source.js` (177 lines): S5.09d2: reads connectome slices and says which relations can suggest a VCF form. Read-only, no network, no clock. The server uses it (S5.09d3b).
-- `suggest.js` (184 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
+- `suggest.js` (207 lines): S5.09d3a: the suggestion result of src/runtime/suggest.js, with the relationships taken from connectome slices and judged by the shared matcher.
 
 ### `src/terminology/`
 - `.gitkeep` (0 lines)
@@ -287,10 +289,10 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `package-v2-schema.js` (238 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 
 ### `vendor/vcc/`
-- `matcher.js` (269 lines): VENDORED FILE. DO NOT EDIT BY HAND.
+- `matcher.js` (316 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 - `reader.js` (282 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 - `slice.js` (310 lines): VENDORED FILE. DO NOT EDIT BY HAND.
-- `when.js` (165 lines): VENDORED FILE. DO NOT EDIT BY HAND.
+- `when.js` (210 lines): VENDORED FILE. DO NOT EDIT BY HAND.
 
 <!-- FILEMAP:END -->
 Refresh after adding or moving files: `python3 <EMR>/program/tools/gen_filemap.py . ARCHITECTURE.md`.

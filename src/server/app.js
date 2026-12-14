@@ -5,7 +5,7 @@
 //   node src/server/app.js [--port 8080] [--host 127.0.0.1] [--root DIR] [--demo] [--allow-authoring] [--allow-admin] [--market DIR] [--installed DIR]
 //
 // Read routes (always on):
-//   GET  /                                redirects to /ui/fill.html
+//   GET  /                                redirects to /ui/home.html
 //   GET  /health                          status, mode, counts, store problems
 //   GET  /forms                           the available forms (latest usable version of each, with the list of versions)
 //   GET  /forms/:id/questionnaire[?version=N]   the SDC Questionnaire (application/fhir+json)
@@ -74,7 +74,7 @@ const MAX_BODY = 1000000;            // bytes accepted for a request body (a Bun
 const MAX_DRAIN = 10 * MAX_BODY;     // beyond this an over-long upload is cut off instead of drained
 const MAX_URL = 2000;
 const LOOPBACK = ['127.0.0.1', '::1', 'localhost'];
-const UI_FILES = { 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8', 'builder.html': 'text/html; charset=utf-8', 'builder.js': 'text/javascript; charset=utf-8', 'llm.html': 'text/html; charset=utf-8', 'llm.js': 'text/javascript; charset=utf-8', 'vcf-ui.css': 'text/css; charset=utf-8', 'admin.html': 'text/html; charset=utf-8', 'admin.js': 'text/javascript; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
+const UI_FILES = { 'home.html': 'text/html; charset=utf-8', 'fill.html': 'text/html; charset=utf-8', 'renderer.js': 'text/javascript; charset=utf-8', 'fill.js': 'text/javascript; charset=utf-8', 'builder.html': 'text/html; charset=utf-8', 'builder.js': 'text/javascript; charset=utf-8', 'llm.html': 'text/html; charset=utf-8', 'llm.js': 'text/javascript; charset=utf-8', 'vcf-ui.css': 'text/css; charset=utf-8', 'admin.html': 'text/html; charset=utf-8', 'admin.js': 'text/javascript; charset=utf-8' };   // the only files /ui/ will ever serve (F-036)
 const UI_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'";
 // F-010 (T-100a): the AI page is the one page that may call out, and only to OpenRouter (the key and model live in that browser, never on this server).
 const LLM_CSP = UI_CSP.replace("connect-src 'self'", "connect-src 'self' https://openrouter.ai");
@@ -196,7 +196,7 @@ function route(method, segs, ctx) {
   const { root, demo, allowAuthoring } = ctx;
   const [a, b, c] = segs, n = segs.length;
 
-  if (n === 1 && a === '' && ctx.rawPath === '/') return { allow: ['GET'], run: async () => ({ status: 302, body: { see: '/ui/fill.html', notice: NOTICE }, headers: { Location: '/ui/fill.html' } }) };
+  if (n === 1 && a === '' && ctx.rawPath === '/') return { allow: ['GET'], run: async () => ({ status: 302, body: { see: '/ui/home.html', notice: NOTICE }, headers: { Location: '/ui/home.html' } }) };
 
   if (n === 1 && a === 'health') return { allow: ['GET'], run: async () => {
     const f = loadForms(root, demo);
@@ -891,7 +891,7 @@ async function selftest() {
 
       // everything that is not exactly an allowlisted name is a plain 404, the same answer as any unknown route
       const home = await call(fake, 'GET', '/');
-      assert.deepStrictEqual([home.status, home.headers.location], [302, '/ui/fill.html'], 'the root address leads to the Fill page');
+      assert.deepStrictEqual([home.status, home.headers.location], [302, '/ui/home.html'], 'the root address leads to the home page');
       const unknownBody = (await call(fake, 'GET', '/nothing-here')).json;
       for (const p of ['/ui', '/ui/', '/ui//', '/ui/fill.html/', '/ui/fill.html/x', '/ui/FILL.HTML', '/ui/Fill.js', '/ui/fill.htm', '/ui/fill.js.map', '/ui/preview.html', '/ui/secret.txt', '/ui/__proto__', '/ui/constructor', '/ui/hasOwnProperty', '/ui/toString',
         '/ui/../secret.txt', '/ui/../package.json', '/ui/..', '/ui/.', '/ui/..%2fsecret.txt', '/ui/..%2Fpackage.json', '/ui/%2e%2e%2fpackage.json', '/ui/%2e%2e/package.json', '/ui/..%5cpackage.json', '/ui/sub%2ffill.html', '/ui/%2ffill.html', '/ui/fill.html%00', '/ui/fill.html%2500', '/ui/fill.html%20',
@@ -917,7 +917,7 @@ async function selftest() {
       for (const bad of ['', 5, null, {}]) assert.throws(() => createServer({ uiDir: bad }), TypeError, 'uiDir ' + JSON.stringify(bad));
       const code = src.replace(/\/\/.*$/gm, '');
       assert.ok(/script-src 'self'/.test(UI_CSP) && !/unsafe-eval|unsafe-inline'?\s*[;]?[^;]*script-src/.test(UI_CSP) && !/script-src[^;]*unsafe/.test(UI_CSP) && !/https?:|\*/.test(UI_CSP), 'the CSP allows only own scripts and no remote origin');
-      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['admin.html', 'admin.js', 'builder.html', 'builder.js', 'fill.html', 'fill.js', 'llm.html', 'llm.js', 'renderer.js', 'vcf-ui.css'], 'the allowlist is exactly these ten names');
+      assert.strictEqual(UI_CSP, UICSP); assert.deepStrictEqual(Object.keys(UI_FILES).sort(), ['admin.html', 'admin.js', 'builder.html', 'builder.js', 'fill.html', 'fill.js', 'home.html', 'llm.html', 'llm.js', 'renderer.js', 'vcf-ui.css'], 'the allowlist is exactly these eleven names');
       assert.ok(!/readdirSync\([^)]*uiDir|createReadStream|readFileSync\([^)]*(?:req|url|segs)/.test(code), 'no directory listing and no file read from a request value');
       assert.deepStrictEqual(snapshot(uroot), ubefore, 'serving files changes nothing in the store'); assert.deepStrictEqual(snapshot(uiTmp), uisnap, 'serving files changes nothing in the ui folder');
     } finally { for (const x of [real, fake, none, withAuth]) await new Promise(rs => x.close(rs)); }

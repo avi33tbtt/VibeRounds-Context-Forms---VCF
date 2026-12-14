@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VCF home</title>
+<link rel="stylesheet" href="/ui/vcf-ui.css">
+</head>
+<body>
+<main>
+<p class="vcf-banner">Prototype. Synthetic data only. Not for clinical use.</p>
+<h1>VibeRounds Context Forms</h1>
+<div class="vcf-card">
+<h2><a href="/ui/fill.html">Fill a form</a></h2>
+<p>Load a patient bundle, see suggested forms and fill them.</p>
+</div>
+<div class="vcf-card">
+<h2><a href="/ui/builder.html">Form builder</a></h2>
+<p>Make a draft form. Needs <code>--allow-authoring</code>.</p>
+</div>
+<div class="vcf-card">
+<h2><a href="/ui/llm.html">AI draft</a></h2>
+<p>Draft a form with AI, using your own OpenRouter key. Needs <code>--allow-authoring</code>.</p>
+</div>
+<div class="vcf-card">
+<h2><a href="/ui/admin.html">Admin</a></h2>
+<p>Install Marketplace content and activate relations. Needs <code>--allow-admin</code> and <code>--market DIR</code>.</p>
+</div>
+<h2>Turn everything on</h2>
+<p><code>npm start -- --demo --allow-authoring --allow-admin --market ../market</code></p>
+<p class="vcf-meta">Here <code>../market</code> is your copy of the Marketplace repo. API routes without a screen are listed in docs/API.md.</p>
+</main>
+</body>
+</html>
