@@ -102,7 +102,7 @@ function cardsFor(result, { baseUrl, titles = new Map() }) {
   }), ...(result.pathways || []).map(pathwayCard)],
     // S20.05e1: what a card list cannot say, as /suggest says it
     extension: { [EXT]: { status: result.status, ...(result.reason === undefined ? {} : { reason: result.reason }), asOf: result.asOf, demo: result.demo,
-      gaps: result.gaps || [], suppressed: result.suppressed || [] } } };
+      gaps: result.gaps || [], suppressed: result.suppressed || [], skipped: result.skipped || [] } } };
 }
 
 function checkResponse(response) {
@@ -110,7 +110,7 @@ function checkResponse(response) {
   if (!isObj(response) || !Array.isArray(response.cards)) return ['cards must be a list'];
   for (const k of Object.keys(response)) if (k !== 'cards' && k !== 'extension') out.push(`unexpected field ${k}`);
   const all = isObj(response.extension) ? response.extension[EXT] : null;
-  if (!isObj(all) || !['ok', 'insufficient-context'].includes(all.status) || !Array.isArray(all.gaps) || !Array.isArray(all.suppressed)) out.push(`response extension ${EXT} is missing or incomplete`);
+  if (!isObj(all) || !['ok', 'insufficient-context'].includes(all.status) || !Array.isArray(all.gaps) || !Array.isArray(all.suppressed) || !Array.isArray(all.skipped)) out.push(`response extension ${EXT} is missing or incomplete`);
   response.cards.forEach((c, i) => {
     const p = m => out.push(`cards[${i}]: ${m}`);
     if (!isObj(c)) return p('not an object');
