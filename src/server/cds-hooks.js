@@ -5,8 +5,8 @@
 //   bundleFromRequest(request)          -> { bundle, patientId }   (throws CdsError with status 400 or 412)
 //   cardsFor(result, { baseUrl, titles }) -> { cards }            (result is the T-062 suggestion result)
 //   checkResponse(response)             -> list of problems with the CDS Hooks card shape used here (empty = clean)
-// Rules (F-053): cards only link; there are never `suggestions`, `systemActions` or any write action. Only `prefetch` is read:
-// `fhirServer` and `fhirAuthorization` are ignored and nothing is fetched. A missing, null or paged search result is 412,
+// Rules (F-053): cards only link; there are never `suggestions`, `systemActions` or any write action. Only `prefetch` is read here:
+// this module fetches nothing (S19.06: fhir-fetch.js fills missing prefetch first, from a listed fhirServer only). A missing, null or paged search result is 412,
 // because "not sent" must not be read as "not on file".
 // Self-test:  node src/server/cds-hooks.js --selftest
 const R = require('../relationships/schema');

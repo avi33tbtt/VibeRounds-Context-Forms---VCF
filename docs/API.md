@@ -51,7 +51,7 @@ curl -s -X POST -H 'Content-Type: application/json' \
 
 400 for a wrong hook, a bad context or a `prefetch.patient` that is not the patient in context; **412** when `conditions`, `observations` or `responses` is missing, `null`, not a Bundle or only one page. Errors use the API's `{ error }` shape.
 
-Limits: cards never carry suggestions or actions. `fhirServer` and `fhirAuthorization` are ignored. The caller is not authenticated (no JWT check). No CORS headers, so a browser-based EHR or sandbox cannot call it directly. Links are `http://` plus the request's Host, so a TLS proxy needs its own handling. The Fill page link does not preselect the patient or form: the user picks the record file there. Sample request: `fixtures/cds/fever-patient-view.json`.
+Limits: cards never carry suggestions or actions. `fhirServer` and `fhirAuthorization` are used only for a server listed in `VCF_FHIR_SERVERS` (S19.06; comma list of base URLs, none by default): missing or `null` prefetch keys are then read from it; a failed read or an unlisted server is **412** `fhir-server`. A server must answer all four searches, `QuestionnaireResponse` included. The caller is not authenticated (no JWT check). No CORS headers, so a browser-based EHR or sandbox cannot call it directly. Links are `http://` plus the request's Host, so a TLS proxy needs its own handling. The Fill page link does not preselect the patient or form: the user picks the record file there. Sample request: `fixtures/cds/fever-patient-view.json`.
 
 ## Authoring routes (only with `--allow-authoring`; otherwise a plain 404)
 

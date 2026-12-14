@@ -27,6 +27,7 @@
 // S12.14b: sign-in and host names for a public deployment (read from the environment by the start-up code, below; none set = nothing changes):
 //   VCF_API_TOKEN       16 to 200 printable characters, no spaces. When set, POST /suggest, /prefill, /extract, GET /forms/:id/questionnaire and /cds-services* need
 //                       `Authorization: Bearer <token>` (compared in constant time); 401 `unauthorized` without it. /health, /forms, /relationships and /ui stay open.
+//   VCF_FHIR_SERVERS    comma list of FHIR base URLs (S19.06). When a CDS Hooks call lacks prefetch and its fhirServer is exactly one of these, VCF reads from it. None: nothing is fetched.
 //   VCF_ALLOWED_HOSTS   comma list of host names (no ports); RENDER_EXTERNAL_HOSTNAME is added. When any is known, a request to another Host is refused with 421 `bad-host`
 //                       (/health is exempt, so a platform health check cannot take the service down).
 // Authoring routes (exist ONLY with --allow-authoring, which also requires a loopback --host; otherwise they are an ordinary 404):
@@ -53,6 +54,7 @@ const CX = require('../runtime/context');
 const PF = require('../runtime/prefill');
 const EX = require('../runtime/extract');
 const CDS = require('./cds-hooks');
+const FF = require('./fhir-fetch');
 const LL = require('../llm-log');
 const SL = require('../slices/source');
 const SS = require('../slices/suggest');
@@ -268,8 +270,8 @@ function route(method, segs, ctx) {
     const host = String(req.headers.host || '');
     if (!/^(\[[0-9a-fA-F:]+\]|[A-Za-z0-9.-]+)(:\d{1,5})?$/.test(host)) throw new ApiError(400, 'bad-host', 'unexpected Host header');   // it goes into the card links
     let input;
-    try { input = CDS.bundleFromRequest(request); }
-    catch (e) { if (e instanceof CDS.CdsError) throw new ApiError(e.status, e.code, e.message); throw e; }
+    try { input = CDS.bundleFromRequest(await FF.fillPrefetch(request, { servers: ctx.fhirServers })); }   // S19.06: reads only from a listed fhirServer
+    catch (e) { if (e instanceof FF.FetchError) throw new ApiError(412, 'fhir-server', e.message); if (e instanceof CDS.CdsError) throw new ApiError(e.status, e.code, e.message); throw e; }
     const f = loadForms(root, demo);
     const options = { asOf: ctx.now().toISOString().slice(0, 10), patientId: input.patientId, forms: f.entries.map(e => ({ id: e.form.id, version: e.form.version, status: e.form.status })), demo };
     const result = suggestFor(ctx, input.bundle, f, options);
@@ -377,7 +379,7 @@ function route(method, segs, ctx) {
 function createServer(options) {
   const o = options === undefined ? {} : options;
   if (!isObj(o)) throw new TypeError('options must be an object');
-  const { root = REPO_ROOT, demo = false, allowAuthoring = false, allowAdmin = false, host = '127.0.0.1', apiToken, allowedHosts = [], now = () => new Date(), log = () => {}, uiDir = path.join(REPO_ROOT, 'ui') } = o;
+  const { root = REPO_ROOT, demo = false, allowAuthoring = false, allowAdmin = false, host = '127.0.0.1', apiToken, allowedHosts = [], fhirServers = [], now = () => new Date(), log = () => {}, uiDir = path.join(REPO_ROOT, 'ui') } = o;
   const slicesDir = o.slicesDir === undefined ? path.join(root, 'slices') : o.slicesDir;
   if (typeof slicesDir !== 'string' || !slicesDir) throw new TypeError('slicesDir must be a folder path');
   const marketDir = o.marketDir === undefined ? null : o.marketDir;
@@ -392,6 +394,8 @@ function createServer(options) {
   if (typeof uiDir !== 'string' || !uiDir) throw new TypeError('uiDir must be a folder path');
   if (apiToken !== undefined && apiToken !== '' && !(typeof apiToken === 'string' && /^[\x21-\x7e]{16,200}$/.test(apiToken))) throw new TypeError('apiToken must be 16 to 200 printable characters with no spaces');
   if (!Array.isArray(allowedHosts) || allowedHosts.some(h => typeof h !== 'string')) throw new TypeError('allowedHosts must be a list of host names');
+  if (!Array.isArray(fhirServers) || fhirServers.some(h => typeof h !== 'string')) throw new TypeError('fhirServers must be a list of URLs');
+  const readFrom = FF.serverList(fhirServers);
   const hostNames = allowedHosts.map(h => h.trim().toLowerCase()).filter(Boolean);
   const digest = x => nodeCrypto.createHash('sha256').update(String(x)).digest();
   const tokenDigest = apiToken ? digest(apiToken) : null;
@@ -399,7 +403,7 @@ function createServer(options) {
   const loopback = LOOPBACK.includes(host);
   if (allowAuthoring && !loopback) throw new TypeError('--allow-authoring needs a loopback host (127.0.0.1, ::1 or localhost)');
   if (allowAdmin && !loopback) throw new TypeError('--allow-admin needs a loopback host (127.0.0.1, ::1 or localhost)');
-  const ctx = { root, demo, demoInitial: demo, allowAuthoring, allowAdmin, now, uiDir, slicesDir, marketDir, installedDir };
+  const ctx = { root, demo, demoInitial: demo, allowAuthoring, allowAdmin, now, uiDir, slicesDir, marketDir, installedDir, fhirServers: readFrom };
 
   const server = http.createServer(async (req, res) => {
     try {
@@ -1173,7 +1177,7 @@ if (require.main === module) {
     let opts;
     try { opts = parseArgs(process.argv.slice(2)); } catch (e) { console.error(`error: ${e.message}\nusage: node src/server/app.js [--port N] [--host H] [--root DIR] [--demo] [--allow-authoring] [--allow-admin] [--market DIR] [--installed DIR]`); process.exit(2); }
     const names = [...String(process.env.VCF_ALLOWED_HOSTS || '').split(','), process.env.RENDER_EXTERNAL_HOSTNAME || ''].map(h => h.trim()).filter(Boolean);
-    start({ ...opts, apiToken: process.env.VCF_API_TOKEN, allowedHosts: names, log: e => console.error(e) }).then(s => {
+    start({ ...opts, apiToken: process.env.VCF_API_TOKEN, allowedHosts: names, fhirServers: String(process.env.VCF_FHIR_SERVERS || '').split(','), log: e => console.error(e) }).then(s => {
       console.log(`VCF API on http://${opts.host}:${s.address().port}  (read-only toward the EMR; demo ${opts.demo ? 'ON' : 'off'}; authoring ${opts.allowAuthoring ? 'ON (drafts only)' : 'off'}; admin ${opts.allowAdmin ? 'ON' : 'off'})\n${NOTICE}`);
     }).catch(e => { console.error(`error: cannot start: ${e.message}`); process.exit(1); });
   }
