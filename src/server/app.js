@@ -12,6 +12,8 @@
 //   GET  /relationships                   the relationships that may produce suggestions (reviewed, latest version, verified)
 //   POST /suggest[?asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle (application/json or application/fhir+json) -> the T-062 result
 //   POST /prefill?formId=ID[&version=N&asOf=YYYY-MM-DD&patientId=ID]   body: a FHIR Bundle -> the T-071 prefill result for that form (simple prefill, nothing stored, F-035)
+//   POST /Questionnaire/ID/$populate[?version=N]   body: FHIR Parameters (subject?, bundle, asOf?) -> Parameters (response, issues) (S20.04a, SDC; same rules as /prefill)
+//   POST /Questionnaire/ID/$extract[?version=N]    body: FHIR Parameters (questionnaire-response, subject?) -> Parameters (return, issues); a refusal is a 422 OperationOutcome (S20.04a)
 //   POST /extract?formId=ID[&version=N&subject=Patient/ID]   body: a completed QuestionnaireResponse -> Bundle of Observations (T-073b, F-044; simple extraction, nothing stored)
 //   GET  /cds-services, POST /cds-services/vcf-form-suggestions   CDS Hooks patient-view -> link cards only (T-074, F-053; prefetch only, nothing stored)
 //   GET  /ui/<name>                       the Fill page files from a FIXED allowlist (fill.html, renderer.js, fill.js, vcf-ui.css and the other pages), with a strict Content-Security-Policy (F-036)
@@ -25,7 +27,7 @@
 //   GET  /admin/market                    S5.16b: what the Marketplace offers VCF and what is installed (needs --market DIR, a local Marketplace folder; no network). 409 no-market without it
 //   POST /admin/market/install            (S12.08b: kind "pack" installs the pack's relation sets and lists every other part as `skipped` with a reason) body: { kind, id, version } -> checksum-verified install into --installed DIR (default <root>/market-installed, ignored by git). A refusal (altered file, not offered, bad path) changes nothing. S5.16c2: also converted to a slice in the slices folder, elements checksum-verified. Installing is not activating
 // S12.14b: sign-in and host names for a public deployment (read from the environment by the start-up code, below; none set = nothing changes):
-//   VCF_API_TOKEN       16 to 200 printable characters, no spaces. When set, POST /suggest, /prefill, /extract, GET /forms/:id/questionnaire and /cds-services* need
+//   VCF_API_TOKEN       16 to 200 printable characters, no spaces. When set, POST /suggest, /prefill, /extract, /Questionnaire/ID/$populate and $extract, GET /forms/:id/questionnaire and /cds-services* need
 //                       `Authorization: Bearer <token>` (compared in constant time); 401 `unauthorized` without it. /health, /forms, /relationships and /ui stay open.
 //   VCF_FHIR_SERVERS    comma list of FHIR base URLs (S19.06). When a CDS Hooks call lacks prefetch and its fhirServer is exactly one of these, VCF reads from it. None: nothing is fetched.
 //   VCF_ALLOWED_HOSTS   comma list of host names (no ports); RENDER_EXTERNAL_HOSTNAME is added. When any is known, a request to another Host is refused with 421 `bad-host`
@@ -53,6 +55,7 @@ const T = require('../terminology/index.js');
 const CX = require('../runtime/context');
 const PF = require('../runtime/prefill');
 const EX = require('../runtime/extract');
+const SDC = require('./sdc-ops');
 const CDS = require('./cds-hooks');
 const FF = require('./fhir-fetch');
 const LL = require('../llm-log');
@@ -263,6 +266,26 @@ function route(method, segs, ctx) {
     return { status: 200, body: { ...info, ...result } };
   } };
 
+  // S20.04a (W19): SDC operations, FHIR Parameters in and out; same rules as /prefill and /extract (see src/server/sdc-ops.js). Read-only, nothing stored.
+  if (n === 3 && a === 'Questionnaire' && (c === '$populate' || c === '$extract')) return { allow: ['POST'], run: async (req, url) => {
+    const pick = pickForm(root, demo, b, url.searchParams.get('version'));            // the form is checked before the body is read
+    const body = await readJson(req);
+    const now = ctx.now(), info = { 'X-VCF-Status': pick.source === 'draft' ? 'draft (demo)' : 'released', 'X-VCF-Form-Version': String(pick.form.version), 'Content-Type': 'application/fhir+json; charset=utf-8' };
+    let out;
+    try {
+      if (c === '$populate') out = SDC.populate(pick.form.questionnaire, body, { authored: now.toISOString(), asOf: now.toISOString().slice(0, 10) });
+      else {
+        out = SDC.extract(pick.form.questionnaire, body);
+        if (out.status === 'refused') return { status: 422, body: out.outcome, headers: info };
+      }
+    } catch (e) {
+      if (e instanceof SDC.OpError) throw new ApiError(400, e.code, e.message);
+      if (e instanceof TypeError) throw new ApiError(400, 'bad-option', e.message);
+      throw e;
+    }
+    return { status: 200, body: out.parameters, headers: info };
+  } };
+
   if (n === 1 && a === 'cds-services') return { allow: ['GET'], run: async () => ({ status: 200, body: CDS.discovery() }) };
 
   if (n === 2 && a === 'cds-services' && b === CDS.SERVICE_ID) return { allow: ['POST'], run: async req => {   // T-074, F-053
@@ -419,7 +442,7 @@ function createServer(options) {
         const name = String(req.headers.host || '').toLowerCase().replace(/:\d{1,5}$/, '');
         if (!hostNames.includes(name)) throw new ApiError(421, 'bad-host', 'this host name is not allowed');
       }
-      if (tokenDigest && ((segs.length === 1 && ['suggest', 'prefill', 'extract'].includes(segs[0])) || (segs.length === 3 && segs[0] === 'forms' && segs[2] === 'questionnaire') || segs[0] === 'cds-services')) {
+      if (tokenDigest && ((segs.length === 1 && ['suggest', 'prefill', 'extract'].includes(segs[0])) || (segs.length === 3 && segs[0] === 'Questionnaire') || (segs.length === 3 && segs[0] === 'forms' && segs[2] === 'questionnaire') || segs[0] === 'cds-services')) {
         const m = /^Bearer ([\x21-\x7e]+)$/i.exec(String(req.headers.authorization || ''));
         if (!m || !nodeCrypto.timingSafeEqual(digest(m[1]), tokenDigest)) { send(res, 401, { error: { code: 'unauthorized', message: 'a bearer token is required' } }, { 'WWW-Authenticate': 'Bearer' }); return; }
       }
@@ -698,6 +721,27 @@ async function selftest() {
       }
       const prePrefill = JSON.stringify((await call(srv, 'GET', '/forms')).json);
       await pf(null, 'hba1c', '', withA1c); assert.strictEqual(JSON.stringify((await call(srv, 'GET', '/forms')).json), prePrefill, 'prefill changes nothing');
+      {   // S20.04a: SDC $populate and $extract over HTTP give what /prefill and /extract give, as Parameters
+        const PR = ps => ({ resourceType: 'Parameters', parameter: ps }), fever = bundleOf('fever-recent-temperature');
+        let o = await call(srv, 'POST', `/Questionnaire/body-temperature/$populate`, { body: PR([{ name: 'bundle', resource: fever }]), type: 'application/fhir+json' });
+        assert.strictEqual(o.status, 200); assert.ok(/^application\/fhir\+json/.test(o.headers['content-type'])); assert.strictEqual(o.json.resourceType, 'Parameters');
+        const qr = o.json.parameter.find(x => x.name === 'response').resource; assert.strictEqual(qr.resourceType, 'QuestionnaireResponse'); assert.strictEqual(qr.status, 'in-progress');
+        const legacy = await call(srv, 'POST', `/prefill?formId=body-temperature`, { body: fever });
+        assert.deepStrictEqual(qr.item, legacy.json.response.item, '$populate fills the same items as /prefill');
+        const done = JSON.parse(JSON.stringify(qr)); done.status = 'completed';
+        o = await call(srv, 'POST', `/Questionnaire/body-temperature/$extract`, { body: PR([{ name: 'questionnaire-response', resource: done }]) });
+        assert.strictEqual(o.status, 200); const bnd = o.json.parameter.find(x => x.name === 'return').resource; assert.strictEqual(bnd.resourceType, 'Bundle');
+        assert.deepStrictEqual(bnd, (await call(srv, 'POST', `/extract?formId=body-temperature`, { body: done })).json.bundle, '$extract returns the same Bundle as /extract');
+        o = await call(srv, 'POST', `/Questionnaire/body-temperature/$extract`, { body: PR([{ name: 'questionnaire-response', resource: qr }]) });
+        assert.strictEqual(o.status, 422); assert.strictEqual(o.json.resourceType, 'OperationOutcome'); assert.strictEqual(o.json.issue[0].diagnostics, 'not-final');
+        for (const [label, m, pth, body, st, code] of [
+          ['bad id', 'POST', '/Questionnaire/Bad_Id/$populate', PR([]), 400, 'bad-id'], ['unknown form', 'POST', '/Questionnaire/nope/$populate', PR([]), 404, 'not-found'],
+          ['not Parameters', 'POST', '/Questionnaire/body-temperature/$populate', fever, 400, 'bad-parameters'], ['no bundle', 'POST', '/Questionnaire/body-temperature/$populate', PR([]), 400, 'bad-parameters'],
+          ['no response', 'POST', '/Questionnaire/body-temperature/$extract', PR([]), 400, 'bad-parameters'], ['GET', 'GET', '/Questionnaire/body-temperature/$populate', undefined, 405, 'method-not-allowed'],
+          ['other operation', 'POST', '/Questionnaire/body-temperature/$validate', PR([]), 404, 'not-found']]) {
+          o = await call(srv, m, pth, body === undefined ? {} : { body }); assert.strictEqual(o.status, st, label); assert.strictEqual(errorCode(o), code, label);
+        }
+      }
 
       // 1c3. extract (T-073b, F-044): completed response -> Observation Bundle through the API; same answer as the runtime; refusals are 422 with the runtime's code; nothing is written
       {

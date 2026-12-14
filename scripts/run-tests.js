@@ -45,6 +45,7 @@ const MODULES = [
   'src/ui/llm-check.js',        // T-100a (AI settings page: key and model kept in the browser; per-page CSP)
   'src/server/app.js',          // T-070 (HTTP API; starts temp servers on a loopback port chosen by the OS)
   'src/server/cds-hooks.js',    // T-074 (CDS Hooks patient-view -> link cards)
+  'src/server/sdc-ops.js',      // S20.04a (SDC $populate and $extract as FHIR Parameters)
   'src/server/fhir-fetch.js',   // S19.06 (missing CDS Hooks prefetch, read from a listed fhirServer only)
   'src/bridge/roundtrip.js',    // T-080a (extracted Observations -> the case app's real importer code, vendored unchanged)
   'src/integration/emr-contract.js', // S5.04 (EMR-2: /suggest, /prefill, /extract with the EMR's synthetic Bundles)
