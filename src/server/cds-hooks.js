@@ -14,6 +14,7 @@ const R = require('../relationships/schema');
 const SERVICE_ID = 'vcf-form-suggestions';
 const SEARCHES = { conditions: 'Condition', observations: 'Observation', responses: 'QuestionnaireResponse' };
 const SOURCE_LABEL = 'VCF prototype (synthetic data only)';
+const EXT = 'com.viberounds.recommendation';   // S20.05a: the card's facts for a client that is a program
 const MAX_SUMMARY = 139;                       // CDS Hooks: under 140 characters
 const FHIR_ID = /^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$/;
 
@@ -70,6 +71,8 @@ function cardsFor(result, { baseUrl, titles = new Map() }) {
     return {
       summary: label + head + cut(title, MAX_SUMMARY - label.length - head.length - tail.length) + tail,
       indicator: 'info',
+      extension: { [EXT]: { kind: 'form', formId: s.formId, formVersion: s.formVersion, relationshipId: s.relationshipId, relationshipVersion: s.relationshipVersion,
+        reviewState: s.reviewState, demo: s.demo, evidence: s.evidence.map(e => ({ type: e.type, ref: e.ref })) } },
       source: { label: SOURCE_LABEL },
       detail: [md(s.text), `Relationship ${md(s.relationshipId)} version ${s.relationshipVersion} (${md(s.reviewState)}). Form version ${s.formVersion}.`, `Evidence: ${evidence}.`].join('\n\n'),
       links: [
@@ -91,13 +94,16 @@ function checkResponse(response) {
     if (!['info', 'warning', 'critical'].includes(c.indicator)) p('bad indicator');
     if (!isObj(c.source) || !isStr(c.source.label)) p('source.label is required');
     if ('suggestions' in c || 'selectionBehavior' in c) p('a card must not carry actions');
+    const x = isObj(c.extension) ? c.extension[EXT] : null;
+    if (!isObj(x) || x.kind !== 'form' || !isStr(x.formId) || !Number.isInteger(x.formVersion) || !isStr(x.relationshipId) || !Number.isInteger(x.relationshipVersion)
+      || !isStr(x.reviewState) || typeof x.demo !== 'boolean' || !Array.isArray(x.evidence)) p(`extension ${EXT} is missing or incomplete`);
     if (!Array.isArray(c.links) || !c.links.length) p('links are required');
     else for (const l of c.links) if (!isObj(l) || !isStr(l.label) || !/^https?:\/\//.test(l.url || '') || !['absolute', 'smart'].includes(l.type)) p('bad link');
   });
   return out;
 }
 
-module.exports = { SERVICE_ID, CdsError, discovery, bundleFromRequest, cardsFor, checkResponse };
+module.exports = { SERVICE_ID, EXT, CdsError, discovery, bundleFromRequest, cardsFor, checkResponse };
 
 async function selftest() {
   const assert = require('assert');
@@ -128,6 +134,9 @@ async function selftest() {
   assert.ok(long.cards[0].summary.startsWith(R.DEMO_LABEL));
   assert.ok(!long.cards[0].detail.includes('](http'), 'authored text cannot make a link');
   assert.ok(checkResponse({ cards: [{ ...long.cards[0], suggestions: [] }] }).length, 'an action is reported');
+  assert.deepStrictEqual(long.cards[0].extension[EXT], { kind: 'form', formId: 'f', formVersion: 1, relationshipId: 'r', relationshipVersion: 1, reviewState: 'proposed', demo: true, evidence: [] });
+  const bare = { ...long.cards[0] }; delete bare.extension;
+  assert.deepStrictEqual(checkResponse({ cards: [bare] }), [`cards[0]: extension ${EXT} is missing or incomplete`]);
 
   // the real server, demo mode, a starter draft and the demo slice (draft relations) in a temp folder
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-cds-'));
@@ -154,6 +163,8 @@ async function selftest() {
     assert.deepStrictEqual(checkResponse(res.json), []);
     assert.strictEqual(res.json.cards.length, 1);
     const card = res.json.cards[0];
+    assert.deepStrictEqual([card.extension[EXT].formId, card.extension[EXT].formVersion, card.extension[EXT].demo], ['body-temperature', 1, true]);
+    assert.ok(card.links[1].url.includes(`/forms/${card.extension[EXT].formId}/`), 'the data and the link name the same form');
     assert.strictEqual(card.links[0].url, `http://127.0.0.1:${port}/ui/fill.html`);
     assert.deepStrictEqual(orderLikeWords([card.summary, card.source.label, ...card.links.map(l => l.label)].join(' ')), []);
     const none = sample(); none.prefetch.conditions.entry = [];

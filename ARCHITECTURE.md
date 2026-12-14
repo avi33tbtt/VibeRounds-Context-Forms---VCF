@@ -45,7 +45,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `.gitignore` (12 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (297 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (299 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (52 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -237,7 +237,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `src/server/`
 - `.gitkeep` (0 lines)
 - `app.js` (1290 lines): VCF HTTP API (T-070). PROTOTYPE. Synthetic data only. Not for clinical use. Read-only toward the EMR (F-008): it returns suggestions and files, it never writes to an EMR.
-- `cds-hooks.js` (173 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
+- `cds-hooks.js` (184 lines): VCF CDS Hooks wrapper (T-074): patient-view request -> link cards. Pure: no clock, no I/O, no network (the self-test aside).
 - `fhir-fetch.js` (264 lines): S19.06 (W12): fill a CDS Hooks request's missing prefetch from the caller's FHIR server. PROTOTYPE. Synthetic data only. Not for clinical use.
 - `sdc-ops.js` (167 lines): S20.04a (W19): SDC operations `Questionnaire/{id}/$populate` and `$extract` as FHIR Parameters in and out. PROTOTYPE. Synthetic data only. Not for clinical use.
 
@@ -266,6 +266,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `admin.html` (33 lines): VCF admin: what VCF suggests
 - `builder.html` (52 lines): VCF form builder
 - `fill.html` (21 lines): VCF fill page
+- `home.html` (34 lines): VCF home
 - `llm.html` (40 lines): VCF AI settings
 - `preview.html` (466 lines): VCF form preview
 - `admin.js` (155 lines): S12.08d: disease packs section. S5.10c: the admin screen over GET and PUT /admin/relations. S5.16d: browse and install over GET /admin/market and POST /admin/market/insta
