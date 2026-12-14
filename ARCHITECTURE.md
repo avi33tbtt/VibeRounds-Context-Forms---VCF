@@ -45,7 +45,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `.gitignore` (12 lines)
 - `package.json` (12 lines)
 - `vcf-fever-no-temperature-test-bundle.json` (61 lines)
-- `ARCHITECTURE.md` (289 lines): VCF architecture (VibeRounds Context Forms)
+- `ARCHITECTURE.md` (292 lines): VCF architecture (VibeRounds Context Forms)
 - `CHANGES.md` (46 lines): Changes
 - `DECISIONS.md` (87 lines): DECISIONS
 - `FHIR_EMR_INTEGRATION.md` (19 lines): FHIR EMR integration: what it means for this repo
@@ -172,7 +172,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 - `build-preview.js` (74 lines): Builds ui/preview.html (T-036): ONE self-contained page (no CDN, no network) that previews and fills the three starter forms
 - `gen-schemas.js` (11 lines): Writes docs/schemas/<name>.schema.json from src/forms/schema.js (T-010) and src/relationships/schema.js (T-012), the single sources. Run after changing a contract.
 - `run-tests.js` (59 lines): Runs every module's --selftest. A module is registered by adding its path to MODULES.
-- `ui-check-fill.js` (200 lines): VCF: Fill page browser check (T-072e, optional).
+- `ui-check-fill.js` (217 lines): VCF: Fill page browser check (T-072e, optional).
 - `vendor-copy.js` (72 lines): Copies chosen files from the sibling repos into vendor/ with a provenance header, and writes vendor/PROVENANCE.json.
 - `verify-vendor.js` (121 lines): Checks vendor/PROVENANCE.json against the files on disk. node scripts/verify-vendor.js --selftest
 - `ui-check-admin-packs.py` (95 lines)
@@ -253,7 +253,7 @@ Limit: 1,000,000 byte request body. S12.14b: optional `VCF_API_TOKEN` (bearer) a
 ### `src/ui/`
 - `builder-check.js` (71 lines): Tests for the form builder page (T-034): static rules, the spec the page produces, and the two authoring routes it uses.
 - `llm-check.js` (404 lines): Tests for the AI settings page (T-100a): ui/llm.js (settings kept in the browser, one request to OpenRouter), ui/llm.html,
-- `ui-check.js` (990 lines): Static guard for the Fill page (T-072d1, F-037) and the tests of its later pieces (d2 to d5 add sections here).
+- `ui-check.js` (991 lines): Static guard for the Fill page (T-072d1, F-037) and the tests of its later pieces (d2 to d5 add sections here).
 - `ui-style.js` (95 lines): VCF shared look checks (S5.05a, EMR-1). Prototype. Synthetic data only. Not for clinical use.
 
 ### `ui/`

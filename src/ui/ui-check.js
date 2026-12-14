@@ -878,7 +878,8 @@ async function withAppServer(fn) {
     const listen = async o => { const sv = createServer(o); servers.push(sv); await new Promise(r => sv.listen(0, '127.0.0.1', r)); return sv; };
     const live = await listen({ root, demo: true });
     const gone = await listen({ root, demo: true }); const gonePort = gone.address().port; await new Promise(r => gone.close(r));
-    const rd = n => fs.readFileSync(path.join(ROOT, 'fixtures', 'bundles', n), 'utf8');
+    const { current } = require('../../scripts/fixture-dates.js');
+    const rd = n => current(fs.readFileSync(path.join(ROOT, 'fixtures', 'bundles', n), 'utf8'));
     const { orderLikeWords } = require('../runtime/explain.js');
     const parseMessages = {};
     for (const b of ['{"resourceType":"Patient"}', '', '{', '[]', '   ']) { const f = loadFill(fs.readFileSync(path.join(ROOT, 'ui', 'fill.js'), 'utf8')); parseMessages[b] = f.parseBundleText(b).error.message; }

@@ -43,9 +43,18 @@ async function step(n, name, fn) {
 }
 function expect(cond, msg) { if (!cond) throw new Error(msg); }
 
+// The repo ships with the demo relations switched off (S5.09), so the server reads a throwaway copy of the slice with them on.
+function activatedSlices() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-slices-'));
+  fs.copyFileSync(path.join(ROOT, 'fixtures', 'slices', 'fever-dm2.slice.json'), path.join(dir, 'fever-dm2.slice.json'));
+  fs.writeFileSync(path.join(dir, 'installed.json'), JSON.stringify({ format: 'vcf/installed-slices/1', slices: ['when.fever-dm2.slice'],
+    activated: ['fever-signals-body-temperature', 'type-2-diabetes-signals-hba1c'] }));
+  return dir;
+}
+
 function startServer() {
   return new Promise((resolve, reject) => {
-    const p = spawn(process.execPath, [path.join(ROOT, 'src/server/app.js'), '--demo', '--port', '0'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    const p = spawn(process.execPath, [path.join(ROOT, 'src/server/app.js'), '--demo', '--slices', activatedSlices(), '--port', '0'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
     let buf = '';
     const t = setTimeout(() => { p.kill(); reject(new Error('server did not start in 10 s')); }, 10000);
     p.stdout.on('data', d => {
@@ -57,7 +66,15 @@ function startServer() {
   });
 }
 
-const fx = f => path.join(ROOT, 'fixtures', f);
+const { current } = require('./fixture-dates.js');
+const dated = fs.mkdtempSync(path.join(os.tmpdir(), 'vcf-dated-'));
+const fx = f => {   // the fever samples are picked as copies with current dates
+  const file = path.join(ROOT, 'fixtures', f);
+  if (!f.startsWith('bundles/fever')) return file;
+  const copy = path.join(dated, path.basename(f));
+  fs.writeFileSync(copy, current(fs.readFileSync(file, 'utf8')));
+  return copy;
+};
 const text = (page, sel) => page.locator(sel).innerText();
 
 (async () => {
@@ -96,11 +113,11 @@ const text = (page, sel) => page.locator(sel).innerText();
       expect(await page.locator('.vcf-open').count() === 1, 'Open form button missing');
     });
 
-    await step(3, 'Open form: empty form, draft (demo) line', async () => {
+    await step(3, 'Open form: empty form, released line in demo mode', async () => {
       await page.click('.vcf-open');
       await page.waitForSelector('#vcf-form form.vcf-form');
       expect(await status() === 'Form ready. Nothing was prefilled.', 'status is "' + await status() + '"');
-      expect((await text(page, '#vcf-form')).includes('draft (demo)'), '"draft (demo)" line missing');
+      expect((await text(page, '#vcf-form')).includes('status released (demo mode)'), '"status released (demo mode)" line missing');
       const v = await page.locator('#vcf-form input[data-control]').first().inputValue();
       expect(v === '', 'temperature field is not empty');
     });
